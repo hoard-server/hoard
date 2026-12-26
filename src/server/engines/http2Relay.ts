@@ -36,6 +36,13 @@ export const relayedPlaylist = (text: string): string =>
     (_whole, before: string, address: string) => before + (relayedAddress(address) ?? address),
   );
 
+/** The same for a DASH manifest: its base addresses and those in its attributes, but no names that look like one. */
+export const relayedManifest = (text: string): string =>
+  text.replace(
+    /(<BaseURL\b[^>]*>\s*|\s(?:initialization|media|index|sourceURL)\s*=\s*["'])(https:\/\/[^\s"'<]+)/g,
+    (_whole, before: string, address: string) => before + (relayedAddress(address) ?? address),
+  );
+
 /**
  * Whether a lookup or download that failed with `reason` is worth another try
  * over HTTP/2: the site refused the very first request, and no site-specific
@@ -149,11 +156,12 @@ export const relayOne = async (
 
     // Held back until it shows whether it is a playlist, then as a whole if it is one.
     let held: Buffer | null = Buffer.alloc(0);
-    const isPlaylist = (bytes: Buffer) => bytes.toString("latin1", 0, 7) === "#EXTM3U";
+    const isDash = /dash\+xml/i.test(String(answer["content-type"])) || /\.mpd(?:\?|$)/i.test(path);
+    const isPlaylist = (bytes: Buffer) => isDash || bytes.toString("latin1", 0, 7) === "#EXTM3U";
     for await (const chunk of stream as AsyncIterable<Buffer>) {
       if (held !== null) {
         held = Buffer.concat([held, chunk]);
-        if (held.length < 7) continue;
+        if (held.length < 7 && !isDash) continue;
         if (isPlaylist(held)) {
           if (held.length > MAX_PLAYLIST_BYTES) throw new Error("The playlist is too large");
           continue;
@@ -167,7 +175,9 @@ export const relayOne = async (
       if (client.destroyed) return;
     }
     if (held !== null) {
-      const body = isPlaylist(held) ? Buffer.from(relayedPlaylist(held.toString("utf8"))) : null;
+      const body = isPlaylist(held)
+        ? Buffer.from((isDash ? relayedManifest : relayedPlaylist)(held.toString("utf8")))
+        : null;
       client.write(answerHead(answer, body?.length ?? null), "latin1");
       client.write(body ?? held);
     }

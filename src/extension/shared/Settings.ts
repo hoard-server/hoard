@@ -50,6 +50,8 @@ export const SubtitleFile = Schema.Struct({
   /** The origin of the document that loaded it, and that document's cookie partition. */
   frameUrl: Schema.NullOr(Schema.String),
   partitionKey: Schema.NullOr(PartitionKey),
+  /** Another frame than the stream's loaded it, so it may belong to another video. */
+  elsewhere: Schema.optionalKey(Schema.Boolean),
   /** What the player sent for it; absent when Chrome did not show it. */
   sent: Schema.optionalKey(SentHeaders),
 });

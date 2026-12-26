@@ -9,6 +9,7 @@ const Found = Schema.Struct({
   url: Schema.String,
   kind: Schema.Literals(["hls", "dash", "subtitle"]),
   frameId: Schema.Finite,
+  documentId: Schema.optional(Schema.String),
   origin: Schema.NullOr(Schema.String),
   sent: Schema.optionalKey(SentHeaders),
 });

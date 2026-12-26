@@ -367,6 +367,13 @@ describe("ConfirmPage", () => {
                 frameUrl: null,
                 partitionKey: null,
               },
+              {
+                url: "https://cdn.example/s/trailer.vtt",
+                format: "vtt",
+                frameUrl: null,
+                partitionKey: null,
+                elsewhere: true,
+              },
             ],
           },
         },
@@ -384,6 +391,8 @@ describe("ConfirmPage", () => {
             .expect(role("textbox", { name: "File name" }))
             .toHaveValue("A film _ part 1");
           yield* window.expect(role("checkbox", { name: "en.vtt" })).toBeChecked();
+          // Another frame loaded it, so it may be another video's.
+          yield* window.expect(role("checkbox", { name: "trailer.vtt" })).toBeChecked(false);
           yield* window.click(role("checkbox", { name: "de.vtt" }));
           yield* window.click(download);
           yield* window.expect(status).toHaveText("Queued");

@@ -11,7 +11,13 @@ import { cookie } from "../jobs/testKit.testing.ts";
 import type { EngineRequest } from "../ports/DownloadEngine.ts";
 import { MEDIA_TOOLS } from "./fixture.testing.ts";
 import { startGuardProxy } from "./guardProxy.ts";
-import { mayWantHttp2, relayedAddress, relayedPlaylist, withoutRelay } from "./http2Relay.ts";
+import {
+  mayWantHttp2,
+  relayedAddress,
+  relayedManifest,
+  relayedPlaylist,
+  withoutRelay,
+} from "./http2Relay.ts";
 import { makePageLookup } from "./lookup.ts";
 import { makeYtdlpEngine } from "./ytdlp.ts";
 
@@ -47,6 +53,15 @@ test("a playlist's https addresses ask for the relay, an address inside another 
     "http://c.test/3.ts",
     "https://a.test:8443/4.ts",
   ]);
+});
+
+test("a DASH manifest's addresses ask for the relay, its schemes and namespaces stay", () => {
+  const manifest = (site: string) =>
+    `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:x="https://a.test/ns">
+<BaseURL>${site}/v/</BaseURL><Role schemeIdUri="https://a.test/role"/>
+<SegmentTemplate media="${site}/$Number$.m4s?a=1&amp;b=2" initialization='${site}/init.mp4'/>
+<SegmentURL media="2.m4s"/></MPD>`;
+  expect(relayedManifest(manifest("https://a.test"))).toBe(manifest("http://a.test:443"));
 });
 
 test("only a first request refused with 403 is worth HTTP/2", () => {
