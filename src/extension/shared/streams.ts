@@ -110,7 +110,8 @@ export const subtitleFormat = (url: string, contentType: string | undefined): Su
 /**
  * Adds an address once for each frame that asked; past {@link MAX_FOUND} the
  * list stays as it is. One found before without the headers it was asked with
- * gets them when it is asked for again.
+ * gets them when it is asked for again. One that an earlier document of the
+ * frame found is replaced: its headers and cookies are not the new document's.
  */
 export const addFound = <A extends FoundStream>(
   found: ReadonlyArray<A>,
@@ -119,6 +120,9 @@ export const addFound = <A extends FoundStream>(
   const at = found.findIndex(({ url, frameId }) => url === next.url && frameId === next.frameId);
   const known = found[at];
   if (known === undefined) return found.length >= MAX_FOUND ? found : [...found, next];
+  if (next.documentId !== undefined && known.documentId !== next.documentId) {
+    return found.with(at, next);
+  }
   return known.sent === undefined && next.sent !== undefined
     ? found.with(at, { ...known, sent: next.sent })
     : found;
