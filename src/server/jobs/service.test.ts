@@ -328,6 +328,35 @@ describe("running jobs", () => {
     expect(engine.discarded).toEqual([job.id]);
     expect(repository.records.get(job.id)?.cookies).toBeNull();
   });
+
+  test("a site that can't be found keeps what a resumed job had, and ends one that had nothing", async () => {
+    const { repository, engine, names, start, create } = setup();
+    const jobs = start();
+    const job = await create(jobs, "a", { cookies: [cookie("files.example", "a", "b")] });
+    await eventually(() => engine.running.has(job.id));
+    engine.progress(job.id, { fileName: "a", sizeBytes: 100, doneBytes: 40, speedBps: 1 });
+    await jobs.until(job.id, (next) => next.doneBytes === 40);
+    await jobs.run((service) => service.pause(job.id));
+    const empty = await create(jobs, "b");
+    await eventually(() => engine.running.has(empty.id));
+    await jobs.run((service) => service.pause(empty.id));
+
+    delete names["files.example"];
+    await jobs.run((service) => service.resume(job.id));
+    const kept = await jobs.until(job.id, (next) => next.error !== null);
+    expect(kept).toMatchObject({ state: "paused", doneBytes: 40 });
+    expect(engine.discarded).toEqual([]);
+    expect(repository.records.get(job.id)?.cookies).not.toBeNull();
+
+    await jobs.run((service) => service.resume(empty.id));
+    await jobs.until(empty.id, (next) => next.state === "failed");
+
+    names["files.example"] = [PUBLIC];
+    await jobs.run((service) => service.resume(job.id));
+    await eventually(() => engine.running.has(job.id));
+    engine.complete(job.id);
+    await jobs.until(job.id, (next) => next.state === "done");
+  });
 });
 
 describe("yt-dlp jobs", () => {

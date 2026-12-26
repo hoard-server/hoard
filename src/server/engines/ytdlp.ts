@@ -440,7 +440,8 @@ interface Outcome {
   /**
    * What it has is worth keeping: it failed in post-processing, after the
    * media had arrived, a stream stopped midway, an earlier attempt left whole files, or it left
-   * partial ones and this attempt was refused before it fetched anything.
+   * partial ones and this attempt was refused before it fetched anything, or met a site that is
+   * only down for now. A site that says the media is gone, or not for us, ends the job.
    */
   readonly resumable: boolean;
 }
@@ -450,6 +451,10 @@ const POSTPROCESSING = /^Postprocessing:/;
 
 /** yt-dlp's words when it gives up on a piece of a stream; the line before says what the site answered. */
 const PIECE_MISSING = /^fragment \d+ not found/;
+
+/** yt-dlp's words for a site that may answer again later, as against one that says no. */
+const DOWN_FOR_NOW =
+  /HTTP Error (?:408|425|429|5\d\d)\b|timed out|connection (?:reset|refused|aborted)|Remote end closed|Tunnel connection failed: 503/i;
 
 /** Why a stream stopped midway, from yt-dlp's line about the piece it could not get. */
 const stoppedMidway = (answer: string | null): string =>
@@ -611,6 +616,10 @@ const launch = (
         (whole ||
           (refusal === null &&
             ((midway && hasStagedMedia(folders)) ||
+              (staged &&
+                (lastError === null
+                  ? session.unreachable() !== null
+                  : DOWN_FOR_NOW.test(lastError))) ||
               readout.currentPhase === "post-processing" ||
               (lastError !== null && POSTPROCESSING.test(lastError))))),
     };
@@ -685,9 +694,9 @@ export const makeYtdlpEngine = (
     ).pipe(
       Effect.flatMap((running) => Effect.promise(() => running.done)),
       Effect.tap((ended) => Effect.sync(() => noteEnd(ended))),
-      // A yt-dlp that is missing for now is no reason to delete whole media either.
+      // A yt-dlp that is missing for now is no reason to delete what is here either.
       Effect.catch((error) =>
-        hasWholeMedia(workFolders(stagingDirectory(request.directory, request.jobId)))
+        hasStagedMedia(workFolders(stagingDirectory(request.directory, request.jobId)))
           ? Effect.succeed<Outcome>({ failure: error.reason, signalled: false, resumable: true })
           : Effect.fail(error),
       ),

@@ -57,9 +57,9 @@ export class EngineError extends Schema.TaggedError<EngineError>()("EngineError"
 /**
  * The engine could not finish, but what it has must be kept: the media
  * arrived and only putting it together failed (a merge, tags, subtitles), or
- * a later attempt was refused before it fetched anything. The job is paused
- * with the reason, its files and cookies kept, and a resume tries again from
- * there. `reason` must not contain cookies.
+ * a later attempt was refused before it fetched anything, or met a site that is
+ * down for now. The job is paused with the reason, its files and cookies kept,
+ * and a resume tries again from there. `reason` must not contain cookies.
  */
 export class ResumableFailure extends Schema.TaggedError<ResumableFailure>()("ResumableFailure", {
   reason: Schema.String,

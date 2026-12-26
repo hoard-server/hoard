@@ -354,6 +354,8 @@ const seen: Array<Seen> = [];
 let server: ReturnType<typeof Bun.serve> | undefined;
 /** Whether `/flip.mp4` has become a live stream. */
 let flipped = false;
+/** What `/slow/down/whole.m3u8` answers instead of its playlist. */
+let refusal: number | null = null;
 
 const TYPES: Readonly<Record<string, string>> = {
   mp4: "video/mp4",
@@ -477,6 +479,9 @@ beforeAll(() => {
         if (slowed === "twice" ? asked <= 2 : !flipped) {
           return new Response("Slow down", { status: 429 });
         }
+      }
+      if (url.pathname === "/slow/down/whole.m3u8" && refusal !== null) {
+        return new Response("Not now", { status: refusal });
       }
       if (url.pathname === "/private.m3u8") {
         // A playlist whose segments are on a host the guard refuses.
@@ -779,6 +784,44 @@ describe.skipIf(!REAL)("yt-dlp downloads", () => {
     flipped = false;
     expect(done).toMatchObject({ state: "done", error: null });
     expect(seen.some(({ path }) => path === "/slow/down/whole0.ts")).toBe(false);
+  });
+
+  test("a resume keeps the pieces while the site is down, and ends once they are gone", async () => {
+    flipped = false;
+    const impatient = join(root, "impatient-yt-dlp");
+    writeFileSync(impatient, `#!/bin/sh\nexec "${YTDLP}" "$@" --retry-sleep fragment:0\n`, {
+      mode: 0o755,
+    });
+    const { jobs, staging } = setup(null, impatient);
+    const job = await jobs.run((service) =>
+      service.create(request(address("/slow/down/whole.m3u8"), { engine: "ytdlp" }), CREATOR),
+    );
+    const over = ({ state }: Job) => state === "paused" || state === "failed" || state === "done";
+    await jobs.until(job.id, over);
+    const pieces = () => readdirSync(join(staging(job.id), "parts")).toSorted();
+    const kept = pieces();
+    expect(kept).not.toEqual([]);
+    try {
+      refusal = 503;
+      await jobs.run((service) => service.resume(job.id));
+      const down = await jobs.until(job.id, over);
+      expect(down).toMatchObject({
+        state: "paused",
+        error: expect.stringContaining("HTTP Error 503"),
+      });
+      expect(pieces()).toEqual(kept);
+
+      refusal = 404;
+      await jobs.run((service) => service.resume(job.id));
+      const gone = await jobs.until(job.id, over);
+      expect(gone).toMatchObject({
+        state: "failed",
+        error: expect.stringContaining("HTTP Error 404"),
+      });
+      expect(existsSync(staging(job.id))).toBe(false);
+    } finally {
+      refusal = null;
+    }
   });
 
   test("a segment on a refused host fails the job with the guard's reason", async () => {
