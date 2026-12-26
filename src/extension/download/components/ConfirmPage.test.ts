@@ -461,6 +461,10 @@ describe("A download taken over from Chrome", () => {
         s.loaded("categories", []);
         s.loaded("lookup", TEST_FILE);
         s.expect(Locator.attr("data-space")).toBeAbsent();
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.expect(Locator.attr("data-space")).toHaveText(
+          "Needs about 5.0 MB · 8.0 MB free on the server",
+        );
         s.loaded("disk", { freeBytes: 1_000_000, totalBytes: 9_000_000 });
         // Only a warning: the download can still be sent.
         s.expect(Locator.attr("data-space")).toHaveText(

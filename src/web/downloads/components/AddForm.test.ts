@@ -123,7 +123,8 @@ describe("Add dialog: the room on the disk", () => {
       Effect.gen(function* () {
         const url = "https://video.example/watch?v=1";
         const s = yield* HtmlScene.make(AddFormNoDeps, PROPS);
-        const warning = Locator.attr("data-space");
+        const space = Locator.attr("data-space");
+        const warning = Locator.attr("data-space", "low");
         s.loaded("disk", { freeBytes: 300_000_000, totalBytes: 1_000_000_000 });
         s.type(role("textbox", { name: "Address" }), url);
         s.click(role("button", { name: "Continue" }));
@@ -134,6 +135,12 @@ describe("Add dialog: the room on the disk", () => {
         s.expect(role("button", { name: "Download 1080p MP4" })).toHaveAttribute("disabled", false);
         s.click(role("radio", { name: /^720p/ }));
         s.expect(warning).toBeAbsent();
+        s.expect(space).toHaveText("Needs about 210 MB · 300 MB free on the server");
+        // Its size is not known, so nothing can be said of whether it fits.
+        s.click(role("radio", { name: /^480p/ }));
+        s.expect(space).toHaveText("Size unknown · 300 MB free on the server");
+        s.loaded("disk", { freeBytes: null, totalBytes: null });
+        s.expect(space).toBeAbsent();
       }),
     ));
 });

@@ -205,7 +205,7 @@ A low limit makes the restart check easy: start a large download, stop and start
 watch it continue from where it was. In the dashboard the limit is set under
 **Settings → Speed & queue** (`/settings/speed`), or from the Limit control on the floating
 total-speed card; the status bar shows it while one is set. The card also shows the free space where
-downloads are saved, and adding a download warns when it would not fit.
+downloads are saved, and adding a download shows it too, with a warning when it would not fit.
 
 Behind a proxy, forward the browser's own host with its port (nginx
 `$http_host`, not `$host`); see `deploy/README.md`.
