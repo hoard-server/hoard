@@ -289,8 +289,13 @@ describe("a plugin's own page", () => {
               .expect(role("link", { name: PLAYER }))
               .toHaveAttribute("href", "/settings/plugins/installed/player"),
           );
+          yield* overview
+            .expect(role("link", { name: `Options of ${PLAYER}` }))
+            .toHaveAttribute("href", "/settings/plugins/installed/player");
           const page = yield* HtmlPlay.make(PluginsPage, props);
           yield* eventually(page.expect(role("heading", { name: PLAYER, level: 1 })).toExist());
+          // Said once, under the title.
+          yield* page.expect(Locator.text(TEST_PLUGIN.description ?? "")).toHaveCount(1);
           yield* page.expect(inCard("What's new", Locator.text("Finds more"))).toExist();
           const activity = (text: string) =>
             page.expect(inCard("Recent activity", Locator.text(text, { exact: false })));

@@ -2,7 +2,7 @@
 import type { View } from "effect/ui";
 
 import type { InstalledPlugin } from "../../../domain/Plugin.ts";
-import { button } from "../../../ui/IconButton.ts";
+import { button, buttonClass } from "../../../ui/IconButton.ts";
 import { icon } from "../../../ui/icons.ts";
 import { toggleSwitch } from "../../../ui/Switch.ts";
 import { CARD, FOCUS, HINT } from "../../../ui/tokens.ts";
@@ -48,14 +48,13 @@ export const pluginCard = (
             .children(
               linked
                 ? h.a
-                    .class(
-                      `inline-flex items-center gap-1 rounded underline-offset-2 hover:underline ${FOCUS}`,
-                    )
+                    .class(`rounded underline-offset-2 hover:underline ${FOCUS}`)
                     .attr("href", AppRoute.PluginDetails.href({ params: { id } }))
-                    .children(name, icon(h, "details", { size: "size-4" }))
+                    .children(name)
                 : "About this plugin",
             ),
-          plugin.description === null
+          // Its own page says it under the title.
+          plugin.description === null || !linked
             ? null
             : h.p.class(`mt-1 ${HINT}`).children(plugin.description),
         ),
@@ -108,6 +107,17 @@ export const pluginCard = (
               disabled: busy,
               onClick: PluginsMessage.ClickedRead({ source }),
             }),
+        linked
+          ? h.a
+              .key(`options:${id}`)
+              .class(`${buttonClass("icon")} ml-auto`)
+              .attrs({
+                href: AppRoute.PluginDetails.href({ params: { id } }),
+                "aria-label": `Options of ${name}`,
+                title: `Options of ${name}`,
+              })
+              .children(icon(h, "settings", { size: "size-5" }))
+          : null,
         button(h, {
           kind: "icon",
           tone: "danger",
@@ -116,7 +126,7 @@ export const pluginCard = (
           icon: "remove",
           busy: action === "remove",
           disabled: busy,
-          className: "ml-auto",
+          className: linked ? "" : "ml-auto",
           onClick: PluginsMessage.ClickedRemove({ id, name }),
         }),
       ),

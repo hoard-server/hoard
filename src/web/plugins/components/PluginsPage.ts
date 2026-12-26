@@ -361,7 +361,7 @@ export const PluginsPageNoDeps = Html.component({
         ? viewHeader(
             h,
             "Plugin market",
-            "Add support for more sites.",
+            null,
             button(h, {
               kind: "icon-text",
               key: "custom-install",
@@ -380,12 +380,8 @@ export const PluginsPageNoDeps = Html.component({
             }),
           )
         : details
-          ? viewHeader(h, shown?.name ?? "Plugin", "What it is for, and what it did.")
-          : viewHeader(
-              h,
-              "Plugins",
-              "Programs that find the video on sites Hoard can't read by itself.",
-            ),
+          ? viewHeader(h, shown?.name ?? "Plugin", shown?.description ?? null)
+          : viewHeader(h, "Plugins", null),
       h.div
         .class("list-scroller")
         .attrs({

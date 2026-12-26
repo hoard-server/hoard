@@ -68,9 +68,11 @@ export const viewHeader = <M>(
       .class("min-w-0")
       .children(
         h.h1.class("truncate text-xl font-semibold tracking-tight").children(title),
-        h.p
-          .class("mt-0.5 truncate text-sm text-slate-500 tabular-nums dark:text-slate-400")
-          .children(summary),
+        summary === null
+          ? null
+          : h.p
+              .class("mt-0.5 truncate text-sm text-slate-500 tabular-nums dark:text-slate-400")
+              .children(summary),
       ),
     // Kept for later: view options sit here.
     h.div.class("ml-auto flex shrink-0 items-center gap-2").children(...aside),
