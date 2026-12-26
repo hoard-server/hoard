@@ -220,7 +220,7 @@ describe("installing", () => {
   test("what is not there, or is no plugin, is told plainly", async () => {
     expect(await refused((plugins) => plugins.preview("someone/else"))).toEqual({
       tag: "PluginRefused",
-      reason: "No plugin found there: the repository has no such release with a package.json.",
+      reason: "Oops, it seems this is not a valid Hoard plugin.",
     });
     expect((await refused((plugins) => plugins.preview("https://a.test/x/y"))).reason).toStartWith(
       "That is not a GitHub repository",

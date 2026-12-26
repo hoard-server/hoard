@@ -129,9 +129,7 @@ export class PluginReleases {
       return readPackage(await this.github.text(this.file(source, release, "package.json")));
     } catch (error) {
       throw error instanceof UpdateProblem && error.status === 404
-        ? new NotAPlugin(
-            "No plugin found there: the repository has no such release with a package.json.",
-          )
+        ? new NotAPlugin("Oops, it seems this is not a valid Hoard plugin.")
         : error;
     }
   }
