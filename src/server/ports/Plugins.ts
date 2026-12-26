@@ -53,8 +53,7 @@ export class Plugins extends Context.Service<
      */
     preview(address: string): Effect.Effect<PluginPreview, PluginRefused | PluginUnavailable>;
     /**
-     * Installs that release, or replaces the version installed, which "go
-     * back" can then bring back. Used from the next download on. `digest` is the
+     * Installs that release, or replaces the version installed. Used from the next download on. `digest` is the
      * preview's: a release that says something else by now is refused.
      */
     install(

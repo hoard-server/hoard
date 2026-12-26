@@ -14,6 +14,7 @@ export class PluginLog extends Context.Service<
     add(run: NewPluginRun): Effect.Effect<void>;
     /** Newest first. */
     list(pluginId: string): Effect.Effect<ReadonlyArray<PluginRun>>;
-    clear(pluginId: string): Effect.Effect<void>;
+    /** Deletes a plugin's runs. Says whether it could. */
+    clear(pluginId: string): Effect.Effect<boolean>;
   }
 >()("hoard/PluginLog") {}

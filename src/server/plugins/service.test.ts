@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { Effect, Layer } from "effect";
 
 import { PLUGIN_LIMITS } from "../../domain/Plugin.ts";
+import { PluginLog } from "../ports/PluginLog.ts";
 import { Plugins } from "../ports/Plugins.ts";
 import { memoryStorage } from "../testing.ts";
 import { sha256 } from "../tools/tools.testing.ts";
@@ -413,6 +414,8 @@ const list = (...releases: ReadonlyArray<readonly [string, string, string?]>) =>
     })),
   );
 
+const SITE_RELEASE = `https://github.com/${SOURCE}/releases/tag/`;
+
 describe("what is new", () => {
   test("an update tells of every version since the installed one, newest first", async () => {
     for (const version of ["1.0.0", "1.1.0", "1.10.0", "2.0.0"]) {
@@ -432,6 +435,24 @@ describe("what is new", () => {
         ]);
       }),
     );
+  });
+
+  test("a release too old for the list is asked for by its tag, and installs without it", async () => {
+    const found = packageOf("1.0.0");
+    site.publish(SOURCE, found);
+    list(["2.0.0", "new"]);
+    const news = () =>
+      start((plugins) => plugins.preview(`${SITE_RELEASE}v1.0.0`)).then((shown) => shown.news);
+    expect(await news()).toEqual([]);
+    site.github.api.set(`/repos/${SOURCE}/releases/tags/v1.0.0`, {
+      tag_name: "v1.0.0",
+      published_at: "2025-01-01T10:00:00Z",
+      body: "the first",
+      assets: [],
+    });
+    expect(await news()).toEqual([
+      { version: "1.0.0", publishedAt: "2025-01-01T10:00:00Z", notes: "the first" },
+    ]);
   });
 
   test("is kept with the version installed", async () => {
@@ -488,8 +509,33 @@ describe("the log", () => {
         // It was still running as it was removed.
         plugins.record(ran("late"));
         yield* get(plugins, SOURCE, "v1.0.0");
+        plugins.record(ran("later still"));
         expect(yield* plugins.log("player")).toEqual([]);
+        plugins.record({ ...ran("new"), at: new Date().toISOString() });
+        expect(yield* plugins.log("player")).toMatchObject([{ site: "new" }]);
       }),
+    );
+  });
+
+  test("a plugin whose log cannot be deleted stays, and can be removed again", async () => {
+    site.publish(SOURCE, packageOf("1.0.0"));
+    let stuck = true;
+    const log = Layer.succeed(PluginLog, {
+      add: () => Effect.void,
+      list: () => Effect.succeed([]),
+      clear: () => Effect.sync(() => !stuck),
+    });
+    await Effect.runPromise(
+      Plugins.use((plugins) =>
+        Effect.gen(function* () {
+          yield* get(plugins, SOURCE, "v1.0.0");
+          expect((yield* Effect.flip(plugins.remove("player")))._tag).toBe("PluginUnavailable");
+          expect(yield* plugins.list).toHaveLength(1);
+          stuck = false;
+          yield* plugins.remove("player");
+          expect(yield* plugins.list).toEqual([]);
+        }),
+      ).pipe(Effect.provide(pluginsLayer({ folder, hosts: site.hosts }).pipe(Layer.provide(log)))),
     );
   });
 });

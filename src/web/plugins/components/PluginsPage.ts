@@ -40,6 +40,7 @@ const EMPTY: PluginsModel = {
   address: "",
   addressError: null,
   reading: null,
+  read: 0,
   offer: null,
   installing: false,
   offerError: null,
@@ -51,6 +52,10 @@ const EMPTY: PluginsModel = {
 /** Whether something runs that another change would meet. */
 const isBusy = ({ reading, installing, changing }: PluginsModel) =>
   reading !== null || installing || changing !== null;
+
+/** Whether a reply is to the read that is waited for. */
+const isAwaited = ({ reading, read }: PluginsModel, reply: number) =>
+  reading !== null && read === reply;
 
 /** What a query's failure says, or `null` while it did not fail without an answer to show. */
 const problem = (result: AsyncResult.AsyncResult<unknown, ApiError>, fallback: string) =>
@@ -131,18 +136,21 @@ export const PluginsPageNoDeps = Html.component({
           }).run(FormFocusInvalid.make({ ref: AddressFormRef }))
         : $.evolve({
             reading: () => address,
+            read: (last) => last + 1,
             addressError: () => null,
             notice: () => null,
-          }).run(ReadPlugin.make({ address }));
+          }).run(ReadPlugin.make({ address, read: $.model.read + 1 }));
     },
     ClickedRead: ($, { source }) =>
       isBusy($.model)
         ? $.model
-        : $.evolve({ reading: () => source, notice: () => null }).run(
-            ReadPlugin.make({ address: source }),
-          ),
-    SucceededRead: ($, { address, preview }) =>
-      address !== $.model.reading
+        : $.evolve({
+            reading: () => source,
+            read: (last) => last + 1,
+            notice: () => null,
+          }).run(ReadPlugin.make({ address: source, read: $.model.read + 1 })),
+    SucceededRead: ($, { read, preview }) =>
+      !isAwaited($.model, read)
         ? $.model
         : preview.installed === preview.version
           ? $.evolve({
@@ -155,10 +163,10 @@ export const PluginsPageNoDeps = Html.component({
               }),
             })
           : $.evolve({ ...READ, offer: () => preview, offerError: () => null }),
-    FailedRead: ($, { address, status, reason }) =>
+    FailedRead: ($, { read, status, reason }) =>
       status === 401
         ? $.emit(PluginsEvents.LostSession())
-        : address !== $.model.reading
+        : !isAwaited($.model, read)
           ? $.model
           : // The typed address is told by its field; a card's by the page.
             $.model.asking

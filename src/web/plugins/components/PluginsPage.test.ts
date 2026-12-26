@@ -92,13 +92,10 @@ describe("the Plugins page", () => {
         const s = yield* HtmlScene.make(PluginsPageNoDeps, { view: "installed" });
         s.loaded("plugins", [TEST_PLUGIN])
           .click(inCard(PLAYER, button("Check for updates")))
-          .expectExact(ReadPlugin.make({ address: SOURCE ?? "" }))
+          .expectExact(ReadPlugin.make({ address: SOURCE ?? "", read: 1 }))
           .expect(inCard(PLAYER, button("Checking…")))
           .toBeDisabled()
-          .resolve(
-            ReadPlugin,
-            PluginsMessage.SucceededRead({ address: SOURCE ?? "", preview: PREVIEW }),
-          )
+          .resolve(ReadPlugin, PluginsMessage.SucceededRead({ read: 1, preview: PREVIEW }))
           .expect(role("dialog"))
           .toBeAbsent()
           .expect(role("status"))
@@ -116,7 +113,7 @@ describe("the Plugins page", () => {
           .resolve(
             ReadPlugin,
             PluginsMessage.SucceededRead({
-              address: SOURCE ?? "",
+              read: 1,
               preview: { ...PREVIEW, version: "2.0.0", tag: "v2.0.0" },
             }),
           )
@@ -213,18 +210,46 @@ describe("the Plugin market", () => {
           .click(button("Custom install"))
           .type(address, "a/b")
           .submit(role("form", { name: "Custom install" }))
-          .expectExact(ReadPlugin.make({ address: "a/b" }))
+          .expectExact(ReadPlugin.make({ address: "a/b", read: 1 }))
           .keepPending(ReadPlugin)
           .click(inDialog(button("Cancel")))
           .resolve(
             ReadPlugin,
-            PluginsMessage.SucceededRead({
-              address: "a/b",
-              preview: { ...PREVIEW, installed: null },
-            }),
+            PluginsMessage.SucceededRead({ read: 1, preview: { ...PREVIEW, installed: null } }),
           )
           .expect(role("dialog"))
           .toBeAbsent();
+      }),
+    ));
+
+  test("a late reply to a read given up does not end the next one of the same address", () =>
+    scene(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(PluginsPageNoDeps, { view: "market" });
+        const ask = role("form", { name: "Custom install" });
+        s.loaded("plugins", [])
+          .loaded("market", { plugins: [TEST_MARKET_PLUGIN], current: true })
+          .click(button("Custom install"))
+          .type(address, "a/b")
+          .submit(ask)
+          .keepPending(ReadPlugin)
+          .click(inDialog(button("Cancel")))
+          .click(button("Custom install"))
+          .type(address, "a/b")
+          .submit(ask)
+          .keepPending(ReadPlugin)
+          .resolve(
+            ReadPlugin.make({ address: "a/b", read: 1 }),
+            PluginsMessage.FailedRead({ read: 1, status: 503, reason: "GitHub is away." }),
+          )
+          .expect(Locator.text("GitHub is away."))
+          .toBeAbsent()
+          .resolve(
+            ReadPlugin.make({ address: "a/b", read: 2 }),
+            PluginsMessage.SucceededRead({ read: 2, preview: { ...PREVIEW, installed: null } }),
+          )
+          .expect(inDialog(button("Install plugin")))
+          .toExist();
       }),
     ));
 

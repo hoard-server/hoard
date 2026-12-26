@@ -132,11 +132,10 @@ export const makeSites = (
           const via = new URL(session.url);
           via.username = session.user;
           via.password = session.password;
-          /** Without what the plugin was given in confidence, should it say it. */
-          const discreet = (text: string) =>
-            [session.password, ...cookies.map(({ value }) => value)]
-              .filter((secret) => secret.length >= SECRET_LENGTH)
-              .reduce((said, secret) => said.replaceAll(secret, "…"), text);
+          const secrets = [session.password, ...cookies.map(({ value }) => value)]
+            .filter((secret) => secret.length >= SECRET_LENGTH)
+            // The longest first: one may be a part of another.
+            .toSorted((one, other) => other.length - one.length);
           try {
             return await askPlugin({
               script: plugin.script,
@@ -150,12 +149,12 @@ export const makeSites = (
               proxyUrl: via.href.replace(/\/$/, ""),
               timeoutMs,
               signal,
-              onSaid: (said) => onSaid(discreet(said)),
+              secrets,
+              onSaid,
             });
           } catch (error) {
             throw new PluginProblem(
-              session.refusal() ??
-                discreet(error instanceof PluginProblem ? error.message : "It failed"),
+              session.refusal() ?? (error instanceof PluginProblem ? error.message : "It failed"),
             );
           } finally {
             session.close();

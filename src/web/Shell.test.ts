@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, type Layer, type Scope } from "effect";
 import { Router } from "effect/ui";
-import { HtmlLocator, HtmlPlay, TestMediaQueries } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import type { ServerSettings } from "../domain/Settings.ts";
@@ -454,13 +454,25 @@ describe("Shell: the speed card", () => {
   });
 
   test("says nothing of the disk when the server cannot tell", () =>
-    run({ jobs: EVERY_STATE, disk: { freeBytes: null, totalBytes: null } }, (server) =>
+    Effect.runPromise(
       Effect.gen(function* () {
-        const page = yield* mountShell(DEFAULT_PREFS);
-        yield* eventually(page.expect(card).toExist());
-        yield* eventually(Effect.sync(() => expect(server.requests).toContain("GET /api/disk")));
-        yield* page.expect(Locator.attr("data-disk")).toBeAbsent();
-      }),
+        const s = yield* HtmlScene.make(ShellNoDeps, {
+          username: "admin",
+          route: AppRoute.NotFound({ params: { "*": "nowhere" } }),
+          initialPrefs: DEFAULT_PREFS,
+        });
+        const disk = Locator.attr("data-disk");
+        for (const other of ["health", "keys", "categories", "settings"] as const) {
+          s.keepPending(other);
+        }
+        s.loaded("jobs", EVERY_STATE)
+          .loaded("disk", { freeBytes: 10, totalBytes: 1000 })
+          .expect(disk)
+          .toExist()
+          .loaded("disk", { freeBytes: null, totalBytes: null })
+          .expect(disk)
+          .toBeAbsent();
+      }).pipe(Effect.scoped),
     ));
 
   const card = Locator.className("speed-card");

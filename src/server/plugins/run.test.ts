@@ -71,6 +71,19 @@ describe("running a plugin", () => {
     expect(said).toEqual(["Trying\nhttps://a.test/v", "", "Trying\nhttps://a.test/v"]);
   });
 
+  test("a secret goes before its words are shortened, and so does an address's query", async () => {
+    let said = "";
+    const call = { secrets: ["very-secret"], onSaid: (text: string) => void (said = text) };
+    const padded = `"x".repeat(292) + "very-secret"`;
+    const long = `"https://a.test/v?token=" + "t".repeat(4100)`;
+    const code = `console.error(${padded}); console.error(${long}); console.error("GET /v?key=abc ok?");`;
+    await ask(`${code} ${reply("result: 1")}`, call);
+    expect(said).toBe(`${"x".repeat(292)}…\nhttps://a.test/v\nGET /v ok?`);
+    await expect(ask(reply(`error: { message: ${padded} }`), call)).rejects.toThrow(
+      `${"x".repeat(292)}…`,
+    );
+  });
+
   test("one that hangs is stopped", async () => {
     const code = "await new Promise((done) => setTimeout(done, 60_000));";
     expect(await timed(() => ask(code, { timeoutMs: 500 }).catch(() => null))).toBeLessThan(5000);

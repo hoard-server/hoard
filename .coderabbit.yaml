@@ -143,9 +143,11 @@ reviews:
         but nothing stops a plugin that goes around it, and Hoard does not promise that. An
         install is bound to what the dialog showed (id, name, version, description and sites)
         by the preview's digest; the program's own bytes are not shown to the admin, and
-        bound only when GitHub's API gives their digest. What is new comes from the same API
+        bound only when GitHub's API gives their digest, which the dialog does not tell apart. What is new comes from the same API
         and is best effort: without it the install goes on. The plugin log leaves out the
-        cookies' values and the proxy's password as far as they can be found in the text. A
+        cookies' values, the proxy's password and what follows a `?` with an `=` as far as they
+        can be found in the text, before it is shortened. Other words a plugin prints are its
+        author's choice, shown only to the admin who trusted it. A
         plugin is asked again before each attempt; a partial file is continued only for the same
         media, told by the plugin's id for it, else by its address without the query. The bytes
         themselves are not compared. No earlier version is kept once an update is in place, by
@@ -157,7 +159,8 @@ reviews:
         probe alone would protect nothing; cookies are scoped per hop. A format picked in a
         preview is a preference applied to whatever the plugin answers at download time, by
         design. Any API key may read GET
-        /api/plugins/sites, the sites plugins are for, because the extension needs it.
+        /api/plugins/sites, the sites plugins are for, and GET /api/disk, the free and total
+        bytes of the download disk, because the extension needs them.
     - path: "src/server/**"
       instructions: >-
         Two kinds of caller. An admin signs in with username and password and gets the

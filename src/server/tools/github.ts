@@ -107,6 +107,23 @@ export interface ListedRelease {
 const digestSum = ({ digest }: Asset): string | undefined =>
   /^sha256:([0-9a-f]{64})$/.exec(digest ?? "")?.[1];
 
+const listed = ({
+  tag_name: tag,
+  published_at: publishedAt,
+  body,
+  assets,
+}: Release): ListedRelease => ({
+  tag,
+  publishedAt,
+  notes: body ?? "",
+  sums: new Map(
+    assets.flatMap((asset) => {
+      const sum = digestSum(asset);
+      return sum === undefined ? [] : [[asset.name, sum] as const];
+    }),
+  ),
+});
+
 /** How the found release's download is checked. */
 export type ExpectedSum =
   | { readonly kind: "digest"; readonly sha256: string }
@@ -356,9 +373,12 @@ export class GitHub {
   }
 
   /** The repository's latest release. */
-  private async latest(repo: string): Promise<Release> {
-    const answer = await this.api(`/repos/${repo}/releases/latest`);
-    const release = decodeRelease(answer);
+  private latest(repo: string): Promise<Release> {
+    return this.one(`/repos/${repo}/releases/latest`);
+  }
+
+  private async one(path: string): Promise<Release> {
+    const release = decodeRelease(await this.api(path));
     if (Option.isNone(release)) throw new UpdateProblem("GitHub's answer was not a release.");
     return release.value;
   }
@@ -373,19 +393,12 @@ export class GitHub {
 
   /** The recent published releases, with what each says of itself. */
   async releases(repo: string): Promise<ReadonlyArray<ListedRelease>> {
-    return (await this.recent(repo))
-      .filter(({ draft }) => draft !== true)
-      .map(({ tag_name: tag, published_at: publishedAt, body, assets }) => ({
-        tag,
-        publishedAt,
-        notes: body ?? "",
-        sums: new Map(
-          assets.flatMap((asset) => {
-            const sum = digestSum(asset);
-            return sum === undefined ? [] : [[asset.name, sum] as const];
-          }),
-        ),
-      }));
+    return (await this.recent(repo)).filter(({ draft }) => draft !== true).map(listed);
+  }
+
+  /** One release, by its tag, however old it is. */
+  async release(repo: string, tag: string): Promise<ListedRelease> {
+    return listed(await this.one(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`));
   }
 
   /** The newest published release among the recent ones whose tag matches `tag`. */

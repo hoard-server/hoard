@@ -26,8 +26,8 @@ export const PluginsMessage = UiSchema.TaggedEnum({
   SubmittedAddress: {},
   /** Install in the market, or Check for updates on a card: `source` is a repository. */
   ClickedRead: { source: Schema.String },
-  SucceededRead: { address: Schema.String, preview: PluginPreview },
-  FailedRead: { address: Schema.String, status: Schema.Finite, reason: Schema.String },
+  SucceededRead: { read: Schema.Finite, preview: PluginPreview },
+  FailedRead: { read: Schema.Finite, status: Schema.Finite, reason: Schema.String },
   ConfirmedInstall: {},
   ClosedInstallDialog: {},
   SucceededInstall: { plugin: InstalledPlugin },
@@ -60,6 +60,8 @@ export const PluginsModel = Schema.Struct({
   addressError: Schema.NullOr(Schema.String),
   /** The address being read: the one typed, or a card's repository. `null` for none. */
   reading: Schema.NullOr(Schema.String),
+  /** Counts the reads: a reply to an earlier one, given up since, changes nothing. */
+  read: Schema.Finite,
   /** The release waiting for a yes. */
   offer: Schema.NullOr(PluginPreview),
   installing: Schema.Boolean,

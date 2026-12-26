@@ -136,6 +136,8 @@ export const pluginsLayer = ({
           );
       }
 
+      /** When each was removed last. What was asked of it before belongs to no later install. */
+      const removedAt = new Map<string, number>();
       let changing = false;
       /** Runs one change at a time. */
       const alone = <A, E>(change: Effect.Effect<A, E>): Effect.Effect<A, E | PluginBusy> =>
@@ -281,7 +283,9 @@ export const pluginsLayer = ({
 
         // A run that ends after its plugin was removed leaves nothing behind.
         record: (run) => {
-          if (installed.has(run.pluginId)) Effect.runSync(log.add(run));
+          if (!installed.has(run.pluginId)) return;
+          if (Date.parse(run.at) < (removedAt.get(run.pluginId) ?? 0)) return;
+          Effect.runSync(log.add(run));
         },
 
         log: (id) => find(id).pipe(Effect.andThen(log.list(id))),
@@ -353,8 +357,17 @@ export const pluginsLayer = ({
           alone(
             Effect.gen(function* () {
               yield* find(id);
+              // First, so a removal that could not delete it can be asked for again.
+              if (!(yield* log.clear(id))) {
+                return yield* new PluginUnavailable({
+                  reason:
+                    "The plugin's log could not be deleted, so it was not removed. Try again.",
+                });
+              }
               yield* store(() => folder.remove(id));
               installed.delete(id);
+              removedAt.set(id, Date.now());
+              // One more run may have ended while its folder was being deleted.
               yield* log.clear(id);
             }),
           ),

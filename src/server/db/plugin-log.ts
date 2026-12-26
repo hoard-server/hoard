@@ -7,7 +7,7 @@ import type { PluginLog } from "../ports/PluginLog.ts";
 import { bestEffort } from "./best-effort.ts";
 import { jobs, pluginLog } from "./schema.ts";
 
-/** {@link PluginLog} on SQLite. A write that fails is skipped: no download depends on it. */
+/** {@link PluginLog} on SQLite. A run that cannot be written is skipped: no download depends on it. */
 export const makePluginLog = (db: BunSQLiteDatabase): PluginLog["Service"] => ({
   add: (run) =>
     bestEffort("write a plugin's log", () =>
@@ -53,5 +53,5 @@ export const makePluginLog = (db: BunSQLiteDatabase): PluginLog["Service"] => ({
   clear: (pluginId) =>
     bestEffort("delete a plugin's log", () => {
       db.delete(pluginLog).where(eq(pluginLog.pluginId, pluginId)).run();
-    }).pipe(Effect.asVoid),
+    }),
 });

@@ -156,7 +156,14 @@ export class PluginReleases {
    * which answers 60 times an hour, so only for a person who wants to know.
    */
   async news(source: string, tag: string, installed: string | null): Promise<PluginNews> {
-    const listed = await this.github.releases(source);
+    const recent = await this.github.releases(source);
+    // An old release is not among the recent ones. The others are worth telling without it.
+    const listed = recent.some((release) => release.tag === tag)
+      ? recent
+      : await this.github.release(source, tag).then(
+          (asked) => [...recent, asked],
+          () => recent,
+        );
     const target = tag.slice(1);
     const since = installed !== null && Bun.semver.order(installed, target) < 0 ? installed : null;
     const news = listed
