@@ -135,6 +135,12 @@ describe("Shell: the sidebar", () => {
         yield* eventually(
           page.expect(Locator.inside(card, Locator.text("200.0 GiB free of 500.0 GiB"))).toExist(),
         );
+        // Three fifths are used, which is no reason for a warning colour.
+        const bar = Locator.inside(Locator.attr("data-disk"), Locator.className("meter"));
+        yield* page
+          .expect(Locator.inside(bar, Locator.className("meter-fill")))
+          .toHaveAttribute("style", "transform:translateX(-40%)");
+        yield* page.expect(Locator.and(bar, Locator.attr("data-state"))).toBeAbsent();
         yield* eventually(
           page
             .expect(role("img", { name: "Total speed over the last minute, peak 8.0 MiB/s" }))
@@ -432,6 +438,21 @@ describe("Shell: folding sections", () => {
 });
 
 describe("Shell: the speed card", () => {
+  test("the disk's bar changes colour as it fills up", async () => {
+    for (const [freeBytes, state] of [
+      [80, "paused"],
+      [10, "failed"],
+    ] as const) {
+      await run({ jobs: EVERY_STATE, disk: { freeBytes, totalBytes: 1000 } }, () =>
+        Effect.gen(function* () {
+          const page = yield* mountShell(DEFAULT_PREFS);
+          const bar = Locator.inside(Locator.attr("data-disk"), Locator.className("meter"));
+          yield* eventually(page.expect(bar).toHaveAttribute("data-state", state));
+        }),
+      );
+    }
+  });
+
   test("says nothing of the disk when the server cannot tell", () =>
     run({ jobs: EVERY_STATE, disk: { freeBytes: null, totalBytes: null } }, (server) =>
       Effect.gen(function* () {

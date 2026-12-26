@@ -72,15 +72,35 @@ const limitMenu = <M>(h: Html.H<M>, options: SpeedCardOptions<M>) => {
   );
 };
 
-/** The room left on the disk; nothing when the server cannot tell. */
-const diskLine = <M>(h: Html.H<M>, disk: DiskSpace | null) =>
-  disk === null || disk.freeBytes === null || disk.totalBytes === null
-    ? null
-    : h.p
-        .key("disk")
-        .class("mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400")
-        .attr("data-disk", "")
-        .children(`${formatBytes(disk.freeBytes)} free of ${formatBytes(disk.totalBytes)}`);
+/** The share of the disk in use from which its bar turns amber, and red. */
+const DISK_LOW = 0.9;
+const DISK_FULL = 0.97;
+
+/** The room left on the disk, over a bar of what is used; nothing when the server cannot tell. */
+const diskLine = <M>(h: Html.H<M>, disk: DiskSpace | null) => {
+  if (disk === null || disk.freeBytes === null || !disk.totalBytes) return null;
+  const used = Math.min(1, Math.max(0, 1 - disk.freeBytes / disk.totalBytes));
+  return h.div
+    .key("disk")
+    .class("mt-2")
+    .attr("data-disk", "")
+    .children(
+      h.p
+        .class("mb-1 text-xs text-slate-500 tabular-nums dark:text-slate-400")
+        .children(`${formatBytes(disk.freeBytes)} free of ${formatBytes(disk.totalBytes)}`),
+      // The words above say it all, so the bar is for the eyes only.
+      h.div
+        .class("meter meter-thin")
+        .attrs({
+          "aria-hidden": "true",
+          // The tints of a paused and a failed job's bar: amber and red.
+          "data-state": used >= DISK_FULL ? "failed" : used >= DISK_LOW ? "paused" : undefined,
+        })
+        .children(
+          h.span.class("meter-fill").style({ transform: `translateX(${(used - 1) * 100}%)` }),
+        ),
+    );
+};
 
 /** The card, or its round button while closed. */
 export const speedCard = <M>(h: Html.H<M>, options: SpeedCardOptions<M>) => {
