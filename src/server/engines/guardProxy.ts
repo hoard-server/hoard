@@ -1,6 +1,8 @@
+import type { ClientHttp2Session } from "node:http2";
 import { connect, createServer, type Socket } from "node:net";
 
 import type { HostGuard } from "../jobs/hostGuard.ts";
+import { http2Over, relayOne } from "./http2Relay.ts";
 
 /** Longest request head accepted from a downloader. */
 const MAX_HEAD_BYTES = 8192;
@@ -27,8 +29,11 @@ export interface ProxySession {
 
 /** A loopback proxy that only tunnels to hosts the guard allows. */
 export interface GuardProxy {
-  /** @param onRefused - Called when this session asks for a refused host. */
-  open(onRefused: () => void): ProxySession;
+  /**
+   * @param onRefused - Called when this session asks for a refused host.
+   * @param http2 - Whether this session may use the relay of `http2Relay.ts`.
+   */
+  open(onRefused: () => void, http2?: boolean): ProxySession;
   close(): Promise<void>;
 }
 
@@ -37,6 +42,14 @@ interface Session {
   refusal: string | null;
   unreachable: string | null;
   readonly onRefused: () => void;
+  /** The relay's connection to each site, once there is one; `null` for a session without the relay. */
+  readonly relays: Map<string, ClientHttp2Session> | null;
+}
+
+/** Where https sites are, for tests: another port than 443, and who signs their certificates. */
+export interface HttpsSites {
+  readonly port: number;
+  readonly ca: string;
 }
 
 /**
@@ -82,6 +95,8 @@ interface Target {
   readonly head: string | null;
   /** The plain-HTTP request's body length, from its `Content-Length`; 0 without one. */
   readonly bodyBytes: number;
+  /** What to ask for, for a request that may be the relay's. */
+  readonly relay: { readonly method: string; readonly path: string } | null;
 }
 
 /**
@@ -91,12 +106,18 @@ interface Target {
  * only, its own `Host`, no proxy credentials, and `Connection: close` so the
  * connection serves this one request and the next one is checked anew.
  */
-const readTarget = (requestLine: string, headers: ReadonlyArray<string>): Target | null => {
+const readTarget = (
+  requestLine: string,
+  headers: ReadonlyArray<string>,
+  http2: boolean,
+): Target | null => {
   const tunnel = /^CONNECT (\S+):(\d{1,5}) HTTP\/1\.[01]$/.exec(requestLine);
   if (tunnel) {
     const [, authority = "", port = ""] = tunnel;
     const hostname = URL.parse(`http://${authority}`)?.hostname;
-    return hostname ? { hostname, port: Number(port), head: null, bodyBytes: 0 } : null;
+    return hostname
+      ? { hostname, port: Number(port), head: null, bodyBytes: 0, relay: null }
+      : null;
   }
   const plain = /^([A-Z]+) (http:\/\/\S+) HTTP\/1\.[01]$/.exec(requestLine);
   const [, method = "", address = ""] = plain ?? [];
@@ -114,7 +135,13 @@ const readTarget = (requestLine: string, headers: ReadonlyArray<string>): Target
   const head = [
     `${method} ${url.pathname}${url.search} HTTP/1.1`,
     `Host: ${url.host}`,
-    ...headers.filter((header) => header !== "" && !HOP_HEADERS.test(header)),
+    ...headers.filter(
+      (header) =>
+        header !== "" &&
+        !HOP_HEADERS.test(header) &&
+        // The relay is given secure cookies as if they were not.
+        !(http2 && /^cookie\s*:/i.test(header)),
+    ),
     "Connection: close",
     "",
     "",
@@ -124,6 +151,10 @@ const readTarget = (requestLine: string, headers: ReadonlyArray<string>): Target
     port: Number(url.port || 80),
     head,
     bodyBytes: Number(lengths[0] ?? 0),
+    relay:
+      http2 && url.port === "443" && /^(GET|HEAD)$/.test(method)
+        ? { method, path: `${url.pathname}${url.search}` }
+        : null,
   };
 };
 
@@ -190,7 +221,10 @@ const forwardOne = (
  * The proxy copies bytes and never stores what passes through; of a plain-HTTP
  * request it reads only the head, to send it on.
  */
-export const startGuardProxy = async (guard: HostGuard["Service"]): Promise<GuardProxy> => {
+export const startGuardProxy = async (
+  guard: HostGuard["Service"],
+  https?: HttpsSites,
+): Promise<GuardProxy> => {
   const sessions = new Map<string, Session>();
   const clients = new Set<Socket>();
 
@@ -206,7 +240,7 @@ export const startGuardProxy = async (guard: HostGuard["Service"]): Promise<Guar
     const session = sessions.get(password);
     if (!session) return reply(client, "407 Proxy Authentication Required");
 
-    const target = readTarget(requestLine, headers);
+    const target = readTarget(requestLine, headers, session.relays !== null);
     if (target === null || target.port < 1 || target.port > 65_535) {
       return reply(client, "400 Bad Request");
     }
@@ -226,10 +260,19 @@ export const startGuardProxy = async (guard: HostGuard["Service"]): Promise<Guar
 
     // The download may end while a host is being checked or dialled.
     const over = () => client.destroyed || !sessions.has(password);
+    const { relay } = target;
+    const relays = relay && session.relays;
+    const connected = relays?.get(hostname);
+    if (relay && connected && !connected.closed && !connected.destroyed) {
+      if (over()) return void client.destroy();
+      session.sockets.add(client);
+      client.on("close", () => session.sockets.delete(client));
+      return relayOne(connected, client, { ...relay, hostname, headers });
+    }
     let upstream: Socket | null = null;
     for (const address of verdict.addresses) {
       if (over()) break;
-      upstream = await dial(address, port, session.sockets);
+      upstream = await dial(address, port === 443 && https ? https.port : port, session.sockets);
       if (upstream) break;
     }
     if (over()) {
@@ -244,6 +287,15 @@ export const startGuardProxy = async (guard: HostGuard["Service"]): Promise<Guar
 
     const server = upstream;
     session.sockets.add(client);
+    if (relay && relays) {
+      client.on("close", () => session.sockets.delete(client));
+      // The connection serves the next requests too, each checked by its name.
+      server.on("close", () => session.sockets.delete(server));
+      const opened = await http2Over(server, hostname, https?.ca);
+      if (!opened) return reply(client, "502 Bad Gateway");
+      relays.set(hostname, opened);
+      return relayOne(opened, client, { ...relay, hostname, headers });
+    }
     server.on("error", () => client.destroy());
     client.on("close", () => {
       server.destroy();
@@ -293,13 +345,14 @@ export const startGuardProxy = async (guard: HostGuard["Service"]): Promise<Guar
   });
 
   return {
-    open: (onRefused) => {
+    open: (onRefused, http2 = false) => {
       const password = crypto.randomUUID();
       const session: Session = {
         sockets: new Set(),
         refusal: null,
         unreachable: null,
         onRefused,
+        relays: http2 ? new Map() : null,
       };
       sessions.set(password, session);
       return {

@@ -25,6 +25,7 @@ import type { PageLookup } from "../ports/PageLookup.ts";
 import { childEnvironment } from "./aria2.ts";
 import { openCookieFile, openPrivateFile } from "./cookieFile.ts";
 import type { GuardProxy } from "./guardProxy.ts";
+import { mayWantHttp2, relayedAddress, withoutRelay } from "./http2Relay.ts";
 import { type Probed, probeFile } from "./probe.ts";
 import type { SiteMedia, Sites } from "./sites.ts";
 import {
@@ -419,11 +420,12 @@ const start = (
   proxy: GuardProxy,
   request: LookupInput,
   maxOutput: number,
+  http2: boolean,
 ): Running => {
   mkdirSync(lookupsFolder(options), { recursive: true, mode: 0o700 });
   const folder = mkdtempSync(join(lookupsFolder(options), "lookup-"));
   let killGroup = () => {};
-  const session = proxy.open(() => killGroup());
+  const session = proxy.open(() => killGroup(), http2);
   const proxyUrl = new URL(session.url);
   proxyUrl.username = session.user;
   proxyUrl.password = session.password;
@@ -432,10 +434,16 @@ const start = (
   let config: number | null = null;
   let child: Bun.Subprocess<Blob, "pipe", "pipe">;
   try {
-    cookies = openCookieFile(request.cookies);
+    cookies = openCookieFile(request.cookies, http2);
     config = openPrivateFile(configFile(request, proxyUrl.href.replace(/\/$/, "")));
     child = Bun.spawn([...lookupArguments(options, cookies !== null)], {
-      stdio: [new Blob([`${request.url}\n`]), "pipe", "pipe", cookies ?? "ignore", config],
+      stdio: [
+        new Blob([`${(http2 && relayedAddress(request.url)) || request.url}\n`]),
+        "pipe",
+        "pipe",
+        cookies ?? "ignore",
+        config,
+      ],
       cwd: folder,
       // QuickJS writes each script it runs to a temporary file: here, a private one.
       env: { ...childEnvironment(), HOME: folder, TMPDIR: folder },
@@ -485,7 +493,7 @@ const start = (
       const reason = lastError ?? session.unreachable() ?? `yt-dlp failed with status ${status}`;
       return fail(UNSUPPORTED.test(reason) ? "unsupported" : "failed", reason);
     }
-    return { kind: "answer", output };
+    return { kind: "answer", output: http2 ? withoutRelay(output) : output };
   })();
 
   return {
@@ -576,7 +584,7 @@ export const makePageLookup = (
   /** Lookups that ran out of time, which a job may still download as a file. */
   const timedOut = new WeakSet<LookupFailed>();
 
-  const run = (input: LookupInput) =>
+  const run = (input: LookupInput, http2 = false) =>
     Effect.acquireUseRelease(
       // The programs as they are now, as for a download.
       settings.pipe(
@@ -584,7 +592,7 @@ export const makePageLookup = (
           Effect.try({
             try: () => {
               sweep(current);
-              return start(current, proxy, input, bounds.outputBytes);
+              return start(current, proxy, input, bounds.outputBytes, http2);
             },
             catch: () =>
               new LookupFailed({
@@ -614,7 +622,11 @@ export const makePageLookup = (
   /** yt-dlp's answer about an address, summarized. */
   const ytdlpAnswer = (input: LookupInput) =>
     Effect.gen(function* () {
-      const outcome = yield* run(input);
+      let outcome = yield* run(input);
+      if (outcome.kind === "failure" && mayWantHttp2(input.url, outcome.failure.reason)) {
+        const again = yield* run(input, true);
+        if (again.kind === "answer") outcome = again;
+      }
       if (outcome.kind === "failure") return yield* outcome.failure;
       const info = yield* Effect.try({
         try: (): unknown => JSON.parse(outcome.output),

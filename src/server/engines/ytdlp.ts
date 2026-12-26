@@ -21,6 +21,7 @@ import { childEnvironment } from "./aria2.ts";
 import { openCookieFile, openPrivateFile } from "./cookieFile.ts";
 import { type Disguise, removeDisguise, UNFINISHED } from "./disguise.ts";
 import type { GuardProxy } from "./guardProxy.ts";
+import { mayWantHttp2, relayedAddress } from "./http2Relay.ts";
 import {
   isComplete,
   markComplete,
@@ -514,6 +515,7 @@ const launch = (
   request: EngineRequest,
   onProgress: (progress: EngineProgress) => void,
   note: Note,
+  http2: boolean,
 ): Transfer => {
   const staging = stagingDirectory(request.directory, request.jobId);
   const folders = workFolders(staging);
@@ -522,12 +524,13 @@ const launch = (
   }
   // Temporary files of an earlier run are of no use; partial downloads are.
   rmSync(folders.tmp, { recursive: true, force: true });
+  const { href } = new URL(request.url);
   const staged = hasStagedMedia(folders);
   const whole = hasWholeMedia(folders);
   mkdirSync(folders.tmp, { mode: 0o700 });
 
   let stopGroup = () => {};
-  const session = proxy.open(() => stopGroup());
+  const session = proxy.open(() => stopGroup(), http2);
   const proxyUrl = new URL(session.url);
   proxyUrl.username = session.user;
   proxyUrl.password = session.password;
@@ -536,11 +539,11 @@ const launch = (
   let config: number | null = null;
   let child: Bun.Subprocess<Blob, "pipe", "pipe">;
   try {
-    cookies = openCookieFile(request.cookies);
+    cookies = openCookieFile(request.cookies, http2);
     config = openPrivateFile(configFile(request, proxyUrl.href.replace(/\/$/, "")));
     child = Bun.spawn([...ytdlpArguments(options, request, staging, cookies !== null)], {
       stdio: [
-        new Blob([`${new URL(request.url).href}\n`]),
+        new Blob([`${(http2 && relayedAddress(href)) || href}\n`]),
         "pipe",
         "pipe",
         cookies ?? "ignore",
@@ -659,6 +662,7 @@ export const makeYtdlpEngine = (
     request: EngineRequest,
     onProgress: (progress: EngineProgress) => void,
     note: Note,
+    http2 = false,
   ) => {
     let noted = false;
     const noteEnd = (ended: Outcome | null) => {
@@ -671,7 +675,7 @@ export const makeYtdlpEngine = (
       settings.pipe(
         Effect.flatMap((current) =>
           Effect.try({
-            try: () => launch(current, proxy, request, onProgress, note),
+            try: () => launch(current, proxy, request, onProgress, note, http2),
             catch: () =>
               new EngineError({ reason: "yt-dlp could not be started; the Tools page says why" }),
           }),
@@ -689,6 +693,21 @@ export const makeYtdlpEngine = (
       ),
     );
   };
+
+  /** Downloads, over HTTP/2 when the site refuses to answer otherwise. */
+  const fetchMedia = (
+    request: EngineRequest,
+    onProgress: (progress: EngineProgress) => void,
+    note: Note,
+  ) =>
+    Effect.gen(function* () {
+      const first = yield* attempt(request, onProgress, note);
+      if (first.signalled || !mayWantHttp2(request.url, first.failure)) return first;
+      note("info", "The site refused the request; trying again over HTTP/2");
+      const second = yield* attempt(request, onProgress, note, true);
+      // Refused all the same: the first answer is the site's own.
+      return second.failure === null || second.resumable || second.signalled ? second : first;
+    });
 
   /** Takes the disguise off what was downloaded; interrupting stops it before the folder is let go. */
   const undisguise = (request: EngineRequest) => {
@@ -721,14 +740,14 @@ export const makeYtdlpEngine = (
     note: Note,
   ) =>
     Effect.gen(function* () {
-      const first = yield* attempt(request, onProgress, note);
+      const first = yield* fetchMedia(request, onProgress, note);
       if (!first.resumable || !POSTPROCESSING.test(first.failure ?? "")) return first;
       const disguise = yield* undisguise(request);
       if (disguise === "picture") return { ...first, failure: ONLY_PICTURES };
       if (disguise !== "removed") return first;
       note("info", "The site disguised the video as pictures; that is taken off");
       // Nothing is downloaded again, so the first attempt's numbers stay.
-      return yield* attempt(request, () => {}, note);
+      return yield* fetchMedia(request, () => {}, note);
     });
 
   const download = (request: EngineRequest, note: Note) =>
