@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { framesOf } from "./handoffWindow.ts";
+import { framesOf, streamHandoff } from "./handoffWindow.ts";
+import type { FoundStream } from "./streams.ts";
 
 const real: unknown = Reflect.get(globalThis, "chrome");
 afterEach(() => void Reflect.set(globalThis, "chrome", real));
@@ -35,5 +36,35 @@ test("frames Chrome can read come with their own cookie partition, others withou
     { url: "https://shows.example/7", partitionKey: partition(0, "page") },
     { url: "https://player.example/e/1", partitionKey: partition(5, "player") },
     { url: "https://ads.example/", partitionKey: null },
+  ]);
+});
+
+test("subtitles that another frame loaded are marked, and each goes with what its player sent", async () => {
+  Reflect.set(globalThis, "chrome", { cookies: { getAllCookieStores: async () => [] } });
+  const sent = { origin: "https://player.example", referer: null };
+  const stream: FoundStream = {
+    url: "https://cdn.example/a.m3u8",
+    kind: "hls",
+    frameId: 5,
+    origin: "https://player.example",
+    sent,
+  };
+  const subtitle = (name: string, frameId: number): FoundStream => ({
+    url: `https://cdn.example/${name}.vtt`,
+    kind: "subtitle",
+    frameId,
+    origin: null,
+  });
+  const tab = { id: 1, url: "https://shows.example/7", title: "A film" } as chrome.tabs.Tab;
+  const pending = await streamHandoff(tab, stream, [
+    subtitle("both", 0),
+    stream,
+    subtitle("both", 5),
+    subtitle("trailer", 0),
+  ]);
+  expect(pending.sent).toEqual(sent);
+  expect(pending.subtitles?.map(({ url, elsewhere = false }) => [url, elsewhere])).toEqual([
+    ["https://cdn.example/both.vtt", false],
+    ["https://cdn.example/trailer.vtt", true],
   ]);
 });

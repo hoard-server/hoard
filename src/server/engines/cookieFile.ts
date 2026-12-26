@@ -52,9 +52,14 @@ export const openPrivateFile = (text: string): number => {
  * Writes the cookies to a private file (see {@link openPrivateFile}) and
  * returns its descriptor, or `null` when there are none. yt-dlp writes its
  * cookie jar back to the file as it exits, which is why it is writable.
+ *
+ * @param relayed - For yt-dlp behind the relay of `http2Relay.ts`, whose https
+ *   addresses look like http to it: it would keep secure cookies back.
  */
-export const openCookieFile = (cookies: ReadonlyArray<Cookie>): number | null => {
-  const lines = cookies.map(cookieLine).filter((line) => line !== null);
+export const openCookieFile = (cookies: ReadonlyArray<Cookie>, relayed = false): number | null => {
+  const lines = cookies
+    .map((cookie) => cookieLine(relayed ? { ...cookie, secure: false } : cookie))
+    .filter((line) => line !== null);
   if (lines.length === 0) return null;
   return openPrivateFile(`# Netscape HTTP Cookie File\n${lines.join("\n")}\n`);
 };

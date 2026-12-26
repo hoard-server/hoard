@@ -3,6 +3,7 @@
  * separate subtitle files, told from the answers Chrome saw. Only rules here,
  * no browser APIs, so the service worker stays small.
  */
+import type { SentHeaders } from "./Settings.ts";
 
 import { withoutMediaExtension } from "../../domain/mediaName.ts";
 
@@ -30,9 +31,21 @@ export interface FoundStream {
   readonly documentId?: string | undefined;
   /** The origin of the document that asked, for the referer; `null` when Chrome does not say. */
   readonly origin: string | null;
+  /** What the request itself said; absent when Chrome did not show it. */
+  readonly sent?: SentHeaders;
   /** A subtitle's format, as {@link subtitleFormat} told it. */
   readonly format?: SubtitleFormat;
 }
+
+/** What tells a found address from the same one that another frame asked for. */
+export type StreamPick = Pick<FoundStream, "url" | "frameId" | "documentId">;
+
+/** The address picked, as its own document asked for it; none once that document's list is gone. */
+export const pickedFrom = <A extends FoundStream>(
+  found: ReadonlyArray<A>,
+  { url, frameId, documentId }: StreamPick,
+): A | undefined =>
+  found.find((one) => one.url === url && one.frameId === frameId && one.documentId === documentId);
 
 /** A separate subtitle file, to save beside its video. */
 export interface SubtitleFile {
@@ -94,15 +107,22 @@ export const subtitleFormat = (url: string, contentType: string | undefined): Su
   );
 };
 
-/** Adds an address once for each frame that asked; past {@link MAX_FOUND} the list stays as it is. */
+/**
+ * Adds an address once for each frame that asked; past {@link MAX_FOUND} the
+ * list stays as it is. One found before without the headers it was asked with
+ * gets them when it is asked for again.
+ */
 export const addFound = <A extends FoundStream>(
   found: ReadonlyArray<A>,
   next: A,
-): ReadonlyArray<A> =>
-  found.length >= MAX_FOUND ||
-  found.some(({ url, frameId }) => url === next.url && frameId === next.frameId)
-    ? found
-    : [...found, next];
+): ReadonlyArray<A> => {
+  const at = found.findIndex(({ url, frameId }) => url === next.url && frameId === next.frameId);
+  const known = found[at];
+  if (known === undefined) return found.length >= MAX_FOUND ? found : [...found, next];
+  return known.sent === undefined && next.sent !== undefined
+    ? found.with(at, { ...known, sent: next.sent })
+    : found;
+};
 
 /** Query fields a player changes while the video stays the same. */
 const POSITION_FIELDS = ["t", "time", "start", "time_continue"];
@@ -216,8 +236,11 @@ export const shortName = (url: string): string => {
 /** Query fields that name a subtitle's language, where its path does not. */
 const LANGUAGE_FIELDS = ["lang", "language", "locale", "srclang", "hl"];
 
-/** What tells a subtitle from the others: its own name, then the language its query asks for. */
-export const subtitleLabel = (url: string): string => {
+/** A name made by a machine, such as a hash: it says nothing about the file. */
+const MEANINGLESS = /^(?:[0-9a-f-]{16,}|(?=[a-z]*\d)(?=\d*[a-z])[0-9a-z]{20,})$/i;
+
+/** A subtitle's own name, and the language its query asks for. */
+const subtitleParts = (url: string) => {
   const own = shortName(url)
     .replace(/[/\\]/g, "_")
     .replace(/\.[A-Za-z0-9]{1,8}$/, "")
@@ -227,13 +250,25 @@ export const subtitleLabel = (url: string): string => {
   const language = LANGUAGE_FIELDS.map((field) => searchParams.get(field)).find(
     (value) => value !== null && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})?$/i.test(value),
   );
+  return { own, language };
+};
+
+/** What tells a subtitle from the others: its own name, then the language its query asks for. */
+export const subtitleLabel = (url: string): string => {
+  const { own, language } = subtitleParts(url);
   return [own || "subtitles", language].filter(Boolean).join(".");
 };
 
 /**
  * The name a separate subtitle file is saved under, beside its video: the
- * video's name, then the subtitle's own, such as `Film.en.vtt`. Players find it there.
+ * video's name, then the subtitle's own unless it is only a hash, such as
+ * `Film.en.vtt`. Players find it there.
  */
-export const subtitleFileName = (videoName: string, { url, format }: SubtitleFile): string =>
+export const subtitleFileName = (videoName: string, { url, format }: SubtitleFile): string => {
+  const { own, language } = subtitleParts(url);
   // Room for the video's name in the 255 a file name may have.
-  `${withoutMediaExtension(videoName.trim()).slice(0, 180) || "Video"}.${subtitleLabel(url)}.${format}`;
+  const video = withoutMediaExtension(videoName.trim()).slice(0, 180) || "Video";
+  return [video, MEANINGLESS.test(own) ? "" : own || "subtitles", language, format]
+    .filter(Boolean)
+    .join(".");
+};

@@ -22,7 +22,7 @@ import {
   type Settings,
 } from "./Settings.ts";
 import type { PageMessage } from "./pageMessages.ts";
-import type { FoundStream } from "./streams.ts";
+import { type FoundStream, pickedFrom, type StreamPick } from "./streams.ts";
 import { isDownloadable } from "./url.ts";
 
 /** A browser API call that failed. `reason` never contains cookies or keys. */
@@ -172,7 +172,7 @@ export class ActiveTab extends Context.Service<
     /** Forgets them, until the page loads more. */
     readonly clearFound: Effect.Effect<void, BrowserError>;
     /** Hands one of them to the download window. `false` when the page is gone meanwhile. */
-    sendStream(url: string): Effect.Effect<boolean, BrowserError>;
+    sendStream(picked: StreamPick): Effect.Effect<boolean, BrowserError>;
   }
 >()("extension/ActiveTab") {
   /** Implementation over `chrome.tabs`, the cookie stores and session storage. */
@@ -213,12 +213,12 @@ export class ActiveTab extends Context.Service<
         throw new Error("Chrome could not clear the list");
       }
     }),
-    sendStream: (url) =>
+    sendStream: (picked) =>
       call(async () => {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (tab?.id === undefined) return false;
         const found = await streamsOf(tab.id);
-        const stream = found.find((one) => one.url === url);
+        const stream = pickedFrom(found, picked);
         if (stream === undefined) return false;
         await confirmInWindow(await streamHandoff(tab, stream, found));
         return true;

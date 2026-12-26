@@ -34,6 +34,15 @@ export type PartitionKey = typeof PartitionKey.Type;
  */
 export const PendingKind = Schema.Literals(["link", "page", "stream"]);
 
+/** What the player's own request for a stream said about where it comes from; `null` for a header it left out. */
+export const SentHeaders = Schema.Struct({
+  origin: Schema.NullOr(Schema.String),
+  referer: Schema.NullOr(Schema.String),
+});
+
+/** Decoded form of {@link SentHeaders}. */
+export type SentHeaders = typeof SentHeaders.Type;
+
 /** A separate subtitle file a page loaded. */
 export const SubtitleFile = Schema.Struct({
   url: Schema.String,
@@ -41,6 +50,10 @@ export const SubtitleFile = Schema.Struct({
   /** The origin of the document that loaded it, and that document's cookie partition. */
   frameUrl: Schema.NullOr(Schema.String),
   partitionKey: Schema.NullOr(PartitionKey),
+  /** Another frame than the stream's loaded it, so it may belong to another video. */
+  elsewhere: Schema.optionalKey(Schema.Boolean),
+  /** What the player sent for it; absent when Chrome did not show it. */
+  sent: Schema.optionalKey(SentHeaders),
 });
 
 /** Decoded form of {@link SubtitleFile}. */
@@ -78,6 +91,8 @@ export const PendingDownload = Schema.Struct({
    * its title, for a player found in it.
    */
   title: Schema.optionalKey(Schema.String),
+  /** For a stream, what its player sent; absent when Chrome did not show it. */
+  sent: Schema.optionalKey(SentHeaders),
   /** For a stream, the separate subtitle files the page loaded. */
   subtitles: Schema.optionalKey(Schema.Array(SubtitleFile)),
   /**

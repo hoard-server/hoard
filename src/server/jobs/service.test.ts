@@ -117,6 +117,7 @@ describe("creating a job", () => {
     const jobs = start();
     const job = await create(jobs, "a.bin", {
       referer: "http://files.example/page",
+      origin: "http://player.example",
       userAgent: "Chrome",
       cookies: [cookie("files.example", "session", "s3cr3t-value")],
       fileName: "../../etc/pass wd",
@@ -154,6 +155,17 @@ describe("creating a job", () => {
     // Only the origin is kept: aria2 sends it to every redirect hop.
     expect(engine.started[0]?.referer).toBe("http://files.example/");
     expect(engine.started[0]?.userAgent).toBe("Chrome");
+    expect(engine.started[0]?.headers).toEqual({ Origin: "http://player.example" });
+  });
+
+  test("refuses an origin that is no site", async () => {
+    const { start, create } = setup();
+    const jobs = start();
+    for (const origin of ["http://a.example/path", "ftp://a.example", "x", ""]) {
+      await expect(create(jobs, "a.bin", { origin })).rejects.toThrow();
+    }
+    // What a sandboxed frame sends.
+    expect((await create(jobs, "a.bin", { origin: "null" })).state).toBe("queued");
   });
 
   test.each([
@@ -315,6 +327,35 @@ describe("running jobs", () => {
     expect(failed.error).toBe("The server has no such file");
     expect(engine.discarded).toEqual([job.id]);
     expect(repository.records.get(job.id)?.cookies).toBeNull();
+  });
+
+  test("a site that can't be found keeps what a resumed job had, and ends one that had nothing", async () => {
+    const { repository, engine, names, start, create } = setup();
+    const jobs = start();
+    const job = await create(jobs, "a", { cookies: [cookie("files.example", "a", "b")] });
+    await eventually(() => engine.running.has(job.id));
+    engine.progress(job.id, { fileName: "a", sizeBytes: 100, doneBytes: 40, speedBps: 1 });
+    await jobs.until(job.id, (next) => next.doneBytes === 40);
+    await jobs.run((service) => service.pause(job.id));
+    const empty = await create(jobs, "b");
+    await eventually(() => engine.running.has(empty.id));
+    await jobs.run((service) => service.pause(empty.id));
+
+    delete names["files.example"];
+    await jobs.run((service) => service.resume(job.id));
+    const kept = await jobs.until(job.id, (next) => next.error !== null);
+    expect(kept).toMatchObject({ state: "paused", doneBytes: 40 });
+    expect(engine.discarded).toEqual([]);
+    expect(repository.records.get(job.id)?.cookies).not.toBeNull();
+
+    await jobs.run((service) => service.resume(empty.id));
+    await jobs.until(empty.id, (next) => next.state === "failed");
+
+    names["files.example"] = [PUBLIC];
+    await jobs.run((service) => service.resume(job.id));
+    await eventually(() => engine.running.has(job.id));
+    engine.complete(job.id);
+    await jobs.until(job.id, (next) => next.state === "done");
   });
 });
 

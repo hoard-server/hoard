@@ -24,7 +24,7 @@ import { clientConfig, HoardClient } from "./shared/HoardClient.ts";
 import { type Features, NO_FEATURES } from "./shared/featureModel.ts";
 import type { OptionalApi } from "./shared/grants.ts";
 import type { PendingDownload, Settings } from "./shared/Settings.ts";
-import { type FoundStream, offer } from "./shared/streams.ts";
+import { type FoundStream, offer, pickedFrom } from "./shared/streams.ts";
 import { ALL_SITES } from "./shared/url.ts";
 
 /** Saved settings that the fake server accepts. */
@@ -256,14 +256,14 @@ export const testBrowser = ({
     Layer.succeed(ActiveTab, {
       found: Effect.sync(() => state.found),
       clearFound: Effect.sync(() => void (state.found = [])),
-      sendStream: (url) =>
+      sendStream: (picked) =>
         Effect.sync(() => {
-          const stream = state.found.find((one) => one.url === url);
+          const stream = pickedFrom(state.found, picked);
           if (stream === undefined) return false;
           const id = `stream-${state.windows.length + 1}`;
           state.pending.set(id, {
             kind: "stream",
-            url,
+            url: stream.url,
             pageUrl: tabUrl ?? "",
             frameUrl: stream.origin,
             storeId: "0",

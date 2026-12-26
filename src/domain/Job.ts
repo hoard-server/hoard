@@ -230,6 +230,8 @@ export const CreateJob = Schema.Struct({
   /** A category's id, which then stays; when absent the file's name says. */
   category: Schema.optionalKey(Schema.String),
   referer: Schema.optionalKey(Schema.String),
+  /** The `Origin` header, for a stream whose player sent one. */
+  origin: Schema.optionalKey(Schema.String),
   userAgent: Schema.optionalKey(Schema.String),
   cookies: Schema.Array(Cookie),
 });

@@ -207,8 +207,8 @@ const ConfirmPageModel = Schema.Struct({
   fileName: Schema.NullOr(Schema.String),
   /** The link is downloaded as a file, though it could not be looked up. */
   asFile: Schema.Boolean,
-  /** Subtitle files not to save, though the page loaded them. */
-  skippedFiles: Schema.Array(Schema.String),
+  /** Subtitle files whose tick was changed; see {@link isTicked}. */
+  toggledFiles: Schema.Array(Schema.String),
   error: Schema.NullOr(Schema.String),
 });
 
@@ -256,6 +256,10 @@ const namedAfterPage = (found: Resolved, title: string): Resolved => {
   const extension = extensionOf(found.suggestedName);
   return extension === null ? found : { ...found, title, suggestedName: `${title}.${extension}` };
 };
+
+/** Whether a file is to be saved: from the start, unless another frame than the video's loaded it. */
+const isTicked = ({ url, elsewhere = false }: SubtitleFile, toggled: ReadonlyArray<string>) =>
+  toggled.includes(url) === elsewhere;
 
 /** The separate subtitle files to save beside the video. */
 const subtitleFilesChoice = (
@@ -312,7 +316,7 @@ const form = (
   const resolved = props.kind === "stream" ? namedAfterPage(found, props.suggestedName) : found;
   const media = mediaOf(model, resolved, props.url);
   const files = resolved.engine === "ytdlp" && media.kind === "video" ? props.subtitleFiles : [];
-  const chosenFiles = files.filter(({ url }) => !model.skippedFiles.includes(url));
+  const chosenFiles = files.filter((file) => isTicked(file, model.toggledFiles));
   const fileName = model.fileName ?? suggestedNameOf(resolved);
   const clues = { resolved, media, fileName };
   return h.form
@@ -408,7 +412,7 @@ export const ConfirmPageNoDeps = Html.component({
     ...NO_CHOICES,
     fileName: null,
     asFile: false,
-    skippedFiles: [],
+    toggledFiles: [],
     error: null,
   }),
   update: {
@@ -421,8 +425,8 @@ export const ConfirmPageNoDeps = Html.component({
     LeftField: ($) => $.model,
     ToggledSubtitleFile: ($, { url }) =>
       $.evolve({
-        skippedFiles: (skipped) =>
-          skipped.includes(url) ? skipped.filter((one) => one !== url) : [...skipped, url],
+        toggledFiles: (toggled) =>
+          toggled.includes(url) ? toggled.filter((one) => one !== url) : [...toggled, url],
       }),
     ClickedAsFile: ($) => $.evolve({ asFile: true }),
     ClickedRetry: ($) => $.run(RetryLookup.make()),

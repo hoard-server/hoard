@@ -470,7 +470,7 @@ const scenario = async (workdir: string, tools: Tools) => {
             QJS_PATH: tools.media.qjs,
           }
         : {}),
-      ALLOWED_HOSTS: "127.0.0.1",
+      ALLOWED_HOSTS: "127.0.0.1,localhost",
     },
     address,
   );
@@ -522,17 +522,27 @@ const scenario = async (workdir: string, tools: Tools) => {
           if (pathname === "/stream/page.html") {
             return html(
               `<html><head><title>E2E film</title></head><body><script type="module">
-                for (const file of ["master.m3u8", "quality.m3u8", "en.vtt"]) await fetch(file);
+                for (const file of ["master.m3u8", "quality.m3u8", "en.vtt"]) {
+                  await fetch("http://localhost:" + location.port + "/stream/" + file);
+                }
                 document.title = "E2E film";
                 document.body.dataset.loaded = "";
               </script></body></html>`,
             );
           }
+          // The stream is on another host, which answers only a request that says it is the player's.
+          const player = `http://127.0.0.1:${mediaSite?.port}`;
+          const cors = { "access-control-allow-origin": player };
+          if (pathname.startsWith("/stream/") && request.headers.get("origin") !== player) {
+            return new Response("", { status: 403 });
+          }
           if (pathname === "/stream/en.vtt") {
-            return new Response(SUBTITLES, { headers: { "content-type": "text/vtt" } });
+            return new Response(SUBTITLES, { headers: { ...cors, "content-type": "text/vtt" } });
           }
           const piece = /^\/stream\/((?:master|quality\d*)\.(?:m3u8|ts))$/.exec(pathname)?.[1];
-          if (piece !== undefined) return new Response(Bun.file(join(workdir, piece)));
+          if (piece !== undefined) {
+            return new Response(Bun.file(join(workdir, piece)), { headers: cors });
+          }
           return new Response(Bun.file(clip), { headers: { "content-type": "video/mp4" } });
         },
       });

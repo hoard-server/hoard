@@ -9,6 +9,7 @@ import {
   movedTo,
   offer,
   pageOf,
+  pickedFrom,
   subtitleFileName,
   subtitleFormat,
 } from "./streams.ts";
@@ -54,6 +55,16 @@ describe("addFound", () => {
     expect(offer([one, embedded])).toEqual({ streams: [one], others: [], subtitles: [] });
     const full = Array.from({ length: MAX_FOUND }, (_, i) => found(`https://a.test/${i}.m3u8`));
     expect(addFound(full, one)).toBe(full);
+  });
+
+  test("gives one its request's headers when they come later, and never takes them", () => {
+    const [one, two] = [found("https://a.test/a.m3u8"), found("https://a.test/b.m3u8")];
+    const sent = { origin: "https://player.test", referer: null };
+    const known = { ...one, sent };
+    expect(addFound([one, two], known)).toEqual([known, two]);
+    const list = [known, two];
+    expect(addFound(list, one)).toBe(list);
+    expect(addFound(list, { ...one, sent: { ...sent, origin: "https://b.test" } })).toBe(list);
   });
 });
 
@@ -114,6 +125,18 @@ describe("subtitleFormat", () => {
   });
 });
 
+test("a picked address is its own document's, not another frame's", () => {
+  const url = "https://a.test/v/master.m3u8";
+  const [first, second] = [
+    found(url, { frameId: 3, documentId: "x", origin: "https://one.test" }),
+    found(url, { frameId: 7, documentId: "y", origin: "https://two.test" }),
+  ];
+  expect(pickedFrom([first, second], second)).toBe(second);
+  // The frame shows another document by now, or is gone.
+  expect(pickedFrom([first], second)).toBeUndefined();
+  expect(pickedFrom([{ ...second, documentId: "z" }], second)).toBeUndefined();
+});
+
 describe("subtitleFileName", () => {
   const named = (video: string, url: string, type?: string) =>
     subtitleFileName(video, { url, format: subtitleFormat(url, type) });
@@ -123,6 +146,21 @@ describe("subtitleFileName", () => {
     expect(named("A film.mp4", "https://a.test/s/en.vtt")).toBe("A film.en.vtt");
     expect(named("A film", "https://a.test/s/pt%2FBR.SRT")).toBe("A film.pt_BR.srt");
     expect(named(" ", "https://a.test/text")).toBe("Video.text.vtt");
+  });
+
+  test("leaves out a name that is only a hash", () => {
+    const hash = "4731e5c93cc548b950e7e25960f4d10a6d65ba63755fba94d661e5567a811f599";
+    expect(named("A film", `https://a.test/s/${hash}.jpeg`)).toBe("A film.vtt");
+    expect(named("A film", `https://a.test/s/${hash}.vtt?lang=en`)).toBe("A film.en.vtt");
+    expect(named("A film", "https://a.test/s/0a6d65ba-6375-4fba-94d6-61e5567a811f.vtt")).toBe(
+      "A film.vtt",
+    );
+    expect(named("A film", "https://a.test/s/english-forced-2.vtt")).toBe(
+      "A film.english-forced-2.vtt",
+    );
+    expect(named("A film", "https://a.test/s/simplifiedchinesetraditional.vtt")).toBe(
+      "A film.simplifiedchinesetraditional.vtt",
+    );
   });
 
   test("says the language only the query names, and the format only the answer named", () => {

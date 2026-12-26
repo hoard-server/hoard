@@ -21,13 +21,20 @@ import { brandMark, pill, spinner } from "../../shared/parts.ts";
 import { type FoundStream, offer, shortName } from "../../shared/streams.ts";
 import { GetStreams } from "../queries/GetStreams.ts";
 
+/** The stream of a row, see `StreamPick`. */
+const PICKED = {
+  url: Schema.String,
+  frameId: Schema.Finite,
+  documentId: Schema.optional(Schema.String),
+};
+
 /** Facts the popup reacts to. */
 export const PopupMessage = UiSchema.TaggedEnum({
   ClickedOpenDashboard: {},
   ClickedOpenSettings: {},
   ClickedSendPage: {},
   SentPage: {},
-  ClickedStream: { url: Schema.String },
+  ClickedStream: PICKED,
   ClickedClear: {},
   CompletedClear: {},
   FailedSendPage: { reason: Schema.String },
@@ -63,15 +70,15 @@ export class SendThisPage extends Command.Service<SendThisPage>()("extension/Sen
 
 /** Hands a stream found on the tab's page to the download window. */
 export class SendStream extends Command.Service<SendStream>()("extension/SendStream", {
-  args: { url: Schema.String },
+  args: PICKED,
   success: PopupMessage,
 }) {
   /** Runs over {@link ActiveTab}. */
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const tab = yield* ActiveTab;
-      return ({ url }) =>
-        tab.sendStream(url).pipe(
+      return (picked) =>
+        tab.sendStream(picked).pipe(
           Effect.match({
             onSuccess: (sent) =>
               sent
@@ -165,7 +172,11 @@ const streamRow = (h: H, stream: FoundStream, sending: boolean) => {
         label: `Download ${name}`,
         icon: "download",
         softDisabled: sending,
-        onClick: PopupMessage.ClickedStream({ url: stream.url }),
+        onClick: PopupMessage.ClickedStream({
+          url: stream.url,
+          frameId: stream.frameId,
+          documentId: stream.documentId,
+        }),
       }),
     );
 };
@@ -250,8 +261,8 @@ export const PopupNoDeps = Html.component({
     ClickedSendPage: ($) => $.evolve({ sendError: () => null }).run(SendThisPage.make()),
     ClickedClear: ($) => $.evolve({ sendError: null }).run(ClearStreams.make()),
     CompletedClear: ($) => $.model,
-    ClickedStream: ($, { url }) =>
-      $.evolve({ sendError: () => null }).run(SendStream.make({ url })),
+    ClickedStream: ($, { url, frameId, documentId }) =>
+      $.evolve({ sendError: () => null }).run(SendStream.make({ url, frameId, documentId })),
     // The window opens, and Chrome closes the popup.
     SentPage: ($) => $.model,
     FailedSendPage: ($, { reason }) => $.evolve({ sendError: () => reason }),

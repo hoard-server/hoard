@@ -343,6 +343,7 @@ const cleanups: Array<() => Promise<void>> = [];
 
 /** What the media server was asked for: path, host, cookie, referer and user agent. */
 interface Seen {
+  readonly at: number;
   readonly path: string;
   readonly host: string;
   readonly cookie: string;
@@ -353,6 +354,8 @@ const seen: Array<Seen> = [];
 let server: ReturnType<typeof Bun.serve> | undefined;
 /** Whether `/flip.mp4` has become a live stream. */
 let flipped = false;
+/** What `/slow/down/whole.m3u8` answers instead of its playlist. */
+let refusal: number | null = null;
 
 const TYPES: Readonly<Record<string, string>> = {
   mp4: "video/mp4",
@@ -462,12 +465,24 @@ beforeAll(() => {
     fetch: (incoming) => {
       const url = new URL(incoming.url);
       seen.push({
+        at: performance.now(),
         path: url.pathname,
         host: incoming.headers.get("host") ?? "",
         cookie: incoming.headers.get("cookie") ?? "",
         referer: incoming.headers.get("referer") ?? "",
         userAgent: incoming.headers.get("user-agent") ?? "",
       });
+      // A site that refuses the second piece of a stream: twice, or until `flipped`.
+      const slowed = /^\/slow\/(\w+)\/whole1\.ts$/.exec(url.pathname)?.[1];
+      if (slowed !== undefined) {
+        const asked = seen.filter(({ path }) => path === url.pathname).length;
+        if (slowed === "twice" ? asked <= 2 : !flipped) {
+          return new Response("Slow down", { status: 429 });
+        }
+      }
+      if (url.pathname === "/slow/down/whole.m3u8" && refusal !== null) {
+        return new Response("Not now", { status: refusal });
+      }
       if (url.pathname === "/private.m3u8") {
         // A playlist whose segments are on a host the guard refuses.
         return new Response(
@@ -513,7 +528,7 @@ beforeAll(() => {
           ? "/clip.mp4"
           : url.pathname === "/flip.mp4"
             ? "/long.mp4"
-            : url.pathname.replace(/^\/disguised\/\w+\//, "/hls/");
+            : url.pathname.replace(/^\/(?:disguised|slow)\/\w+\//, "/hls/");
       const file = Bun.file(join(media, name));
       const type = TYPES[name.split(".").pop() ?? ""] ?? "application/octet-stream";
       return file.size > 0
@@ -731,6 +746,82 @@ describe.skipIf(!REAL)("yt-dlp downloads", () => {
     expect(job.state).toBe("done");
     expect(seen.every((request) => request.cookie === "sid=letmein")).toBe(true);
     expect(readdirSync(tmpdir()).filter((name) => /^hoard-[0-9a-f-]{36}$/.test(name))).toEqual([]);
+  });
+
+  test("a site that asks to slow down is given time, and the stream goes on", async () => {
+    const { jobs } = setup();
+    const { job } = await download(jobs, address("/slow/twice/whole.m3u8"));
+    expect(job).toMatchObject({ state: "done", error: null });
+    const asked = seen.filter(({ path }) => path === "/slow/twice/whole1.ts").map(({ at }) => at);
+    expect(asked).toHaveLength(3);
+    const [first = 0, second = 0, third = 0] = asked;
+    // One second, then two; a timer may be a little early.
+    expect(second - first).toBeGreaterThan(900);
+    expect(third - second).toBeGreaterThan(1800);
+  });
+
+  test("a stream that stops midway keeps its pieces, says why, and a resume goes on from there", async () => {
+    flipped = false;
+    // The real waits add up to minutes.
+    const impatient = join(root, "impatient-yt-dlp");
+    writeFileSync(impatient, `#!/bin/sh\nexec "${YTDLP}" "$@" --retry-sleep fragment:0\n`, {
+      mode: 0o755,
+    });
+    const { jobs, staging } = setup(null, impatient);
+    const job = await jobs.run((service) =>
+      service.create(request(address("/slow/down/whole.m3u8"), { engine: "ytdlp" }), CREATOR),
+    );
+    const over = ({ state }: Job) => state === "paused" || state === "failed" || state === "done";
+    const stopped = await jobs.until(job.id, over);
+    expect(stopped.state).toBe("paused");
+    expect(stopped.error).toStartWith("The site stopped sending the stream: HTTP Error 429");
+    expect(existsSync(staging(job.id))).toBe(true);
+
+    flipped = true;
+    seen.length = 0;
+    await jobs.run((service) => service.resume(job.id));
+    const done = await jobs.until(job.id, ({ state }) => state === "done" || state === "failed");
+    flipped = false;
+    expect(done).toMatchObject({ state: "done", error: null });
+    expect(seen.some(({ path }) => path === "/slow/down/whole0.ts")).toBe(false);
+  });
+
+  test("a resume keeps the pieces while the site is down, and ends once they are gone", async () => {
+    flipped = false;
+    const impatient = join(root, "impatient-yt-dlp");
+    writeFileSync(impatient, `#!/bin/sh\nexec "${YTDLP}" "$@" --retry-sleep fragment:0\n`, {
+      mode: 0o755,
+    });
+    const { jobs, staging } = setup(null, impatient);
+    const job = await jobs.run((service) =>
+      service.create(request(address("/slow/down/whole.m3u8"), { engine: "ytdlp" }), CREATOR),
+    );
+    const over = ({ state }: Job) => state === "paused" || state === "failed" || state === "done";
+    await jobs.until(job.id, over);
+    const pieces = () => readdirSync(join(staging(job.id), "parts")).toSorted();
+    const kept = pieces();
+    expect(kept).not.toEqual([]);
+    try {
+      refusal = 503;
+      await jobs.run((service) => service.resume(job.id));
+      const down = await jobs.until(job.id, over);
+      expect(down).toMatchObject({
+        state: "paused",
+        error: expect.stringContaining("HTTP Error 503"),
+      });
+      expect(pieces()).toEqual(kept);
+
+      refusal = 404;
+      await jobs.run((service) => service.resume(job.id));
+      const gone = await jobs.until(job.id, over);
+      expect(gone).toMatchObject({
+        state: "failed",
+        error: expect.stringContaining("HTTP Error 404"),
+      });
+      expect(existsSync(staging(job.id))).toBe(false);
+    } finally {
+      refusal = null;
+    }
   });
 
   test("a segment on a refused host fails the job with the guard's reason", async () => {

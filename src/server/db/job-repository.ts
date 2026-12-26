@@ -38,6 +38,7 @@ const toChanges = (
   speedBps: patch.speedBps,
   error: patch.error,
   referer: patch.referer,
+  origin: patch.origin,
   userAgent: patch.userAgent,
   cookies: patch.cookies,
   queuePosition: patch.queuePosition,

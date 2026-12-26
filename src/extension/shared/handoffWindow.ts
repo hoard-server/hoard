@@ -121,6 +121,8 @@ export const streamHandoff = async (
         format: one.format ?? "vtt",
         frameUrl: one.origin,
         partitionKey: await partition(one),
+        ...(one.frameId === stream.frameId ? {} : { elsewhere: true }),
+        ...(one.sent === undefined ? {} : { sent: one.sent }),
       })),
     ),
   ]);
@@ -132,6 +134,7 @@ export const streamHandoff = async (
     storeId,
     partitionKey,
     title: tab.title ?? "",
+    ...(stream.sent === undefined ? {} : { sent: stream.sent }),
     subtitles,
   };
 };

@@ -59,7 +59,7 @@ import { sanitizeFileName } from "./fileName.ts";
 import { HostGuard } from "./hostGuard.ts";
 import { checkPublishedFile, deletePublishedFile, movePublishedFile } from "./publishedFile.ts";
 import { lastPlace, placesAfterMove, queueOf } from "../../domain/queue.ts";
-import { checkAddress, originOnly } from "./requestChecks.ts";
+import { checkAddress, originHeaders, originOnly } from "./requestChecks.ts";
 
 /** Settings of the job core itself. */
 export interface JobCoreOptions {
@@ -79,7 +79,7 @@ class HostUnresolved extends Schema.TaggedError<HostUnresolved>()("HostUnresolve
 /**
  * What was fetched is kept, and the job waits to be resumed: the bytes could
  * not be moved into the download folder, or the engine's `ResumableFailure`
- * (its processing failed, or a later attempt was refused).
+ * (its processing failed, or a later attempt was refused or found the site down).
  */
 class PublishFailed extends Schema.TaggedError<PublishFailed>()("PublishFailed", {
   reason: Schema.String,
@@ -273,6 +273,7 @@ export const jobCoreLayer = (
         fileName: record.fileName,
         referer: record.referer,
         userAgent: record.userAgent,
+        ...originHeaders(record.origin),
         cookies,
         speedLimit,
       });
@@ -367,6 +368,7 @@ export const jobCoreLayer = (
           .resolve({
             url: record.url,
             ...(record.referer === null ? {} : { referer: record.referer }),
+            ...(record.origin === null ? {} : { origin: record.origin }),
             ...(record.userAgent === null ? {} : { userAgent: record.userAgent }),
             cookies,
           })
@@ -538,8 +540,8 @@ export const jobCoreLayer = (
           ending("done", { ...file, sizeBytes, doneBytes: sizeBytes, error: null }),
         );
 
-      /** The bytes are kept: resuming tries to publish them again. */
-      const recordUnpublished = (id: string, { reason }: PublishFailed) =>
+      /** The bytes are kept: resuming goes on from them, or tries to publish them again. */
+      const recordUnpublished = (id: string, { reason }: PublishFailed | HostUnresolved) =>
         recordOutcome(id, { state: "paused", speedBps: 0, error: reason });
 
       /** Records how a download ended. An interrupted one is not ours to record. */
@@ -557,6 +559,14 @@ export const jobCoreLayer = (
           }
           const failure = Exit.findErrorOption(exit);
           if (Option.isSome(failure) && failure.value._tag === "PublishFailed") {
+            return yield* recordUnpublished(record.id, failure.value);
+          }
+          // Its site's name may be found again later, so what was fetched before is kept.
+          if (
+            Option.isSome(failure) &&
+            failure.value._tag === "HostUnresolved" &&
+            record.doneBytes > 0
+          ) {
             return yield* recordUnpublished(record.id, failure.value);
           }
           let reason = "Unexpected error";
@@ -831,6 +841,7 @@ export const jobCoreLayer = (
               error: null,
               createdAt: new Date().toISOString(),
               referer: originOnly(input.referer),
+              origin: input.origin ?? null,
               userAgent: input.userAgent ?? null,
               cookies: input.cookies.length > 0 ? yield* cipher.seal(id, input.cookies) : null,
               createdBy,

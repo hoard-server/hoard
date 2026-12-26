@@ -33,6 +33,8 @@ const line = t.String({ pattern: "^[^\\x00-\\x1f]*$", maxLength: 8192 });
 const address = {
   url: t.String({ pattern: "^https?://[^\\x00-\\x20]+$", maxLength: 8192 }),
   referer: t.Optional(line),
+  /** The `Origin` header to send, as the player of a stream did. */
+  origin: t.Optional(t.String({ pattern: "^[^\\x00-\\x20]*$", maxLength: 300 })),
   userAgent: t.Optional(line),
   cookies: t.Optional(
     t.Array(

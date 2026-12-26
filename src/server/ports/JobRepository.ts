@@ -5,6 +5,8 @@ import type { Job, JobLogEntry, JobNotFound } from "../../domain/Job.ts";
 /** A job as stored: the public fields plus what the engine needs. */
 export interface JobRecord extends Job {
   readonly referer: string | null;
+  /** The `Origin` header to send; `null` for none. */
+  readonly origin: string | null;
   readonly userAgent: string | null;
   /** A person chose the category, so finding out the file's name does not change it. */
   readonly categoryChosen: boolean;

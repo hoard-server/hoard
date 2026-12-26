@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 
 import { COOKIE, PAGE, PENDING } from "../../testing.ts";
-import { buildJob, siteRequest } from "./buildJob.ts";
+import type { PendingDownload } from "../../shared/Settings.ts";
+import { buildJob, siteRequest, subtitlePending } from "./buildJob.ts";
 
 const FILE = { engine: "aria2", media: null } as const;
 
@@ -40,6 +41,36 @@ test("refers as the frame the link is in, unless the frame has no address", () =
 
   expect(buildJob(framed, confirmed, FILE, [], "UA").referer).toBe("https://files.example.com/");
   expect(buildJob(blank, confirmed, FILE, [], "UA").referer).toBe("https://example.com/");
+});
+
+test("a stream is asked for as its player did, and a subtitle as it was itself", () => {
+  const stream: PendingDownload = {
+    ...PENDING,
+    kind: "stream",
+    url: "https://cdn.example/v/master.m3u8",
+    frameUrl: "https://frame.example",
+  };
+  const sent = { origin: "https://player.example", referer: "https://player.example/e/1?t=secret" };
+  expect(siteRequest({ ...stream, sent }, [], "UA")).toMatchObject({
+    origin: "https://player.example",
+    referer: "https://player.example/",
+  });
+  // Neither header, as the player left them out; unknown, the frame is the referer.
+  const bare = siteRequest({ ...stream, sent: { origin: null, referer: null } }, [], "UA");
+  expect("origin" in bare || "referer" in bare).toBe(false);
+  const unknown = siteRequest(stream, [], "UA");
+  expect(unknown.referer).toBe("https://frame.example/");
+  expect("origin" in unknown).toBe(false);
+
+  const file = {
+    url: "https://cdn.example/en.vtt",
+    format: "vtt",
+    frameUrl: null,
+    partitionKey: null,
+  } as const;
+  expect("sent" in subtitlePending({ ...stream, sent }, file)).toBe(false);
+  const own = { origin: null, referer: "https://player.example/" };
+  expect(subtitlePending({ ...stream, sent }, { ...file, sent: own }).sent).toEqual(own);
 });
 
 test("a page is looked up without its fragment, its own origin as the referer", () => {
