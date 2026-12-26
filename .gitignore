@@ -9,4 +9,4 @@ data/
 deploy/downloads/
 screenshots/
 TODO.txt
-plugins/
+/plugins/
