@@ -289,6 +289,10 @@ export const ytdlpArguments = (
     "--downloader",
     "native",
     "--abort-on-unavailable-fragments",
+    // Its ten tries for a piece of a stream follow each other at once unless told
+    // to wait, and a site that asks to slow down refuses them all: about 3 minutes.
+    "--retry-sleep",
+    "fragment:exp=1:30",
     "-P",
     `home:${out}`,
     "-P",
@@ -434,7 +438,7 @@ interface Outcome {
   readonly signalled: boolean;
   /**
    * What it has is worth keeping: it failed in post-processing, after the
-   * media had arrived, an earlier attempt left whole files, or it left
+   * media had arrived, a stream stopped midway, an earlier attempt left whole files, or it left
    * partial ones and this attempt was refused before it fetched anything.
    */
   readonly resumable: boolean;
@@ -442,6 +446,13 @@ interface Outcome {
 
 /** yt-dlp's words for a failed post-processor, such as a merge that ffmpeg could not do. */
 const POSTPROCESSING = /^Postprocessing:/;
+
+/** yt-dlp's words when it gives up on a piece of a stream; the line before says what the site answered. */
+const PIECE_MISSING = /^fragment \d+ not found/;
+
+/** Why a stream stopped midway, from yt-dlp's line about the piece it could not get. */
+const stoppedMidway = (answer: string | null): string =>
+  `The site stopped sending the stream${answer === null ? "" : `: ${answer.replace(/^\[download\] (?:Got error: )?/, "")}`}`;
 
 /** Why a job fails whose site sent pictures with no video behind them. */
 const ONLY_PICTURES = "The site sent pictures instead of a video";
@@ -554,12 +565,19 @@ const launch = (
 
   const readout = new Readout(request.fileName);
   let lastError: string | null = null;
+  let midway = false;
   const onLine = (line: string) => {
     const progress = readout.read(line);
     if (progress !== null) return onProgress(progress);
     // The session's password must never reach a job's error or log, however yt-dlp quotes it.
     const safe = line.replaceAll(session.password, "…");
-    lastError = errorReason(safe) ?? lastError;
+    const reason = errorReason(safe);
+    if (reason !== null && PIECE_MISSING.test(reason)) {
+      midway = true;
+      lastError = stoppedMidway(lastError);
+    } else {
+      lastError = reason ?? lastError;
+    }
     const warning = warningText(safe);
     if (warning !== null) note("warning", `yt-dlp: ${warning}`);
   };
@@ -589,7 +607,8 @@ const launch = (
         // Media that is here outlives whatever this attempt met, such as a site that is down.
         (whole ||
           (refusal === null &&
-            (readout.currentPhase === "post-processing" ||
+            ((midway && hasStagedMedia(folders)) ||
+              readout.currentPhase === "post-processing" ||
               (lastError !== null && POSTPROCESSING.test(lastError))))),
     };
   })();

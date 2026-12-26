@@ -468,6 +468,14 @@ beforeAll(() => {
         referer: incoming.headers.get("referer") ?? "",
         userAgent: incoming.headers.get("user-agent") ?? "",
       });
+      // A site that refuses the second piece of a stream: twice, or until `flipped`.
+      const slowed = /^\/slow\/(\w+)\/whole1\.ts$/.exec(url.pathname)?.[1];
+      if (slowed !== undefined) {
+        const asked = seen.filter(({ path }) => path === url.pathname).length;
+        if (slowed === "twice" ? asked <= 2 : !flipped) {
+          return new Response("Slow down", { status: 429 });
+        }
+      }
       if (url.pathname === "/private.m3u8") {
         // A playlist whose segments are on a host the guard refuses.
         return new Response(
@@ -513,7 +521,7 @@ beforeAll(() => {
           ? "/clip.mp4"
           : url.pathname === "/flip.mp4"
             ? "/long.mp4"
-            : url.pathname.replace(/^\/disguised\/\w+\//, "/hls/");
+            : url.pathname.replace(/^\/(?:disguised|slow)\/\w+\//, "/hls/");
       const file = Bun.file(join(media, name));
       const type = TYPES[name.split(".").pop() ?? ""] ?? "application/octet-stream";
       return file.size > 0
@@ -731,6 +739,39 @@ describe.skipIf(!REAL)("yt-dlp downloads", () => {
     expect(job.state).toBe("done");
     expect(seen.every((request) => request.cookie === "sid=letmein")).toBe(true);
     expect(readdirSync(tmpdir()).filter((name) => /^hoard-[0-9a-f-]{36}$/.test(name))).toEqual([]);
+  });
+
+  test("a site that asks to slow down is given time, and the stream goes on", async () => {
+    const { jobs } = setup();
+    const { job } = await download(jobs, address("/slow/twice/whole.m3u8"));
+    expect(job).toMatchObject({ state: "done", error: null });
+    expect(seen.filter(({ path }) => path === "/slow/twice/whole1.ts")).toHaveLength(3);
+  });
+
+  test("a stream that stops midway keeps its pieces, says why, and a resume goes on from there", async () => {
+    flipped = false;
+    // The real waits add up to minutes.
+    const impatient = join(root, "impatient-yt-dlp");
+    writeFileSync(impatient, `#!/bin/sh\nexec "${YTDLP}" "$@" --retry-sleep fragment:0\n`, {
+      mode: 0o755,
+    });
+    const { jobs, staging } = setup(null, impatient);
+    const job = await jobs.run((service) =>
+      service.create(request(address("/slow/down/whole.m3u8"), { engine: "ytdlp" }), CREATOR),
+    );
+    const over = ({ state }: Job) => state === "paused" || state === "failed" || state === "done";
+    const stopped = await jobs.until(job.id, over);
+    expect(stopped.state).toBe("paused");
+    expect(stopped.error).toStartWith("The site stopped sending the stream: HTTP Error 429");
+    expect(existsSync(staging(job.id))).toBe(true);
+
+    flipped = true;
+    seen.length = 0;
+    await jobs.run((service) => service.resume(job.id));
+    const done = await jobs.until(job.id, ({ state }) => state === "done" || state === "failed");
+    flipped = false;
+    expect(done).toMatchObject({ state: "done", error: null });
+    expect(seen.some(({ path }) => path === "/slow/down/whole0.ts")).toBe(false);
   });
 
   test("a segment on a refused host fails the job with the guard's reason", async () => {
