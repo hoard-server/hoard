@@ -77,6 +77,8 @@ const Release = Schema.Struct({
   tag_name: Schema.String,
   published_at: Schema.NullOr(Schema.String),
   draft: Schema.optionalKey(Schema.Boolean),
+  /** What its author says of it, in Markdown. */
+  body: Schema.optionalKey(Schema.NullOr(Schema.String)),
   assets: Schema.Array(Asset),
 });
 
@@ -91,6 +93,19 @@ export interface ReleaseFile {
   readonly name: string;
   readonly url: string;
 }
+
+/** A release as its page shows it. */
+export interface ListedRelease {
+  readonly tag: string;
+  readonly publishedAt: string | null;
+  readonly notes: string;
+  /** The SHA-256 GitHub gives each file, in hex, by its name. */
+  readonly sums: ReadonlyMap<string, string>;
+}
+
+/** The hex of a digest GitHub gives an asset; `undefined` when it gives none. */
+const digestSum = ({ digest }: Asset): string | undefined =>
+  /^sha256:([0-9a-f]{64})$/.exec(digest ?? "")?.[1];
 
 /** How the found release's download is checked. */
 export type ExpectedSum =
@@ -348,12 +363,34 @@ export class GitHub {
     return release.value;
   }
 
-  /** The newest published release among the recent ones whose tag matches `tag`. */
-  private async newestTagged(repo: string, tag: RegExp): Promise<Release> {
+  /** The recent releases, in GitHub's order. */
+  private async recent(repo: string): Promise<ReadonlyArray<Release>> {
     const answer = await this.api(`/repos/${repo}/releases?per_page=${RECENT_RELEASES}`);
     const releases = decodeReleases(answer);
     if (Option.isNone(releases)) throw new UpdateProblem("GitHub's answer was not a release list.");
-    const candidates = releases.value.filter(
+    return releases.value;
+  }
+
+  /** The recent published releases, with what each says of itself. */
+  async releases(repo: string): Promise<ReadonlyArray<ListedRelease>> {
+    return (await this.recent(repo))
+      .filter(({ draft }) => draft !== true)
+      .map(({ tag_name: tag, published_at: publishedAt, body, assets }) => ({
+        tag,
+        publishedAt,
+        notes: body ?? "",
+        sums: new Map(
+          assets.flatMap((asset) => {
+            const sum = digestSum(asset);
+            return sum === undefined ? [] : [[asset.name, sum] as const];
+          }),
+        ),
+      }));
+  }
+
+  /** The newest published release among the recent ones whose tag matches `tag`. */
+  private async newestTagged(repo: string, tag: RegExp): Promise<Release> {
+    const candidates = (await this.recent(repo)).filter(
       (release) =>
         release.draft !== true &&
         tag.test(release.tag_name) &&
@@ -394,7 +431,7 @@ const expectedSum = (
   tag: string,
 ): ExpectedSum => {
   if (updater.checksum.kind === "digest") {
-    const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset.digest ?? "")?.[1];
+    const sha256 = digestSum(asset);
     if (sha256 === undefined) throw new UpdateProblem(`GitHub gave no SHA-256 for ${asset.name}.`);
     return { kind: "digest", sha256 };
   }

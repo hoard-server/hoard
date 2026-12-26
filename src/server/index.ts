@@ -72,7 +72,7 @@ const main = async (args: ReadonlyArray<string>): Promise<void> => {
   const jobs = Layer.unwrap(
     Effect.gen(function* () {
       const paths = yield* ToolPaths;
-      const { claim } = yield* Plugins;
+      const { claim, record } = yield* Plugins;
       return jobsLayer({
         downloadDir: envConfig.DOWNLOAD_DIR,
         secret,
@@ -82,6 +82,7 @@ const main = async (args: ReadonlyArray<string>): Promise<void> => {
         ytdlp: ytdlpFromToolPaths(paths, join(dataDir, "cache", "yt-dlp")),
         allowedHosts: envConfig.ALLOWED_HOSTS,
         claimPlugin: claim,
+        recordPluginRun: record,
       });
     }),
   );

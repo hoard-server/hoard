@@ -61,6 +61,16 @@ describe("running a plugin", () => {
     await expect(ask("process.exit(0)")).rejects.toThrow("It stopped without an answer");
   });
 
+  test("what it printed is told once it has ended, answer or not", async () => {
+    const said: Array<string> = [];
+    const onSaid = (text: string) => void said.push(text);
+    const words = `console.error("Trying\\n\\nhttps://a.test/v?token=abc"); `;
+    await ask(words + reply("result: 1"), { onSaid });
+    await ask(reply("result: 1"), { onSaid });
+    await ask(`${words} process.exit(1)`, { onSaid }).catch(() => null);
+    expect(said).toEqual(["Trying\nhttps://a.test/v", "", "Trying\nhttps://a.test/v"]);
+  });
+
   test("one that hangs is stopped", async () => {
     const code = "await new Promise((done) => setTimeout(done, 60_000));";
     expect(await timed(() => ask(code, { timeoutMs: 500 }).catch(() => null))).toBeLessThan(5000);

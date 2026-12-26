@@ -18,8 +18,8 @@ import { CATEGORY_LOOK } from "./categoryLook.ts";
 import { field } from "./form.ts";
 import { icon } from "./icons.ts";
 import { clockDuration, estimatedSize, shortSize } from "./media.ts";
-import { Notice } from "./Notice.ts";
-import { containerOf, MP4_UP_TO, savedExtension } from "./takeModel.ts";
+import { liveRegion, Notice } from "./Notice.ts";
+import { containerOf, expectedBytes, MP4_UP_TO, savedExtension } from "./takeModel.ts";
 import { HINT, INPUT, LABEL } from "./tokens.ts";
 
 /** A text field of the form, as its component keeps it. */
@@ -49,6 +49,8 @@ export interface TakeFormOptions<M> {
   readonly fileName: TakeField<M>;
   /** `null` leaves the category out: the list of them could not be read. */
   readonly category: TakeCategory<M> | null;
+  /** The room on the server's disk; `null` while not known. */
+  readonly freeBytes: number | null;
   /** While the download is being sent. */
   readonly disabled: boolean;
   readonly onKind: (kind: Media["kind"]) => M;
@@ -484,6 +486,25 @@ const fileDetails = <M>(h: Html.H<M>, options: TakeFormOptions<M>) =>
       ),
   );
 
+/** Says when the download would not fit. Only a warning: room may be made before it starts. */
+const spaceWarning = <M>(
+  h: Html.H<M>,
+  { resolved, media, freeBytes }: Pick<TakeFormOptions<M>, "resolved" | "media" | "freeBytes">,
+) => {
+  const needed = expectedBytes(media, resolved);
+  return needed === null || freeBytes === null || needed <= freeBytes
+    ? null
+    : Notice(h, "warning", { className: "mt-5" })
+        .attr("data-space", "")
+        .children(
+          `Not enough space: this needs about ${shortSize(needed)}, and the server has ${shortSize(freeBytes)} free.`,
+        );
+};
+
 /** What to take from what was looked up: a page's choices, or a file's facts. */
 export const takeForm = <M>(h: Html.H<M>, options: TakeFormOptions<M>) =>
-  options.resolved.engine === "aria2" ? fileDetails(h, options) : videoDetails(h, options);
+  h.div.children(
+    options.resolved.engine === "aria2" ? fileDetails(h, options) : videoDetails(h, options),
+    // Always there, so screen readers hear it when another quality no longer fits.
+    liveRegion(h, "status").children(spaceWarning(h, options)),
+  );

@@ -1,10 +1,30 @@
 /** The questions before a plugin is installed or updated, and before it is removed. */
+import type { PluginPreview } from "../../../domain/Plugin.ts";
 import { confirmDialog, dialogActions, modalDialog } from "../../../ui/Dialog.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { liveRegion, Notice } from "../../../ui/Notice.ts";
 import { HINT } from "../../../ui/tokens.ts";
 import { type H, PluginsMessage, type PluginsModel } from "../components/model.ts";
 import { siteList, sourceLink } from "./parts.ts";
+import { releaseNotes } from "./ReleaseNotes.ts";
+
+/** What the release says is new, with those between it and the version installed. */
+const newsList = (h: H, news: PluginPreview["news"], update: boolean) => {
+  const headingId = h.id("offer-news");
+  return h.div.children(
+    h.p
+      .class("mb-1.5 text-sm font-medium")
+      .attr("id", headingId)
+      .children(update ? "What's new" : "About this release"),
+    news === null || news.length === 0
+      ? h.p.class(HINT).children("GitHub did not say. Its releases page may.")
+      : h.div
+          .class("max-h-60 space-y-4 overflow-y-auto rounded-lg border border-slate-200 p-3 dark:border-slate-800")
+          // It scrolls, so the keyboard must reach it.
+          .attrs({ role: "region", tabindex: "0", "aria-labelledby": headingId })
+          .children(news.map((release) => releaseNotes(h, release))),
+  );
+};
 
 /** The install dialog; it stays in the page, closed, while no release waits for a yes. */
 export const installDialog = (
@@ -41,6 +61,7 @@ export const installDialog = (
               h.p.class("mb-1.5 text-sm font-medium").children("Used for downloads from"),
               siteList(h, offer.match, update ? offer.added : []),
             ),
+            newsList(h, offer.news, update),
             Notice(h, "warning").children(
               "A plugin is a program that runs on your server with Hoard's own rights, and it gets the cookies you send for these sites. Install only what you trust.",
             ),

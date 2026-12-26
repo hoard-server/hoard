@@ -33,6 +33,8 @@ export const AppRoute = Route.union({
   Capture: Route.make("/settings/capture"),
   Tools: Route.make("/settings/tools"),
   Plugins: Route.make("/settings/plugins"),
+  /** Not `/settings/plugins/:id`: a plugin may be called `market`. */
+  PluginDetails: Route.make("/settings/plugins/installed/:id", { params: { id: Schema.String } }),
   PluginMarket: Route.make("/settings/plugins/market"),
   About: Route.make("/settings/about"),
   Setup: Route.make("/setup"),

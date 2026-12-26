@@ -14,9 +14,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 
+import { PLUGIN_LIMITS } from "../../domain/Plugin.ts";
 import { Plugins } from "../ports/Plugins.ts";
+import { memoryStorage } from "../testing.ts";
+import { sha256 } from "../tools/tools.testing.ts";
 import { packageOf, type PluginGitHub, programOf, startPluginGitHub } from "./plugins.testing.ts";
 import { readAddress } from "./release.ts";
 import { pluginsLayer } from "./service.ts";
@@ -33,6 +36,7 @@ beforeAll(async () => {
 beforeEach(() => {
   folder = join(root, crypto.randomUUID());
   site.github.redirects.clear();
+  site.github.api.clear();
   site.market(null);
 });
 afterAll(async () => {
@@ -43,7 +47,7 @@ afterAll(async () => {
 /** Runs `use` over the plugins as a start of Hoard finds them. */
 const start = <A, E>(use: (plugins: Plugins["Service"]) => Effect.Effect<A, E>): Promise<A> =>
   Effect.runPromise(
-    Plugins.use(use).pipe(Effect.provide(pluginsLayer({ folder, hosts: site.hosts }))),
+    Plugins.use(use).pipe(Effect.provide(pluginsLayer({ folder, hosts: site.hosts }).pipe(Layer.provide(memoryStorage)))),
   );
 
 /** The failure of `use`, as its tag and reason. */
@@ -121,6 +125,8 @@ describe("installing", () => {
       digest: expect.stringMatching(/^[0-9a-f]{64}$/),
       installed: null,
       added: ["player.test"],
+      // This GitHub has no such list, which is no reason to refuse.
+      news: null,
     });
     expect(existsSync(folder)).toBe(false);
   });
@@ -216,7 +222,7 @@ describe("installing", () => {
     site.publish(SOURCE, packageOf("1.0.0", { match: ["player.test", "bank.test"] }));
     const { reason } = await refused((plugins) => plugins.install(SOURCE, "v1.0.0", digest));
     expect(reason).toBe("This release has changed since it was shown. Look at it again.");
-    expect(existsSync(folder)).toBe(false);
+    expect(readdirSync(folder)).toEqual([]);
   });
 
   test("a release whose tag is not its version is refused", async () => {
@@ -498,5 +504,105 @@ describe("the market", () => {
       expect(market.current).toBe(false);
       expect(market.plugins.map(({ id }) => id)).toContain("stb-f4");
     }
+  });
+});
+
+/** What the repository's releases page lists, for the API: a version, its text and its program. */
+const list = (...releases: ReadonlyArray<readonly [string, string, string?]>) =>
+  site.github.api.set(
+    `/repos/${SOURCE}/releases`,
+    releases.map(([version, body, program]) => ({
+      tag_name: `v${version}`,
+      published_at: "2026-12-26T10:00:00Z",
+      body,
+      assets: [
+        {
+          name: "plugin.js",
+          size: 1,
+          browser_download_url: "https://github.test/x",
+          ...(program === undefined ? {} : { digest: `sha256:${sha256(program)}` }),
+        },
+      ],
+    })),
+  );
+
+describe("what is new", () => {
+  test("an update tells of every version since the installed one, newest first", async () => {
+    for (const version of ["1.0.0", "1.1.0", "1.10.0", "2.0.0"]) {
+      site.publish(SOURCE, packageOf(version), { newest: version === "1.10.0" });
+    }
+    list(["2.0.0", "too new"], ["1.1.0", "one"], ["1.10.0", "ten"], ["1.0.0", "first"]);
+    await start((plugins) =>
+      Effect.gen(function* () {
+        expect((yield* plugins.preview(`${SOURCE}`)).news?.map(({ notes }) => notes)).toEqual([
+          "ten",
+        ]);
+        yield* get(plugins, SOURCE, "v1.0.0");
+        const { news } = yield* plugins.preview(SOURCE);
+        expect(news).toEqual([
+          { version: "1.10.0", publishedAt: "2026-12-26T10:00:00Z", notes: "ten" },
+          { version: "1.1.0", publishedAt: "2026-12-26T10:00:00Z", notes: "one" },
+        ]);
+      }),
+    );
+  });
+
+  test("is kept with the version installed, also when that comes back", async () => {
+    site.publish(SOURCE, packageOf("1.0.0"));
+    site.publish(SOURCE, packageOf("1.1.0"));
+    list(["1.1.0", "second"], ["1.0.0", "first"]);
+    await start((plugins) => get(plugins, SOURCE, "v1.0.0"));
+    await start((plugins) => get(plugins, SOURCE, "v1.1.0"));
+    const notes = async () => (await start((plugins) => plugins.list))[0]?.release?.notes;
+    expect(await notes()).toBe("second");
+    await start((plugins) => plugins.goBack("player"));
+    expect(await notes()).toBe("first");
+  });
+
+  test("a program that is not the one GitHub listed is not run", async () => {
+    const found = packageOf("1.0.0");
+    site.publish(SOURCE, found);
+    list(["1.0.0", "", "another program"]);
+    expect(await refused((plugins) => get(plugins, SOURCE, "v1.0.0"))).toEqual({
+      tag: "PluginRefused",
+      reason: "This release has changed since it was shown. Look at it again.",
+    });
+    list(["1.0.0", "", programOf(found)]);
+    expect(await start((plugins) => get(plugins, SOURCE, "v1.0.0"))).toMatchObject({
+      version: "1.0.0",
+    });
+  });
+});
+
+describe("the log", () => {
+  const ran = (site_: string, pluginId = "player") => ({
+    pluginId,
+    at: "2026-12-26T10:00:00.000Z",
+    site: site_,
+    jobId: null,
+    milliseconds: 5,
+    error: null,
+    said: "",
+  });
+
+  test("keeps the newest runs of each plugin, and goes with the plugin", async () => {
+    site.publish(SOURCE, packageOf("1.0.0"));
+    await start((plugins) =>
+      Effect.gen(function* () {
+        yield* get(plugins, SOURCE, "v1.0.0");
+        for (let at = 0; at < PLUGIN_LIMITS.loggedRuns + 5; at += 1) plugins.record(ran(`${at}`));
+        const runs = yield* plugins.log("player");
+        expect(runs).toHaveLength(PLUGIN_LIMITS.loggedRuns);
+        expect(runs[0]).toMatchObject({ site: `${PLUGIN_LIMITS.loggedRuns + 4}`, jobName: null });
+        expect(runs.at(-1)?.site).toBe("5");
+
+        yield* plugins.remove("player");
+        expect((yield* Effect.flip(plugins.log("player")))._tag).toBe("PluginNotFound");
+        // It was still running as it was removed.
+        plugins.record(ran("late"));
+        yield* get(plugins, SOURCE, "v1.0.0");
+        expect(yield* plugins.log("player")).toEqual([]);
+      }),
+    );
   });
 });

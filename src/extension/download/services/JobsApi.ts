@@ -3,6 +3,7 @@ import { Context, Effect, Layer, Option, Predicate, Stream } from "effect";
 import type { ApiClient } from "../../../client/ApiClient.ts";
 import { ApiError } from "../../../domain/ApiError.ts";
 import type { Category } from "../../../domain/Category.ts";
+import type { DiskSpace } from "../../../domain/DiskSpace.ts";
 import { type CreateJob, type Job, type RemovedJob, wireMedia } from "../../../domain/Job.ts";
 import type { Resolved, ResolveRequest } from "../../../domain/Resolve.ts";
 import { SettingsStore } from "../../shared/Browser.ts";
@@ -24,6 +25,8 @@ export class JobsApi extends Context.Service<
     resolve(input: ResolveRequest): Effect.Effect<Resolved, ApiError>;
     /** What a download can be put in, `other` last. */
     readonly categories: Effect.Effect<ReadonlyArray<Category>, ApiError>;
+    /** The room on the disk the server keeps downloads on. */
+    readonly disk: Effect.Effect<DiskSpace, ApiError>;
     /** The hosts the server's plugins find media on. */
     readonly pluginSites: Effect.Effect<ReadonlyArray<string>, ApiError>;
     control(id: string, action: JobAction): Effect.Effect<Job, ApiError>;
@@ -124,6 +127,7 @@ export class JobsApi extends Context.Service<
             request(() => client.api.jobs.resolve.post({ ...input, cookies: [...cookies] })),
           ),
         categories: Effect.flatMap(connect, (client) => request(() => client.api.categories.get())),
+        disk: Effect.flatMap(connect, (client) => request(() => client.api.disk.get())),
         pluginSites: Effect.flatMap(connect, (client) =>
           request(() => client.api.plugins.sites.get()),
         ).pipe(Effect.map(({ match }) => match)),

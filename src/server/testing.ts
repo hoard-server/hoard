@@ -20,6 +20,8 @@ import {
   PluginNotFound,
   type PluginPreview,
   PluginRefused,
+  type PluginRelease,
+  type PluginRun,
 } from "../domain/Plugin.ts";
 import {
   EjsEngineUnavailable,
@@ -299,6 +301,7 @@ export const TEST_PLUGIN: InstalledPlugin = {
   installedAt: "2026-12-26T10:00:00.000Z",
   enabled: true,
   previousVersion: null,
+  release: null,
 };
 
 /** A plugin of the test market that is not installed, for `clips.example`. */
@@ -311,7 +314,7 @@ export const TEST_MARKET_PLUGIN: MarketPlugin = {
 
 /** What {@link fakePlugins} finds on "GitHub": a newer player, and the clips. */
 const TEST_RELEASES: ReadonlyArray<
-  Omit<PluginPreview, "installed" | "added" | "latest" | "tag" | "digest">
+  Omit<PluginPreview, "installed" | "added" | "latest" | "tag" | "digest" | "news">
 > = [
   {
     source: "hoard-test/plugin-player",
@@ -331,6 +334,13 @@ const TEST_RELEASES: ReadonlyArray<
   },
 ];
 
+/** What the fake releases say is new. */
+const releaseNotesOf = (version: string): PluginRelease => ({
+  version,
+  publishedAt: "2026-12-26T10:00:00Z",
+  notes: `## Fixed\n\n- Finds the video again in ${version}`,
+});
+
 /**
  * {@link Plugins} in memory that runs nothing and asks no one: "GitHub" has
  * a newer {@link TEST_PLUGIN} and {@link TEST_MARKET_PLUGIN}.
@@ -338,10 +348,12 @@ const TEST_RELEASES: ReadonlyArray<
 export const fakePlugins = (
   first: ReadonlyArray<InstalledPlugin> = [TEST_PLUGIN],
   market: Partial<PluginMarket> = {},
+  logged: ReadonlyArray<PluginRun> = [],
 ): Layer.Layer<Plugins> =>
   Layer.sync(Plugins, () => {
     const now = new Map(first.map((plugin) => [plugin.id, plugin]));
     const before = new Map<string, InstalledPlugin>();
+    let runs = logged;
     const find = (id: string) =>
       Effect.suspend(() => {
         const plugin = now.get(id);
@@ -385,6 +397,8 @@ export const fakePlugins = (
           ? null
           : { id: plugin.id, name: plugin.name, script: "/nowhere/plugin.js" };
       },
+      record: () => {},
+      log: (id) => Effect.map(find(id), () => runs),
       preview: (address) =>
         Effect.map(releaseOf(address), (found) => {
           const installed = now.get(found.id);
@@ -395,6 +409,7 @@ export const fakePlugins = (
             digest: `digest of ${found.version}`,
             installed: installed?.version ?? null,
             added: found.match.filter((host) => installed?.match.includes(host) !== true),
+            news: [releaseNotesOf(found.version)],
           };
         }),
       install: (source, _tag, digest) =>
@@ -410,6 +425,7 @@ export const fakePlugins = (
             installedAt: "2026-12-26T11:00:00.000Z",
             enabled: replaced?.enabled ?? true,
             previousVersion: replaced?.version ?? null,
+            release: releaseNotesOf(found.version),
           });
         }),
       setEnabled: (id, enabled) => Effect.map(find(id), (plugin) => store({ ...plugin, enabled })),
@@ -428,10 +444,14 @@ export const fakePlugins = (
       remove: (id) =>
         Effect.map(find(id), () => {
           now.delete(id);
+          runs = [];
           before.delete(id);
         }),
     };
   });
+
+/** The disk of the fake jobs. */
+export const TEST_DISK = { freeBytes: 200 * 1024 ** 3, totalBytes: 500 * 1024 ** 3 } as const;
 
 /** In-memory jobs that never download anything. */
 const fakeJobs = Layer.sync(Jobs, () => {
@@ -484,6 +504,7 @@ const fakeJobs = Layer.sync(Jobs, () => {
       }),
     get,
     log: (id) => Effect.as(get(id), []),
+    diskSpace: Effect.succeed(TEST_DISK),
     list: Effect.sync(() => [...jobs.values()].reverse()),
     pause: (id) => change(id, ["queued", "downloading"], "paused"),
     resume: (id) => change(id, ["paused"], "queued", lastPlace([...jobs.values()])),

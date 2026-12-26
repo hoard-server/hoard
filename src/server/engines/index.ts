@@ -10,7 +10,7 @@ import {
   ResumableFailure,
 } from "../ports/DownloadEngine.ts";
 import { PageLookup } from "../ports/PageLookup.ts";
-import type { ClaimPlugin } from "../ports/Plugins.ts";
+import type { ClaimPlugin, RecordPluginRun } from "../ports/Plugins.ts";
 import { type Aria2Options, makeAria2Engine, scopedGuardProxy } from "./aria2.ts";
 import { makePageLookup } from "./lookup.ts";
 import { hasStaged, stageOnly, stagingDirectory } from "./partialFiles.ts";
@@ -108,12 +108,13 @@ export const enginesLayer = (
   aria2: Aria2Options,
   ytdlp: YtdlpSource,
   claim: ClaimPlugin = () => null,
+  record: RecordPluginRun = () => {},
 ): Layer.Layer<DownloadEngine | PageLookup, never, HostGuard> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const proxy = yield* scopedGuardProxy;
       const guard = yield* HostGuard;
-      const sites = makeSites(claim, proxy);
+      const sites = makeSites(claim, proxy, record);
       const engines = routedEngine({
         aria2: yield* makeAria2Engine(aria2, proxy),
         ytdlp: makeYtdlpEngine(ytdlp, proxy),

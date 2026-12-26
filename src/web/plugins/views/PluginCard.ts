@@ -4,7 +4,8 @@ import type { View } from "effect/ui";
 import type { InstalledPlugin } from "../../../domain/Plugin.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { toggleSwitch } from "../../../ui/Switch.ts";
-import { CARD, HINT } from "../../../ui/tokens.ts";
+import { CARD, FOCUS, HINT } from "../../../ui/tokens.ts";
+import { AppRoute } from "../../routes.ts";
 import { type H, type PluginAction, PluginsMessage } from "../components/model.ts";
 import { siteList, sourceLink } from "./parts.ts";
 
@@ -19,7 +20,16 @@ const fact = (h: H, term: string, value: View.Input<PluginsMessage, never>) =>
 export const pluginCard = (
   h: H,
   plugin: InstalledPlugin,
-  { action, busy }: { readonly action: PluginAction | null; readonly busy: boolean },
+  {
+    action,
+    busy,
+    linked,
+  }: {
+    readonly action: PluginAction | null;
+    readonly busy: boolean;
+    /** Its name leads to its own page; on that page the card has a plain heading. */
+    readonly linked: boolean;
+  },
 ) => {
   const { id, name, source, previousVersion } = plugin;
   const headingId = h.id("plugin", id);
@@ -33,7 +43,14 @@ export const pluginCard = (
         h.div
           .class("min-w-0")
           .children(
-            h.h2.class("text-base font-semibold break-words").attr("id", headingId).children(name),
+            h.h2.class("text-base font-semibold break-words").attr("id", headingId).children(
+              linked
+                ? h.a
+                    .class(`rounded underline-offset-2 hover:underline ${FOCUS}`)
+                    .attr("href", AppRoute.PluginDetails.href({ params: { id } }))
+                    .children(name)
+                : "About this plugin",
+            ),
             plugin.description === null
               ? null
               : h.p.class(`mt-1 ${HINT}`).children(plugin.description),

@@ -60,6 +60,7 @@ const SETTINGS_ROUTES: ReadonlySet<AppRoute["_tag"]> = new Set([
   "Keys",
   "Tools",
   "Plugins",
+  "PluginDetails",
   "PluginMarket",
   "About",
 ]);
@@ -190,7 +191,7 @@ export const settingsSections = (
         icon: "plugin",
         href: AppRoute.Plugins.href(),
         count: null,
-        current: route._tag === "Plugins",
+        current: route._tag === "Plugins" || route._tag === "PluginDetails",
       },
       {
         key: "plugin-market",

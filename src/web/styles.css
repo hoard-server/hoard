@@ -309,6 +309,11 @@
     }
   }
 
+  /* A page of its own has more room for it than a dialog. */
+  .plugin-log {
+    max-block-size: 32rem;
+  }
+
   .log-entry {
     display: grid;
     grid-template-columns: 9.5rem minmax(0, 1fr);

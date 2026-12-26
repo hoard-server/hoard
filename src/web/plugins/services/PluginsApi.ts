@@ -7,6 +7,7 @@ import type {
   PluginList,
   PluginMarket,
   PluginPreview,
+  PluginRun,
 } from "../../../domain/Plugin.ts";
 import { type Explain, request } from "../../shared/request.ts";
 
@@ -37,6 +38,8 @@ export class PluginsApi extends Context.Service<
     /** Swaps the plugin with the version before it. */
     goBack(id: string): Effect.Effect<InstalledPlugin, ApiError>;
     remove(id: string): Effect.Effect<void, ApiError>;
+    /** The times it was asked, newest first. */
+    log(id: string): Effect.Effect<ReadonlyArray<PluginRun>, ApiError>;
   }
 >()("hoard/web/PluginsApi") {
   /** Implementation over the Eden client; the session cookie signs each call. */
@@ -54,6 +57,7 @@ export class PluginsApi extends Context.Service<
         setEnabled: (id, enabled) =>
           request(() => client.api.plugins({ id }).patch({ enabled }), explain),
         goBack: (id) => request(() => client.api.plugins({ id }).previous.post(), explain),
+        log: (id) => request(() => client.api.plugins({ id }).log.get(), explain),
         remove: (id) =>
           request(() => client.api.plugins({ id }).delete(), explain).pipe(Effect.asVoid),
       };

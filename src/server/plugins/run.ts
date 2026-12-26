@@ -30,6 +30,8 @@ export interface PluginCall {
   readonly timeoutMs: number;
   /** Stops it. */
   readonly signal?: AbortSignal;
+  /** Told, once it has ended, what it printed on standard error: its last lines, or nothing. */
+  readonly onSaid?: (said: string) => void;
 }
 
 /** Longest reason kept from a plugin's own words. */
@@ -119,7 +121,7 @@ const readAnswer = async (
   return answer.value;
 };
 
-/** The last line a plugin wrote about what went wrong. Reads to the end, or it could block. */
+/** The end of what a plugin wrote on standard error. Reads all of it, or it could block. */
 const lastWords = async (stream: ReadableStream<Uint8Array>, printed: Printed): Promise<string> => {
   const decoder = new TextDecoder();
   let tail = "";
@@ -127,8 +129,15 @@ const lastWords = async (stream: ReadableStream<Uint8Array>, printed: Printed): 
     printed.add(chunk);
     tail = (tail + decoder.decode(chunk, { stream: true })).slice(-4096);
   }
-  return plain(tail.trim().split("\n").at(-1) ?? "");
+  return tail;
 };
+
+/** Its last lines, each as {@link plain} has it. */
+const saidLines = (tail: string): string =>
+  tail.split("\n").map(plain).filter(Boolean).join("\n").slice(-PLUGIN_LIMITS.saidLength);
+
+/** How long to wait for the end of its words after it ended: something it started may hold them open. */
+const WORDS_MS = 500;
 
 /**
  * Asks a plugin one question. Whatever happens, the process has ended when
@@ -142,6 +151,7 @@ export const askPlugin = async (call: PluginCall): Promise<unknown> => {
   const proxy = call.proxyUrl ?? NOWHERE;
   let child: Bun.Subprocess<Blob, "pipe", "pipe"> | null = null;
   let timedOut = false;
+  let words: Promise<string> = Promise.resolve("");
   const stop = () => {
     if (child !== null) killGroup(child);
   };
@@ -174,7 +184,7 @@ export const askPlugin = async (call: PluginCall): Promise<unknown> => {
     }
     if (call.signal?.aborted === true) stop();
     const printed = new Printed();
-    const words = lastWords(child.stderr, printed).catch(() => {
+    words = lastWords(child.stderr, printed).catch(() => {
       // Ends the wait for its answer as well.
       stop();
       return "";
@@ -188,7 +198,7 @@ export const askPlugin = async (call: PluginCall): Promise<unknown> => {
       }
       if (printed.tooMuch) throw new PluginProblem("It printed too much");
       if (!(error instanceof PluginProblem)) throw new PluginProblem("It failed");
-      const said = await words;
+      const said = plain((await words).trim().split("\n").at(-1) ?? "");
       throw error.message === "It stopped without an answer" && said !== ""
         ? new PluginProblem(`It stopped without an answer: ${said}`)
         : error;
@@ -200,6 +210,7 @@ export const askPlugin = async (call: PluginCall): Promise<unknown> => {
       stop();
       await child.exited;
     }
+    call.onSaid?.(saidLines(await Promise.race([words, Bun.sleep(WORDS_MS).then(() => "")])));
     rmSync(folder, { recursive: true, force: true });
   }
 };

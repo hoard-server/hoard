@@ -8,6 +8,7 @@
  * opens it and hears when it closes or adds.
  */
 import { Effect, Layer, Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Command, Component, type Validation } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FormFocusInvalid } from "effect/ui/kit";
@@ -29,6 +30,7 @@ import {
   toggleSubtitle,
 } from "../../../ui/takeModel.ts";
 import { HINT, INPUT } from "../../../ui/tokens.ts";
+import { GetDiskSpace } from "../queries/GetDiskSpace.ts";
 import { ListJobs } from "../queries/ListJobs.ts";
 import { JobsApi } from "../services/JobsApi.ts";
 import { AddFormEvents, AddFormMessage, AddModel, AddNotice, AddValidation } from "./addModel.ts";
@@ -162,6 +164,10 @@ export const AddFormNoDeps = Html.component({
   model: AddModel,
   message: AddFormMessage,
   events: AddFormEvents,
+  queries: {
+    // Without it the form only does not warn, so its failure is not told.
+    disk: { query: GetDiskSpace, args: ({ props }) => (props.open ? {} : undefined) },
+  },
   // A saved request in flight would wait for one that is not running after Back.
   restore: (model) => ({ ...model, looking: false, adding: false, notice: AddNotice.Idle() }),
 }).make({
@@ -316,6 +322,7 @@ export const AddFormNoDeps = Html.component({
                           }),
                           onChoose: (category) => AddFormMessage.ChoseCategory({ category }),
                         },
+                  freeBytes: Option.getOrNull(AsyncResult.value(h.queries.disk))?.freeBytes ?? null,
                   disabled: model.adding,
                   onKind: (kind) => AddFormMessage.ChoseKind({ kind }),
                   onHeight: (height) => AddFormMessage.ChoseHeight({ height }),
@@ -378,6 +385,8 @@ export const AddFormNoDeps = Html.component({
 /** The add dialog with its Layers. The root provides the Eden client. */
 export const AddForm = AddFormNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(AddJob.layer, LookUpAddress.layer).pipe(Layer.provide(JobsApi.layer)),
+    Layer.mergeAll(AddJob.layer, LookUpAddress.layer, GetDiskSpace.layer).pipe(
+      Layer.provide(JobsApi.layer),
+    ),
   ),
 );

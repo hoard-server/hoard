@@ -51,6 +51,7 @@ const PREVIEW: PluginPreview = {
   digest: "digest of 1.0.0",
   installed: "1.0.0",
   added: [],
+  news: [],
 };
 
 describe("the Plugins page", () => {
@@ -239,6 +240,79 @@ describe("the Plugin market", () => {
         yield* eventually(
           page.expect(Locator.text("this is the list from before", { exact: false })).toExist(),
         );
+      }),
+    ));
+});
+
+describe("a plugin's own page", () => {
+  const RUN = {
+    id: 2,
+    at: "2026-12-26T10:00:00.000Z",
+    site: "player.example",
+    jobId: "job",
+    jobName: "Show.mp4",
+    milliseconds: 1240,
+    error: null,
+    said: "",
+  };
+  const props = { view: "details", id: TEST_PLUGIN.id } as const;
+
+  test("is a click away, and shows what is new and what it did", () =>
+    run(
+      {
+        plugins: [
+          {
+            ...TEST_PLUGIN,
+            release: { version: "1.0.0", publishedAt: null, notes: "- Finds **more**" },
+          },
+        ],
+        pluginRuns: [
+          RUN,
+          { ...RUN, id: 1, jobId: null, jobName: null, error: "No video there", said: "tried two" },
+        ],
+      },
+      () =>
+        Effect.gen(function* () {
+          const overview = yield* HtmlPlay.make(PluginsPage, { view: "installed" });
+          yield* eventually(
+            overview
+              .expect(role("link", { name: PLAYER }))
+              .toHaveAttribute("href", "/settings/plugins/installed/player"),
+          );
+          const page = yield* HtmlPlay.make(PluginsPage, props);
+          yield* eventually(page.expect(role("heading", { name: PLAYER, level: 1 })).toExist());
+          yield* page.expect(inCard("What's new", Locator.text("Finds more"))).toExist();
+          const activity = (text: string) =>
+            page.expect(inCard("Recent activity", Locator.text(text, { exact: false })));
+          yield* eventually(activity("Show.mp4 · player.example · 1.2 s").toExist());
+          yield* activity("No video there").toExist();
+          yield* activity("Looked up").toExist();
+          yield* activity("tried two").toExist();
+        }),
+    ));
+
+  test("tells what an update brings before it is installed, and says so once removed", () =>
+    run({}, () =>
+      Effect.gen(function* () {
+        const page = yield* HtmlPlay.make(PluginsPage, props);
+        yield* eventually(page.expect(button("Check for updates")).toExist());
+        yield* eventually(
+          page.expect(Locator.text("Hoard has not asked this plugin yet.")).toExist(),
+        );
+        yield* page.click(button("Check for updates"));
+        yield* eventually(
+          page.expect(inDialog(Locator.text("Finds the video again in 1.1.0"))).toExist(),
+        );
+        yield* page.click(inDialog(button("Update")));
+        yield* eventually(
+          page
+            .expect(inCard("What's new", Locator.text("Finds the video again in 1.1.0")))
+            .toExist(),
+        );
+        yield* page.click(button(`Remove ${PLAYER}`));
+        yield* page.click(inDialog(button("Remove")));
+        yield* eventually(page.expect(Locator.text("This plugin is not installed")).toExist());
+        yield* page.expect(Locator.text(`Removed ${PLAYER}.`)).toExist();
       }),
     ));
 });

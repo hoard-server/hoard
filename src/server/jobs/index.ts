@@ -5,7 +5,7 @@ import type { YtdlpSource } from "../engines/ytdlp.ts";
 import type { Categories } from "../ports/Categories.ts";
 import type { JobRepository } from "../ports/JobRepository.ts";
 import type { Jobs } from "../ports/Jobs.ts";
-import type { ClaimPlugin } from "../ports/Plugins.ts";
+import type { ClaimPlugin, RecordPluginRun } from "../ports/Plugins.ts";
 import type { PageLookup } from "../ports/PageLookup.ts";
 import type { Settings } from "../ports/Settings.ts";
 import { hostGuardLayer, type Lookup } from "./hostGuard.ts";
@@ -24,6 +24,8 @@ export interface JobsConfig {
   readonly allowedHosts: ReadonlyArray<string>;
   /** The plugin for an address; none are used when left out. */
   readonly claimPlugin?: ClaimPlugin;
+  /** Keeps what came of asking one. */
+  readonly recordPluginRun?: RecordPluginRun;
 }
 
 /** What tests replace. */
@@ -46,6 +48,7 @@ export const jobsLayerWith = (
     },
     config.ytdlp,
     config.claimPlugin,
+    config.recordPluginRun,
   ).pipe(Layer.provideMerge(hostGuardLayer(config.allowedHosts, overrides.lookup)));
   // The lookup serves the route too; the runtime's other services only the job core.
   return jobCoreLayer(config).pipe(Layer.provideMerge(engines));

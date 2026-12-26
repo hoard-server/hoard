@@ -12,6 +12,7 @@ import sql8 from "./migrations/0008_drop_tags.sql" with { type: "text" };
 import sql9 from "./migrations/0009_capture_rules.sql" with { type: "text" };
 import sql10 from "./migrations/0010_job_log.sql" with { type: "text" };
 import sql11 from "./migrations/0011_job_origin.sql" with { type: "text" };
+import sql12 from "./migrations/0012_plugin_log.sql" with { type: "text" };
 
 /** Drizzle's journal, in the order migrations apply. */
 export const embeddedJournal = journal;
@@ -30,4 +31,5 @@ export const embeddedSql: Readonly<Record<string, string>> = {
   "0009_capture_rules": sql9,
   "0010_job_log": sql10,
   "0011_job_origin": sql11,
+  "0012_plugin_log": sql12,
 };

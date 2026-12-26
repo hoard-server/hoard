@@ -19,7 +19,13 @@ import { join } from "node:path";
 
 import { Option, Schema } from "effect";
 
-import { type InstalledPlugin, PluginId, type PluginPackage, SOURCE } from "../../domain/Plugin.ts";
+import {
+  type InstalledPlugin,
+  PluginId,
+  type PluginPackage,
+  PluginRelease,
+  SOURCE,
+} from "../../domain/Plugin.ts";
 import { readPackage } from "./release.ts";
 
 /** What `install.json` holds. */
@@ -31,6 +37,8 @@ const InstallRecord = Schema.Struct({
   sha256: Schema.NullOr(Schema.String),
   installedAt: Schema.NullOr(Schema.String),
   enabled: Schema.Boolean,
+  /** What was new in it; left out when that was not known. */
+  release: Schema.optionalKey(PluginRelease),
 });
 
 /** Decoded form of {@link InstallRecord}. */
@@ -289,4 +297,5 @@ export const shownPlugin = (
   installedAt: record.installedAt,
   enabled: record.enabled,
   previousVersion: previous?.found.version ?? null,
+  release: record.release ?? null,
 });

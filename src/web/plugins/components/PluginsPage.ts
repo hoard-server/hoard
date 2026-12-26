@@ -5,11 +5,12 @@ import { Html } from "effect/ui/html";
 import { FormFocusInvalid } from "effect/ui/kit";
 
 import type { ApiError } from "../../../domain/ApiError.ts";
+import type { InstalledPlugin } from "../../../domain/Plugin.ts";
 import { field } from "../../../ui/form.ts";
 import { button, buttonClass } from "../../../ui/IconButton.ts";
 import { icon } from "../../../ui/icons.ts";
 import { liveRegion, Notice } from "../../../ui/Notice.ts";
-import { CARD, HINT, INPUT } from "../../../ui/tokens.ts";
+import { CARD, FOCUS, HINT, INPUT } from "../../../ui/tokens.ts";
 import { AppRoute } from "../../routes.ts";
 import { waiting } from "../../shared/parts.ts";
 import { isSignedOut } from "../../shared/request.ts";
@@ -22,12 +23,14 @@ import {
   RemovePlugin,
   SwitchPlugin,
 } from "../commands.ts";
+import { GetPluginLog } from "../queries/GetPluginLog.ts";
 import { ListMarket } from "../queries/ListMarket.ts";
 import { ListPlugins } from "../queries/ListPlugins.ts";
 import { PluginsApi } from "../services/PluginsApi.ts";
 import { installDialog, removeDialog } from "../views/dialogs.ts";
 import { marketCard } from "../views/MarketCard.ts";
 import { pluginCard } from "../views/PluginCard.ts";
+import { activityCard, newsCard } from "../views/PluginDetails.ts";
 import { type H, PluginsEvents, PluginsMessage, PluginsModel } from "./model.ts";
 
 /** A failed query that means the sign-in is gone. */
@@ -125,17 +128,21 @@ const addressForm = (h: H, model: PluginsModel) => {
     );
 };
 
-/** Which of the two pages is shown. */
-export const PluginsView = Schema.Literals(["installed", "market"]);
+/** Which of the pages is shown; `details` is one plugin's own. */
+export const PluginsView = Schema.Literals(["installed", "market", "details"]);
 
 /**
- * The Plugins page and the Plugin market, without their Layers, for tests:
- * what is installed, or the curated list to install from. Both show a release
+ * The Plugins page, one plugin's page and the Plugin market, without their
+ * Layers, for tests: what is installed, or the curated list to install from. All show a release
  * before anything of it is stored or run.
  */
 export const PluginsPageNoDeps = Html.component({
   name: "Plugins",
-  props: Schema.Struct({ view: PluginsView }),
+  props: Schema.Struct({
+    view: PluginsView,
+    /** The plugin that `details` shows. */
+    id: Schema.optionalKey(Schema.String),
+  }),
   model: PluginsModel,
   message: PluginsMessage,
   events: PluginsEvents,
@@ -145,6 +152,12 @@ export const PluginsPageNoDeps = Html.component({
       query: ListMarket,
       // Asks GitHub, so only where it is shown.
       args: ({ props }) => (props.view === "market" ? {} : undefined),
+      onChange: lostSession,
+    },
+    log: {
+      query: GetPluginLog,
+      args: ({ props }) =>
+        props.view === "details" && props.id !== undefined ? { id: props.id } : undefined,
       onChange: lostSession,
     },
   },
@@ -282,9 +295,18 @@ export const PluginsPageNoDeps = Html.component({
         ? $.emit(PluginsEvents.LostSession())
         : $.evolve({ notice: () => ({ tone: "danger" as const, text: reason }) }),
   },
-  head: ({ props }) => [Head.title(props.view === "market" ? "Plugin market" : "Plugins")],
+  head: ({ props }) => [
+    Head.title(
+      props.view === "market"
+        ? "Plugin market"
+        : props.view === "details"
+          ? "Plugin details"
+          : "Plugins",
+    ),
+  ],
   view: (h, model) => {
     const market = h.props.view === "market";
+    const details = h.props.view === "details";
     const busy = isBusy(model);
     const plugins = AsyncResult.value(h.queries.plugins);
     const installed = Option.getOrElse(plugins, () => []);
@@ -293,6 +315,20 @@ export const PluginsPageNoDeps = Html.component({
     const failure =
       problem(h.queries.plugins, "Can't list the plugins.") ??
       (market ? problem(h.queries.market, "Can't list the market.") : null);
+
+    const shown = installed.find(({ id }) => details && id === h.props.id);
+
+    const cardOf = (plugin: InstalledPlugin, linked: boolean) =>
+      pluginCard(h, plugin, {
+        action:
+          model.changing?.id === plugin.id
+            ? model.changing.action
+            : model.reading !== null && model.reading === plugin.source
+              ? "read"
+              : null,
+        busy,
+        linked,
+      });
 
     const installedCards = () =>
       installed.length === 0
@@ -313,17 +349,23 @@ export const PluginsPageNoDeps = Html.component({
                   .children(icon(h, "market", { size: "size-4.5" }), "Open the plugin market"),
               ),
           ]
-        : installed.map((plugin) =>
-            pluginCard(h, plugin, {
-              action:
-                model.changing?.id === plugin.id
-                  ? model.changing.action
-                  : model.reading !== null && model.reading === plugin.source
-                    ? "read"
-                    : null,
-              busy,
-            }),
-          );
+        : installed.map((plugin) => cardOf(plugin, true));
+
+    const detailCards = () =>
+      shown === undefined
+        ? [
+            h.div
+              .key("gone")
+              .class(`${CARD} p-5`)
+              .children(
+                h.p.class("text-base font-semibold").children("This plugin is not installed"),
+                h.a
+                  .class(`${buttonClass("icon-text")} mt-4`)
+                  .attr("href", AppRoute.Plugins.href())
+                  .children(icon(h, "plugin", { size: "size-4.5" }), "All plugins"),
+              ),
+          ]
+        : [cardOf(shown, false), newsCard(h, shown), activityCard(h, h.queries.log)];
 
     const marketCards = () =>
       Option.match(curated, {
@@ -353,7 +395,18 @@ export const PluginsPageNoDeps = Html.component({
 
     return panel(
       h,
-      topBar(h, PluginsMessage.ClickedOpenNavigation(), settingsLink(h)),
+      topBar(
+        h,
+        PluginsMessage.ClickedOpenNavigation(),
+        details
+          ? h.a
+              .class(
+                `inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-700 dark:text-slate-200 pointer-coarse:min-h-11 ${FOCUS}`,
+              )
+              .attr("href", AppRoute.Plugins.href())
+              .children(icon(h, "back", { size: "size-4" }), "All plugins")
+          : settingsLink(h),
+      ),
       market
         ? viewHeader(
             h,
@@ -368,16 +421,18 @@ export const PluginsPageNoDeps = Html.component({
               onClick: PluginsMessage.ClickedRefresh(),
             }),
           )
-        : viewHeader(
-            h,
-            "Plugins",
-            "Programs that find the video on sites Hoard can't read by itself.",
-          ),
+        : details
+          ? viewHeader(h, shown?.name ?? "Plugin", "What it is for, and what it did.")
+          : viewHeader(
+              h,
+              "Plugins",
+              "Programs that find the video on sites Hoard can't read by itself.",
+            ),
       h.div
         .class("list-scroller")
         .attrs({
           role: "region",
-          "aria-label": market ? "Plugin market" : "Plugins",
+          "aria-label": market ? "Plugin market" : details ? "Plugin details" : "Plugins",
           tabindex: "0",
         })
         .children(
@@ -397,7 +452,9 @@ export const PluginsPageNoDeps = Html.component({
                 ? [h.div.key("waiting").children(waiting(h, "Loading plugins…"))]
                 : market
                   ? marketCards()
-                  : // The form first: a growing list must not push it down.
+                  : details
+                    ? detailCards()
+                    : // The form first: a growing list must not push it down.
                     [addressForm(h, model), ...installedCards()]),
           ),
         ),
@@ -413,6 +470,7 @@ export const PluginsPage = PluginsPageNoDeps.pipe(
     Layer.mergeAll(
       ListPlugins.layer,
       ListMarket.layer,
+      GetPluginLog.layer,
       ReadPlugin.layer,
       InstallPlugin.layer,
       SwitchPlugin.layer,

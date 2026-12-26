@@ -133,6 +133,9 @@ describe("Shell: the sidebar", () => {
           .expect(Locator.inside(card, Locator.text("1 downloading · 1 queued")))
           .toExist();
         yield* eventually(
+          page.expect(Locator.inside(card, Locator.text("200.0 GiB free of 500.0 GiB"))).toExist(),
+        );
+        yield* eventually(
           page
             .expect(role("img", { name: "Total speed over the last minute, peak 8.0 MiB/s" }))
             .toExist(),
@@ -429,6 +432,16 @@ describe("Shell: folding sections", () => {
 });
 
 describe("Shell: the speed card", () => {
+  test("says nothing of the disk when the server cannot tell", () =>
+    run({ jobs: EVERY_STATE, disk: { freeBytes: null, totalBytes: null } }, (server) =>
+      Effect.gen(function* () {
+        const page = yield* mountShell(DEFAULT_PREFS);
+        yield* eventually(page.expect(card).toExist());
+        yield* eventually(Effect.sync(() => expect(server.requests).toContain("GET /api/disk")));
+        yield* page.expect(Locator.attr("data-disk")).toBeAbsent();
+      }),
+    ));
+
   const card = Locator.className("speed-card");
   const shrink = button("Shrink the total speed");
   const fab = role("button", { name: "Total speed 8.0 MiB/s. Show details" });

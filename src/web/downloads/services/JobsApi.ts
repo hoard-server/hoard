@@ -2,6 +2,7 @@ import { Context, Effect, Layer } from "effect";
 
 import { ApiClient } from "../../../client/ApiClient.ts";
 import type { ApiError } from "../../../domain/ApiError.ts";
+import type { DiskSpace } from "../../../domain/DiskSpace.ts";
 import {
   type Job,
   type JobLogEntry,
@@ -78,6 +79,8 @@ export class JobsApi extends Context.Service<
   {
     /** Newest first. */
     readonly list: Effect.Effect<ReadonlyArray<Job>, ApiError>;
+    /** The room on the disk downloads are kept on. */
+    readonly disk: Effect.Effect<DiskSpace, ApiError>;
     /** What happened to a job, oldest first. */
     log(id: string): Effect.Effect<ReadonlyArray<JobLogEntry>, ApiError>;
     create(input: NewJob): Effect.Effect<Job, ApiError>;
@@ -102,6 +105,7 @@ export class JobsApi extends Context.Service<
       const client = yield* ApiClient;
       return {
         list: request(() => client.api.jobs.get()),
+        disk: request(() => client.api.disk.get()),
         log: (id) => request(() => client.api.jobs({ id }).log.get()),
         create: ({ url, fileName, category, engine, media }) => {
           const name = fileName.trim();

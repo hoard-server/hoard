@@ -68,6 +68,25 @@ export const jobLog = sqliteTable(
   (table) => [index("job_log_job").on(table.jobId, table.id)],
 );
 
+/**
+ * What came of asking each plugin; deleted with the plugin. The job is named
+ * without a foreign key: its removal says nothing about the plugin.
+ */
+export const pluginLog = sqliteTable(
+  "plugin_log",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    pluginId: text("plugin_id").notNull(),
+    at: text("at").notNull(),
+    site: text("site").notNull(),
+    jobId: text("job_id"),
+    milliseconds: integer("milliseconds").notNull(),
+    error: text("error"),
+    said: text("said").notNull(),
+  },
+  (table) => [index("plugin_log_plugin").on(table.pluginId, table.id)],
+);
+
 /** What downloads are sorted into. Property names match `Category`. */
 export const categories = sqliteTable("categories", {
   /** Order made; the built-in ones come with the migration, first. */

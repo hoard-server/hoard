@@ -1,14 +1,15 @@
 /**
  * The total speed, floating over the page at the bottom end, above the status
- * bar: a card with the speed, a line of the last minute, what runs and the
- * speed limit's menu, or a round button with the speed alone.
+ * bar: a card with the speed, a line of the last minute, what runs, the room
+ * left on the disk and the speed limit's menu, or a round button with the speed alone.
  */
 import { Html } from "effect/ui/html";
 
+import type { DiskSpace } from "../../domain/DiskSpace.ts";
 import { button } from "../../ui/IconButton.ts";
 import { FOCUS } from "../../ui/tokens.ts";
 import { formatLimit, LIMIT_PRESETS } from "../settings/speedLimit.ts";
-import { speedParts } from "../shared/format.ts";
+import { formatBytes, speedParts } from "../shared/format.ts";
 import { menu } from "../shared/Menu.ts";
 import { sparkline } from "../shared/Sparkline.ts";
 
@@ -23,6 +24,8 @@ export interface SpeedFacts {
 /** What the card draws, and the messages it sends. */
 export interface SpeedCardOptions<M> {
   readonly speed: SpeedFacts | null;
+  /** The room for downloads; `null` while not known. */
+  readonly disk: DiskSpace | null;
   readonly open: boolean;
   /** The speed limit of each download: `null` off, `undefined` while not known. */
   readonly limit: number | null | undefined;
@@ -68,6 +71,16 @@ const limitMenu = <M>(h: Html.H<M>, options: SpeedCardOptions<M>) => {
     }),
   );
 };
+
+/** The room left on the disk; nothing when the server cannot tell. */
+const diskLine = <M>(h: Html.H<M>, disk: DiskSpace | null) =>
+  disk === null || disk.freeBytes === null || disk.totalBytes === null
+    ? null
+    : h.p
+        .key("disk")
+        .class("mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400")
+        .attr("data-disk", "")
+        .children(`${formatBytes(disk.freeBytes)} free of ${formatBytes(disk.totalBytes)}`);
 
 /** The card, or its round button while closed. */
 export const speedCard = <M>(h: Html.H<M>, options: SpeedCardOptions<M>) => {
@@ -136,6 +149,7 @@ export const speedCard = <M>(h: Html.H<M>, options: SpeedCardOptions<M>) => {
         .children(
           speed === null ? "…" : `${speed.downloading} downloading · ${speed.queued} queued`,
         ),
+      diskLine(h, options.disk),
       limitMenu(h, options),
     );
 };

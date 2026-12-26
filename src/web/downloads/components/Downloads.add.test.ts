@@ -199,10 +199,18 @@ describe("Downloads: adding a link", () => {
         yield* page.click(button("Start download"));
         yield* eventually(
           page
-            .expect(Locator.inside(addDialog, role("status")))
-            .toHaveText(
-              "127.0.0.1 is a private or local address. Hoard only downloads from the public internet, unless the server's ALLOWED_HOSTS lists the host.",
-            ),
+            .expect(
+              Locator.inside(
+                addDialog,
+                Locator.inside(
+                  role("status"),
+                  Locator.text(
+                    "127.0.0.1 is a private or local address. Hoard only downloads from the public internet, unless the server's ALLOWED_HOSTS lists the host.",
+                  ),
+                ),
+              ),
+            )
+            .toExist(),
         );
         yield* page.expect(addDialog).toExist();
       }),

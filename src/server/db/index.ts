@@ -7,16 +7,18 @@ import { Admins } from "../ports/Admins.ts";
 import { ApiKeys } from "../ports/ApiKeys.ts";
 import { Categories } from "../ports/Categories.ts";
 import { JobRepository } from "../ports/JobRepository.ts";
+import { PluginLog } from "../ports/PluginLog.ts";
 import { Settings } from "../ports/Settings.ts";
 import { makeAdmins } from "./admins.ts";
 import { makeApiKeys } from "./api-keys.ts";
 import { makeCategories } from "./categories.ts";
 import { closeDatabase, openDatabase } from "./database.ts";
 import { makeJobRepository } from "./job-repository.ts";
+import { makePluginLog } from "./plugin-log.ts";
 import { makeSettings } from "./settings.ts";
 
 /** Everything the database stores. */
-export type Storage = JobRepository | ApiKeys | Admins | Settings | Categories;
+export type Storage = JobRepository | ApiKeys | Admins | Settings | Categories | PluginLog;
 
 /**
  * The stores over an open, migrated database. The caller closes it.
@@ -30,12 +32,13 @@ export const storageContext = (sqlite: Database): Context.Context<Storage> => {
     Context.add(Admins, makeAdmins(db)),
     Context.add(Settings, makeSettings(db)),
     Context.add(Categories, makeCategories(db)),
+    Context.add(PluginLog, makePluginLog(db)),
   );
 };
 
 /**
- * SQLite storage for jobs, API keys, admins, settings and categories, on one connection that closes
- * with the Layer. A database that cannot be opened or migrated is a defect.
+ * SQLite storage for jobs, API keys, admins, settings, categories and the plugins' log, on one
+ * connection that closes with the Layer. A database that cannot be opened or migrated is a defect.
  *
  * @param databasePath - SQLite file; created with its folder when missing.
  */

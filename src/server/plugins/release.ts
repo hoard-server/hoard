@@ -6,6 +6,7 @@ import {
   type MarketPlugin,
   PLUGIN_LIMITS,
   PluginPackage,
+  type PluginRelease,
   SOURCE,
   TAG,
 } from "../../domain/Plugin.ts";
@@ -90,11 +91,26 @@ export const readPackage = (text: string): PluginPackage => {
 /**
  * Stands for what a person is shown of a release before it is installed: an
  * owner can replace a release's files and keep its tag.
+ *
+ * @param program - The SHA-256 of its `plugin.js`; `null` when GitHub did not give it.
  */
-export const digestOf = ({ version, description, hoard }: PluginPackage): string =>
+export const digestOf = (
+  { version, description, hoard }: PluginPackage,
+  program: string | null,
+): string =>
   new Bun.CryptoHasher("sha256")
-    .update(JSON.stringify([hoard.id, hoard.name, version, description ?? null, hoard.match]))
+    .update(
+      JSON.stringify([hoard.id, hoard.name, version, description ?? null, hoard.match, program]),
+    )
     .digest("hex");
+
+/** What a repository's releases page says of a release and those before it. */
+export interface PluginNews {
+  /** See `PluginPreview.news`. */
+  readonly news: ReadonlyArray<PluginRelease>;
+  /** The SHA-256 GitHub gives the release's `plugin.js`; `null` when it gives none. */
+  readonly program: string | null;
+}
 
 /** Fetches releases of plugins. */
 export class PluginReleases {
@@ -134,6 +150,30 @@ export class PluginReleases {
     const tag = `v${(await this.readRelease(source, "latest/download")).version}`;
     // Read again from its own address, which is what an install takes.
     return { tag, found: await this.at(source, tag) };
+  }
+
+  /**
+   * What the releases after `installed`, up to `tag`, say is new; `tag`'s own
+   * alone when none is installed, or not an older one. Asks GitHub's API,
+   * which answers 60 times an hour, so only for a person who wants to know.
+   */
+  async news(source: string, tag: string, installed: string | null): Promise<PluginNews> {
+    const listed = await this.github.releases(source);
+    const target = tag.slice(1);
+    const since = installed !== null && Bun.semver.order(installed, target) < 0 ? installed : null;
+    const news = listed
+      .filter((release) => {
+        if (since === null || !TAG.test(release.tag)) return release.tag === tag;
+        const version = release.tag.slice(1);
+        return Bun.semver.order(version, since) > 0 && Bun.semver.order(version, target) <= 0;
+      })
+      .map((release) => ({
+        version: release.tag.slice(1),
+        publishedAt: release.publishedAt,
+        notes: release.notes.slice(0, PLUGIN_LIMITS.notesLength),
+      }))
+      .toSorted((one, other) => Bun.semver.order(other.version, one.version));
+    return { news, program: listed.find((release) => release.tag === tag)?.sums.get("plugin.js") ?? null };
   }
 
   /** Downloads a release's `plugin.js` to `path` and returns its SHA-256. */

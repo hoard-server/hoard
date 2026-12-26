@@ -40,6 +40,7 @@ import { startGuardProxy } from "./guardProxy.ts";
 import { withSites } from "./index.ts";
 import { makePageLookup } from "./lookup.ts";
 import { stagingDirectory } from "./partialFiles.ts";
+import type { NewPluginRun } from "../ports/PluginLog.ts";
 import { makeSites, type SiteMedia, type SiteRequest, type Sites } from "./sites.ts";
 import { configFile } from "./ytdlp.ts";
 
@@ -167,6 +168,57 @@ const asked = (path: string, extra: Partial<SiteRequest> = {}): SiteRequest => (
 });
 
 describe("asking a plugin", () => {
+  test("is recorded, without the address, the cookies or the proxy's password", async () => {
+    const { proxy } = await guarded();
+    const script = join(root, "talker.js");
+    writeFileSync(
+      script,
+      `const q = JSON.parse(await Bun.stdin.text());
+       console.error("cookie", q.params.cookies[0].value, process.env.HTTP_PROXY);
+       console.log(JSON.stringify({ id: 1, error: { message: "no " + q.params.cookies[0].value } }));`,
+    );
+    const runs: Array<NewPluginRun> = [];
+    const sites = makeSites(
+      () => ({ id: "talker", name: "Talker", script }),
+      proxy,
+      (run) => void runs.push(run),
+    );
+    const cookie = {
+      name: "sid",
+      value: "very-secret",
+      domain: "player.test",
+      path: "/",
+      secure: false,
+      httpOnly: true,
+      hostOnly: true,
+    };
+    const { reason } = await Effect.runPromise(
+      sites
+        .find({ ...asked("/e/show?token=abc", { cookies: [cookie] }), jobId: "job-1" })
+        .pipe(Effect.flip),
+    );
+    expect(reason).toBe("Talker: no …");
+    expect(runs).toEqual([
+      {
+        pluginId: "talker",
+        at: expect.any(String),
+        site: "player.test",
+        jobId: "job-1",
+        milliseconds: expect.any(Number),
+        error: "no …",
+        said: expect.stringMatching(/^cookie … http:\/\/127\.0\.0\.1:\d+$/),
+      },
+    ]);
+  });
+
+  test("that finds the media is recorded too", async () => {
+    const { proxy } = await guarded();
+    const runs: Array<NewPluginRun> = [];
+    const sites = makeSites(claim, proxy, (run) => void runs.push(run));
+    await Effect.runPromise(sites.find(asked("/e/show")));
+    expect(runs).toMatchObject([{ pluginId: "player", jobId: null, error: null }]);
+  });
+
   test("gives the media, with the plugin's headers over the job's", async () => {
     const { sites } = await guarded();
     expect(await Effect.runPromise(sites.find(asked("/e/show")))).toEqual({

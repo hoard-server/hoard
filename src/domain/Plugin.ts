@@ -23,6 +23,12 @@ export const PLUGIN_LIMITS = {
   titleLength: 300,
   /** Of the media's `id`. */
   idLength: 300,
+  /** Of what a release says is new. */
+  notesLength: 8000,
+  /** Of what a plugin printed about one run, as the log keeps it. */
+  saidLength: 2000,
+  /** Runs the log keeps of each plugin. */
+  loggedRuns: 200,
 } as const;
 
 /** The version of the contract between Hoard and its plugins. */
@@ -143,6 +149,42 @@ export const PluginMedia = Schema.Struct({
 /** Decoded form of {@link PluginMedia}. */
 export type PluginMedia = typeof PluginMedia.Type;
 
+/** A release of a plugin, and what its author says is new in it. */
+export const PluginRelease = Schema.Struct({
+  version: Schema.String,
+  /** ISO 8601; `null` when GitHub does not say. */
+  publishedAt: Schema.NullOr(Schema.String),
+  /** The release's text as its author wrote it, in Markdown; empty when there is none. */
+  notes: Schema.String,
+});
+
+/** Decoded form of {@link PluginRelease}. */
+export type PluginRelease = typeof PluginRelease.Type;
+
+/** One time a plugin was asked for the media at an address. */
+export const PluginRun = Schema.Struct({
+  id: Schema.Finite,
+  /** ISO 8601. */
+  at: Schema.String,
+  /** The host it was asked about; never the whole address, which can hold a token. */
+  site: Schema.String,
+  /** The download it was for; `null` when an address was only looked up. */
+  jobId: Schema.NullOr(Schema.String),
+  /** That download's file name; `null` when it has none, or is gone. */
+  jobName: Schema.NullOr(Schema.String),
+  milliseconds: Schema.Finite,
+  /** Why it found nothing; `null` when it found the media. */
+  error: Schema.NullOr(Schema.String),
+  /** What it printed on standard error, by line; empty for nothing. */
+  said: Schema.String,
+});
+
+/** Decoded form of {@link PluginRun}. */
+export type PluginRun = typeof PluginRun.Type;
+
+/** The answer of `GET /api/plugins/:id/log`, newest first. */
+export const PluginLogList = Schema.Array(PluginRun);
+
 /** A plugin that is installed. */
 export const InstalledPlugin = Schema.Struct({
   id: Schema.String,
@@ -158,6 +200,8 @@ export const InstalledPlugin = Schema.Struct({
   enabled: Schema.Boolean,
   /** The version "Go back" would bring back; `null` for none. */
   previousVersion: Schema.NullOr(Schema.String),
+  /** What was new in this version, as read when it was installed; `null` when it was not. */
+  release: Schema.NullOr(PluginRelease),
 });
 
 /** Decoded form of {@link InstalledPlugin}. */
@@ -186,6 +230,11 @@ export const PluginPreview = Schema.Struct({
   installed: Schema.NullOr(Schema.String),
   /** The hosts the installed version was not for. All of them when it is not installed. */
   added: Schema.Array(Schema.String),
+  /**
+   * What is new since the installed version, newest first; this release alone
+   * when none is installed, or a newer one is. `null` when GitHub did not say.
+   */
+  news: Schema.NullOr(Schema.Array(PluginRelease)),
 });
 
 /** Decoded form of {@link PluginPreview}. */

@@ -50,6 +50,7 @@ const paused = () => {
       fakePlugins(),
       fakeLookup().layer,
       Layer.succeed(Jobs, {
+        diskSpace: Effect.die("unused"),
         create: () => Effect.die("unused"),
         get: () => Effect.succeed(job),
         log: () => Effect.succeed([]),
@@ -155,6 +156,7 @@ describe("request limits", () => {
           fakePlugins(),
           fakeLookup().layer,
           Layer.succeed(Jobs, {
+            diskSpace: Effect.die("unused"),
             create: (input) => {
               received.push(input);
               return Effect.succeed(job);
@@ -302,6 +304,7 @@ describe("looking an address up", () => {
         fakePlugins(),
         pages.layer,
         Layer.succeed(Jobs, {
+          diskSpace: Effect.die("unused"),
           create: () => Effect.die("unused"),
           get: () => Effect.die("unused"),
           log: () => Effect.die("unused"),
@@ -554,6 +557,7 @@ describe("removing a job", () => {
         fakePlugins(),
         fakeLookup().layer,
         Layer.succeed(Jobs, {
+          diskSpace: Effect.die("unused"),
           create: () => Effect.die("unused"),
           get: () => Effect.succeed(job),
           log: () => Effect.succeed([]),

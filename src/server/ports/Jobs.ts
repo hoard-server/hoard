@@ -1,6 +1,7 @@
 import { Context, type Effect, type Stream } from "effect";
 
 import type { CategoryNotFound } from "../../domain/Category.ts";
+import type { DiskSpace } from "../../domain/DiskSpace.ts";
 import type {
   CreateJob,
   FileRefused,
@@ -82,6 +83,8 @@ export class Jobs extends Context.Service<
       id: string,
       category: string,
     ): Effect.Effect<Job, JobNotFound | CategoryNotFound | FileRefused>;
+    /** The room on the disk the downloads are kept on. */
+    readonly diskSpace: Effect.Effect<DiskSpace>;
     /** Starts waiting jobs if the settings now let more run. */
     readonly settingsChanged: Effect.Effect<void>;
     /** The job now, then every change. Ends once the job is finished or removed. */

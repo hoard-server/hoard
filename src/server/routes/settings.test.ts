@@ -16,6 +16,7 @@ import {
   fakeTools,
   memoryStorage,
   signIn,
+  TEST_DISK,
   TEST_KEY,
   TEST_ORIGIN,
   testRuntime,
@@ -32,6 +33,15 @@ const signedIn = async () => {
   const admin = { cookie: await signIn(app), origin: TEST_ORIGIN };
   return { app, admin };
 };
+
+describe("the disk", () => {
+  test("tells any caller the room left, and nobody else", async () => {
+    const { app } = await signedIn();
+    expect((await call(app, "/api/disk")).status).toBe(401);
+    const response = await call(app, "/api/disk", { key: TEST_KEY });
+    expect(await response.json()).toEqual(TEST_DISK);
+  });
+});
 
 describe("settings", () => {
   test("start with no speed limit, and keep what the admin sets", async () => {

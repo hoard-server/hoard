@@ -15,12 +15,14 @@ import {
   PluginInfo,
   PluginNotFound,
   type PluginPackage,
+  type PluginRelease,
   PluginRefused,
   PluginUnavailable,
   sharedHost,
   SOURCE,
   TAG,
 } from "../../domain/Plugin.ts";
+import { PluginLog } from "../ports/PluginLog.ts";
 import { Plugins } from "../ports/Plugins.ts";
 import { UpdateProblem } from "../tools/github.ts";
 import { UnfinishedChange, PluginFolder, shownPlugin, type StoredPlugin } from "./folder.ts";
@@ -42,6 +44,9 @@ export interface PluginsOptions {
   /** How long the market's list is kept before GitHub is asked again. */
   readonly marketMillis?: number;
 }
+
+/** How many releases that were shown are remembered until they are installed. */
+const REMEMBERED = 50;
 
 const decodeInfo = Schema.decodeUnknownOption(PluginInfo);
 
@@ -114,8 +119,8 @@ export const pluginsLayer = ({
   folder: root,
   hosts = PLUGIN_HOSTS,
   marketMillis = 10 * 60_000,
-}: PluginsOptions): Layer.Layer<Plugins> =>
-  Layer.sync(Plugins, () => {
+}: PluginsOptions): Layer.Layer<Plugins, never, PluginLog> =>
+  Layer.effect(Plugins, Effect.map(PluginLog, (log) => {
     const folder = new PluginFolder(root);
     const releases = new PluginReleases(hosts);
     const installed = new Map<string, StoredPlugin>();
@@ -174,17 +179,32 @@ export const pluginsLayer = ({
       }
     };
 
+    /** What was new in the releases shown last, by digest, to keep with the one that is installed. */
+    const shownReleases = new Map<string, PluginRelease>();
+
+    const remember = (digest: string, release: PluginRelease | undefined): void => {
+      shownReleases.delete(digest);
+      if (release === undefined) return;
+      shownReleases.set(digest, release);
+      for (const oldest of shownReleases.keys()) {
+        if (shownReleases.size <= REMEMBERED) break;
+        shownReleases.delete(oldest);
+      }
+    };
+
     /** Downloads, checks and puts in place a release's files. */
     const install = async (source: string, tag: string, digest: string): Promise<StoredPlugin> => {
       const found = await releases.at(source, tag);
-      if (digestOf(found) !== digest) {
-        throw new NotAPlugin("This release has changed since it was shown. Look at it again.");
-      }
       checkRoom(source, found);
       const staged = folder.stage();
       try {
         const script = join(staged, "plugin.js");
         const sha256 = await releases.script(source, tag, script);
+        // Before it runs: it must be the program shown too, when GitHub said which that was.
+        if (digest !== digestOf(found, sha256) && digest !== digestOf(found, null)) {
+          throw new NotAPlugin("This release has changed since it was shown. Look at it again.");
+        }
+        const release = shownReleases.get(digest);
         writeFileSync(join(staged, "package.json"), JSON.stringify(found, null, 2));
         await checkRuns(script, found);
         const plugin: StoredPlugin = {
@@ -196,6 +216,7 @@ export const pluginsLayer = ({
             installedAt: new Date().toISOString(),
             // An update leaves a plugin that was turned off, off.
             enabled: installed.get(found.hoard.id)?.record.enabled ?? true,
+            ...(release === undefined ? {} : { release }),
           },
         };
         folder.place(staged, plugin);
@@ -250,6 +271,13 @@ export const pluginsLayer = ({
         return null;
       },
 
+      // A run that ends after its plugin was removed leaves nothing behind.
+      record: (run) => {
+        if (installed.has(run.pluginId)) Effect.runSync(log.add(run));
+      },
+
+      log: (id) => find(id).pipe(Effect.andThen(log.list(id))),
+
       preview: (address) =>
         Effect.gen(function* () {
           const read = readAddress(address);
@@ -267,6 +295,15 @@ export const pluginsLayer = ({
           yield* attempt(() => checkRoom(source, found));
           const { id, name, match } = found.hoard;
           const now = installed.get(id)?.found ?? null;
+          // The plugin can be installed without it, as when GitHub's limit was reached.
+          const page = yield* Effect.tryPromise(() =>
+            releases.news(source, tag, now?.version ?? null),
+          ).pipe(Effect.orElseSucceed(() => null));
+          const digest = digestOf(found, page?.program ?? null);
+          remember(
+            digest,
+            page?.news.find(({ version }) => version === found.version),
+          );
           return {
             source,
             tag,
@@ -275,10 +312,11 @@ export const pluginsLayer = ({
             name,
             version: found.version,
             description: found.description ?? null,
-            digest: digestOf(found),
+            digest,
             match,
             installed: now?.version ?? null,
             added: match.filter((host) => now?.hoard.match.includes(host) !== true),
+            news: page?.news ?? null,
           };
         }),
 
@@ -325,7 +363,8 @@ export const pluginsLayer = ({
             yield* find(id);
             yield* store(() => folder.remove(id));
             installed.delete(id);
+            yield* log.clear(id);
           }),
         ),
     };
-  });
+  }));

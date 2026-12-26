@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, type Scope } from "effect";
-import { Story } from "effect/ui/testing";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
 
 import { BUILT_IN_CATEGORIES } from "../../../domain/Category.ts";
 import { TEST_FILE, TEST_PAGE } from "../../../server/jobs/testKit.testing.ts";
 import { AddFormMessage, AddJob, AddFormNoDeps, AddValidation, LookUpAddress } from "./AddForm.ts";
 
+const role = HtmlLocator.role;
 const PROPS = { open: true, categories: BUILT_IN_CATEGORIES };
 
 const story = <E>(program: Effect.Effect<void, E, Scope.Scope>) =>
@@ -16,6 +18,7 @@ describe("Add dialog: the steps", () => {
     story(
       Effect.gen(function* () {
         const s = yield* Story.make(AddFormNoDeps, PROPS);
+        s.keepPending("disk");
         s.send(AddFormMessage.ChangedField({ name: "url", value: " https://files.example/a.bin " }))
           .send(AddFormMessage.SubmittedAddress())
           .expectExact(LookUpAddress.make({ url: "https://files.example/a.bin" }));
@@ -60,6 +63,7 @@ describe("Add dialog: the steps", () => {
       Effect.gen(function* () {
         const url = "https://video.example/watch?v=1";
         const s = yield* Story.make(AddFormNoDeps, PROPS);
+        s.keepPending("disk");
         s.send(AddFormMessage.ChangedField({ name: "url", value: url }))
           .send(AddFormMessage.SubmittedAddress())
           .resolve(LookUpAddress, AddFormMessage.FailedLookup({ status: 422, reason: "No." }));
@@ -89,6 +93,7 @@ describe("Add dialog: the steps", () => {
     story(
       Effect.gen(function* () {
         const s = yield* Story.make(AddFormNoDeps, PROPS);
+        s.keepPending("disk");
         const url = "https://files.example/a.bin";
         const found = AddFormMessage.SucceededLookup({ url, resolved: TEST_FILE });
         const job = { url, fileName: "a.iso", engine: "aria2", media: null } as const;
@@ -108,6 +113,27 @@ describe("Add dialog: the steps", () => {
           .send(AddFormMessage.SubmittedAddress())
           .resolve(LookUpAddress, found);
         expect(s.model.category).toBeNull();
+      }),
+    ));
+});
+
+describe("Add dialog: the room on the disk", () => {
+  test("warns when the chosen quality does not fit, and still lets it be added", () =>
+    story(
+      Effect.gen(function* () {
+        const url = "https://video.example/watch?v=1";
+        const s = yield* HtmlScene.make(AddFormNoDeps, PROPS);
+        const warning = Locator.attr("data-space");
+        s.loaded("disk", { freeBytes: 300_000_000, totalBytes: 1_000_000_000 });
+        s.type(role("textbox", { name: "Address" }), url);
+        s.click(role("button", { name: "Continue" }));
+        s.resolve(LookUpAddress, AddFormMessage.SucceededLookup({ url, resolved: TEST_PAGE }));
+        s.expect(warning).toHaveText(
+          "Not enough space: this needs about 420 MB, and the server has 300 MB free.",
+        );
+        s.expect(role("button", { name: "Download 1080p MP4" })).toHaveAttribute("disabled", false);
+        s.click(role("radio", { name: /^720p/ }));
+        s.expect(warning).toBeAbsent();
       }),
     ));
 });
