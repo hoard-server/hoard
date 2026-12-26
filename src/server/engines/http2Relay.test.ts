@@ -4,9 +4,11 @@ import { createSecureServer, type Http2SecureServer } from "node:http2";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 
 import { Effect, Stream } from "effect";
 
+import { LOOKUP_LIMITS } from "../../domain/Resolve.ts";
 import { cookie } from "../jobs/testKit.testing.ts";
 import type { EngineRequest } from "../ports/DownloadEngine.ts";
 import { MEDIA_TOOLS } from "./fixture.testing.ts";
@@ -44,6 +46,9 @@ test("a playlist's https addresses ask for the relay, an address inside another 
     "2.ts",
     "http://c.test/3.ts",
     "https://a.test:8443/4.ts",
+    "//cdn.test/5.ts",
+    "//cdn.test:8443/6.ts",
+    '#EXT-X-MAP:URI="//cdn.test/i.mp4"',
   ].join("\r\n");
   expect(relayedPlaylist(list).split("\r\n")).toEqual([
     "#EXTM3U",
@@ -52,6 +57,10 @@ test("a playlist's https addresses ask for the relay, an address inside another 
     "2.ts",
     "http://c.test/3.ts",
     "https://a.test:8443/4.ts",
+    // Without a scheme it has the site's, which is https.
+    "http://cdn.test:443/5.ts",
+    "https://cdn.test:8443/6.ts",
+    '#EXT-X-MAP:URI="http://cdn.test:443/i.mp4"',
   ]);
 });
 
@@ -62,6 +71,7 @@ test("a DASH manifest's addresses ask for the relay, its schemes and namespaces 
 <SegmentTemplate media="${site}/$Number$.m4s?a=1&amp;b=2" initialization='${site}/init.mp4'/>
 <SegmentURL media="2.m4s"/></MPD>`;
   expect(relayedManifest(manifest("https://a.test"))).toBe(manifest("http://a.test:443"));
+  expect(relayedManifest(manifest("//a.test"))).toBe(manifest("http://a.test:443"));
 });
 
 test("only a first request refused with 403 is worth HTTP/2", () => {
@@ -116,6 +126,26 @@ describe.skipIf(!REAL || Bun.which("openssl") === null)("a site that answers onl
         if (!version.startsWith("2")) return void response.writeHead(403).end("Refused");
         if (path === "/moved.m3u8") {
           return void response.writeHead(302, { location: "https://a.test/list.m3u8" }).end();
+        }
+        if (path === "/elsewhere") {
+          return void response.writeHead(302, { location: "//cdn.test/x" }).end();
+        }
+        if (path === "/plain.bin") {
+          const type = { "content-type": "application/octet-stream" };
+          return void response.writeHead(200, type).end(Buffer.alloc(4096, 7));
+        }
+        // Compressed though nobody asked for it.
+        const packed = /^\/packed\.(gzip|br|deflate)\/(.*)$/.exec(path);
+        if (packed) {
+          const [, encoding = "", what] = packed;
+          const text =
+            what === "x.mpd"
+              ? "<MPD><BaseURL>https://a.test/v/</BaseURL></MPD>"
+              : "#EXTM3U\nhttps://a.test/1.ts\n";
+          const pack = { gzip: gzipSync, br: brotliCompressSync, deflate: deflateSync }[encoding];
+          const body = pack?.(text) ?? Buffer.alloc(0);
+          const head = { "content-encoding": encoding, "content-length": body.length };
+          return void response.writeHead(200, head).end(body);
         }
         const name = path.slice(1);
         if (!readdirSync(media).includes(name)) return void response.writeHead(404).end();
@@ -186,6 +216,56 @@ describe.skipIf(!REAL || Bun.which("openssl") === null)("a site that answers onl
     for (const name of ["proxy-authorization", "connection", "accept-encoding"]) {
       expect(name in sent).toBe(false);
     }
+  });
+
+  test("a redirect without a scheme stays https, so with the relay", async () => {
+    const { answer } = await ask("http://a.test:443/elsewhere", true);
+    expect(answer).toContain("location: http://cdn.test:443/x\r\n");
+  });
+
+  test("a playlist that comes compressed is changed all the same", async () => {
+    for (const encoding of ["gzip", "br", "deflate"]) {
+      for (const [name, body] of [
+        ["list.m3u8", "#EXTM3U\nhttp://a.test:443/1.ts\n"],
+        ["x.mpd", "<MPD><BaseURL>http://a.test:443/v/</BaseURL></MPD>"],
+      ] as const) {
+        const { answer } = await ask(`http://a.test:443/packed.${encoding}/${name}`, true);
+        const [head = "", sent] = answer.split("\r\n\r\n");
+        expect(sent).toBe(body);
+        expect(head).not.toContain("content-encoding");
+        expect(head).toContain(`content-length: ${body.length}`);
+      }
+    }
+  });
+
+  test("a plain file is not offered: its download could not use the relay", async () => {
+    const proxy = await startGuardProxy(guard, { port, ca });
+    const found = await Effect.runPromise(
+      makePageLookup(options(), proxy, guard)
+        .resolve({ url: "https://a.test/plain.bin", cookies: [] })
+        .pipe(Effect.result),
+    );
+    await proxy.close();
+    expect(found).toMatchObject({ failure: { reason: expect.stringContaining("403") } });
+  });
+
+  test("a second try that runs out of time leaves the site's own answer", async () => {
+    const slow = join(root, "slow-yt-dlp");
+    // Hangs once it is given an address in the relay's form.
+    writeFileSync(
+      slow,
+      `#!/bin/sh\ninput=$(cat)\ncase "$input" in *:443/*) exec sleep 30;; esac\nprintf '%s\\n' "$input" | "${ytdlpPath}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    const proxy = await startGuardProxy(guard, { port, ca });
+    const lookup = makePageLookup({ ...options(), ytdlpPath: slow }, proxy, guard, {
+      bounds: { ...LOOKUP_LIMITS, timeoutSeconds: 8 },
+    });
+    const found = await Effect.runPromise(
+      lookup.resolve({ url: "https://a.test/list.m3u8", cookies: [] }).pipe(Effect.result),
+    );
+    await proxy.close();
+    expect(found).toMatchObject({ failure: { reason: expect.stringContaining("403") } });
   });
 
   test("a certificate for another name is refused, and so is a host the guard refuses", async () => {

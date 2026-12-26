@@ -6,7 +6,9 @@
  */
 import { connect as openHttp2, type ClientHttp2Session } from "node:http2";
 import { isIP, type Socket } from "node:net";
+import { pipeline } from "node:stream";
 import { connect as openTls } from "node:tls";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 /** Largest playlist that is read whole to change its addresses. */
 const MAX_PLAYLIST_BYTES = 16 * 1024 * 1024;
@@ -25,6 +27,16 @@ export const relayedAddress = (address: string): string | null => {
   return address.replace(/^https:\/\/([^/?#]*?)(?::443)?(?=[/?#]|$)/i, "http://$1:443");
 };
 
+/**
+ * An absolute address of a relayed answer, asking for the relay where it can.
+ * One without a scheme has its page's, which was https: next to the relay's
+ * own `http:` address it would be read as http.
+ */
+const relayedReference = (address: string): string => {
+  const absolute = address.startsWith("//") ? `https:${address}` : address;
+  return relayedAddress(absolute) ?? absolute;
+};
+
 /** Text with every relayed address in it as it was. */
 export const withoutRelay = (text: string): string =>
   text.replace(/http:\/\/([^\s/"':?#]+):443(?=[/?#"])/g, "https://$1");
@@ -32,15 +44,15 @@ export const withoutRelay = (text: string): string =>
 /** An HLS playlist whose https addresses, of pieces, keys and other playlists, ask for the relay. */
 export const relayedPlaylist = (text: string): string =>
   text.replace(
-    /(^[ \t]*|URI=")(https:\/\/[^\s"]+)/gim,
-    (_whole, before: string, address: string) => before + (relayedAddress(address) ?? address),
+    /(^[ \t]*|URI=")((?:https:)?\/\/[^\s"]+)/gim,
+    (_whole, before: string, address: string) => before + relayedReference(address),
   );
 
 /** The same for a DASH manifest: its base addresses and those in its attributes, but no names that look like one. */
 export const relayedManifest = (text: string): string =>
   text.replace(
-    /(<BaseURL\b[^>]*>\s*|\s(?:initialization|media|index|sourceURL)\s*=\s*["'])(https:\/\/[^\s"'<]+)/g,
-    (_whole, before: string, address: string) => before + (relayedAddress(address) ?? address),
+    /(<BaseURL\b[^>]*>\s*|\s(?:initialization|media|index|sourceURL)\s*=\s*["'])((?:https:)?\/\/[^\s"'<]+)/g,
+    (_whole, before: string, address: string) => before + relayedReference(address),
   );
 
 /**
@@ -104,19 +116,28 @@ const drained = (client: Socket): Promise<void> =>
     client.on("close", go);
   });
 
+/** What undoes each compression a site may use without being asked. */
+const DECODERS = { gzip: createGunzip, deflate: createInflate, br: createBrotliDecompress };
+
+const isDecodable = (encoding: string): encoding is keyof typeof DECODERS =>
+  Object.hasOwn(DECODERS, encoding);
+
 /** The answer's head as HTTP/1.1, for a connection that closes after it. */
 const answerHead = (
   headers: Readonly<Record<string, unknown>>,
   playlistBytes: number | null,
+  /** Whether the body is passed on without the compression it came with. */
+  decoded: boolean,
 ): string => {
   const lines = [`HTTP/1.1 ${Number(headers[":status"])} Relayed`];
   for (const [name, value] of Object.entries(headers)) {
     if (name.startsWith(":") || value === undefined || value === null) continue;
-    if (playlistBytes !== null && name === "content-length") continue;
+    if ((decoded || playlistBytes !== null) && name === "content-length") continue;
+    if (decoded && name === "content-encoding") continue;
     for (const one of Array.isArray(value) ? value : [value]) {
       const text = String(one);
       // A redirect stays with the relay.
-      lines.push(`${name}: ${name === "location" ? (relayedAddress(text) ?? text) : text}`);
+      lines.push(`${name}: ${name === "location" ? relayedReference(text) : text}`);
     }
   }
   if (playlistBytes !== null) lines.push(`content-length: ${playlistBytes}`);
@@ -154,11 +175,22 @@ export const relayOne = async (
     stream.end();
     const answer = await answered;
 
+    // A compressed playlist could not be told from another file, nor changed.
+    const encoding = String(answer["content-encoding"] ?? "")
+      .trim()
+      .toLowerCase();
+    const decoder =
+      method !== "HEAD" && answer[":status"] === 200 && isDecodable(encoding)
+        ? DECODERS[encoding]()
+        : null;
+    // Its failure reaches the loop below through the decoder.
+    const content = decoder === null ? stream : pipeline(stream, decoder, () => {});
+
     // Held back until it shows whether it is a playlist, then as a whole if it is one.
     let held: Buffer | null = Buffer.alloc(0);
     const isDash = /dash\+xml/i.test(String(answer["content-type"])) || /\.mpd(?:\?|$)/i.test(path);
     const isPlaylist = (bytes: Buffer) => isDash || bytes.toString("latin1", 0, 7) === "#EXTM3U";
-    for await (const chunk of stream as AsyncIterable<Buffer>) {
+    for await (const chunk of content as AsyncIterable<Buffer>) {
       if (held !== null) {
         held = Buffer.concat([held, chunk]);
         if (held.length < 7 && !isDash) continue;
@@ -166,7 +198,7 @@ export const relayOne = async (
           if (held.length > MAX_PLAYLIST_BYTES) throw new Error("The playlist is too large");
           continue;
         }
-        client.write(answerHead(answer, null), "latin1");
+        client.write(answerHead(answer, null, decoder !== null), "latin1");
       }
       const bytes: Buffer = held ?? chunk;
       held = null;
@@ -178,7 +210,7 @@ export const relayOne = async (
       const body = isPlaylist(held)
         ? Buffer.from((isDash ? relayedManifest : relayedPlaylist)(held.toString("utf8")))
         : null;
-      client.write(answerHead(answer, body?.length ?? null), "latin1");
+      client.write(answerHead(answer, body?.length ?? null, decoder !== null), "latin1");
       client.write(body ?? held);
     }
     client.end();

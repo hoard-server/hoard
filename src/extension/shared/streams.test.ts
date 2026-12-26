@@ -56,6 +56,16 @@ describe("addFound", () => {
     const full = Array.from({ length: MAX_FOUND }, (_, i) => found(`https://a.test/${i}.m3u8`));
     expect(addFound(full, one)).toBe(full);
   });
+
+  test("gives one its request's headers when they come later, and never takes them", () => {
+    const [one, two] = [found("https://a.test/a.m3u8"), found("https://a.test/b.m3u8")];
+    const sent = { origin: "https://player.test", referer: null };
+    const known = { ...one, sent };
+    expect(addFound([one, two], known)).toEqual([known, two]);
+    const list = [known, two];
+    expect(addFound(list, one)).toBe(list);
+    expect(addFound(list, { ...one, sent: { ...sent, origin: "https://b.test" } })).toBe(list);
+  });
 });
 
 describe("another video in the same tab", () => {

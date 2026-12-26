@@ -107,15 +107,22 @@ export const subtitleFormat = (url: string, contentType: string | undefined): Su
   );
 };
 
-/** Adds an address once for each frame that asked; past {@link MAX_FOUND} the list stays as it is. */
+/**
+ * Adds an address once for each frame that asked; past {@link MAX_FOUND} the
+ * list stays as it is. One found before without the headers it was asked with
+ * gets them when it is asked for again.
+ */
 export const addFound = <A extends FoundStream>(
   found: ReadonlyArray<A>,
   next: A,
-): ReadonlyArray<A> =>
-  found.length >= MAX_FOUND ||
-  found.some(({ url, frameId }) => url === next.url && frameId === next.frameId)
-    ? found
-    : [...found, next];
+): ReadonlyArray<A> => {
+  const at = found.findIndex(({ url, frameId }) => url === next.url && frameId === next.frameId);
+  const known = found[at];
+  if (known === undefined) return found.length >= MAX_FOUND ? found : [...found, next];
+  return known.sent === undefined && next.sent !== undefined
+    ? found.with(at, { ...known, sent: next.sent })
+    : found;
+};
 
 /** Query fields a player changes while the video stays the same. */
 const POSITION_FIELDS = ["t", "time", "start", "time_continue"];

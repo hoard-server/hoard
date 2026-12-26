@@ -619,22 +619,33 @@ export const makePageLookup = (
       }),
     );
 
-  /** yt-dlp's answer about an address, summarized. */
-  const ytdlpAnswer = (input: LookupInput) =>
+  /** What yt-dlp printed, summarized. */
+  const summaryOf = (output: string, url: string) =>
     Effect.gen(function* () {
-      let outcome = yield* run(input);
-      if (outcome.kind === "failure" && mayWantHttp2(input.url, outcome.failure.reason)) {
-        const again = yield* run(input, true);
-        if (again.kind === "answer") outcome = again;
-      }
-      if (outcome.kind === "failure") return yield* outcome.failure;
       const info = yield* Effect.try({
-        try: (): unknown => JSON.parse(outcome.output),
+        try: (): unknown => JSON.parse(output),
         catch: () =>
           new LookupFailed({ kind: "failed", reason: "yt-dlp's answer could not be read" }),
       });
-      const summary = summarize(info, input.url);
+      const summary = summarize(info, url);
       return summary instanceof LookupFailed ? yield* summary : summary;
+    });
+
+  /** yt-dlp's answer about an address, asked over HTTP/2 when the site refuses otherwise. */
+  const ytdlpAnswer = (input: LookupInput) =>
+    Effect.gen(function* () {
+      const first = yield* run(input);
+      if (first.kind === "answer") return yield* summaryOf(first.output, input.url);
+      if (!mayWantHttp2(input.url, first.failure.reason)) return yield* first.failure;
+      // Whatever goes wrong now, the site's own refusal is the one to show.
+      const second = yield* run(input, true).pipe(
+        Effect.flatMap((again) =>
+          again.kind === "answer" ? summaryOf(again.output, input.url) : again.failure,
+        ),
+        Effect.mapError(() => first.failure),
+      );
+      // A plain file is aria2's to download, which cannot ask over HTTP/2.
+      return second.engine === "aria2" ? yield* first.failure : second;
     });
 
   /**

@@ -343,6 +343,7 @@ const cleanups: Array<() => Promise<void>> = [];
 
 /** What the media server was asked for: path, host, cookie, referer and user agent. */
 interface Seen {
+  readonly at: number;
   readonly path: string;
   readonly host: string;
   readonly cookie: string;
@@ -462,6 +463,7 @@ beforeAll(() => {
     fetch: (incoming) => {
       const url = new URL(incoming.url);
       seen.push({
+        at: performance.now(),
         path: url.pathname,
         host: incoming.headers.get("host") ?? "",
         cookie: incoming.headers.get("cookie") ?? "",
@@ -745,7 +747,12 @@ describe.skipIf(!REAL)("yt-dlp downloads", () => {
     const { jobs } = setup();
     const { job } = await download(jobs, address("/slow/twice/whole.m3u8"));
     expect(job).toMatchObject({ state: "done", error: null });
-    expect(seen.filter(({ path }) => path === "/slow/twice/whole1.ts")).toHaveLength(3);
+    const asked = seen.filter(({ path }) => path === "/slow/twice/whole1.ts").map(({ at }) => at);
+    expect(asked).toHaveLength(3);
+    const [first = 0, second = 0, third = 0] = asked;
+    // One second, then two; a timer may be a little early.
+    expect(second - first).toBeGreaterThan(900);
+    expect(third - second).toBeGreaterThan(1800);
   });
 
   test("a stream that stops midway keeps its pieces, says why, and a resume goes on from there", async () => {
