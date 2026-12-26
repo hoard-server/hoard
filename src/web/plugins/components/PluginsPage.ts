@@ -361,7 +361,7 @@ export const PluginsPageNoDeps = Html.component({
         ? viewHeader(
             h,
             "Plugin market",
-            "Plugins picked by Hoard's makers.",
+            "Add support for more sites.",
             button(h, {
               kind: "icon-text",
               key: "custom-install",
