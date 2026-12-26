@@ -8,7 +8,7 @@ import { TEST_MARKET_PLUGIN, TEST_PLUGIN } from "../../../server/testing.ts";
 import { eventually, type ServerSetup, testServer } from "../../testing.ts";
 import { InstallPlugin, ReadPlugin, SwitchPlugin } from "../commands.ts";
 import { PluginsMessage } from "./model.ts";
-import { PluginsPage, PluginsPageNoDeps, restorePlugins } from "./PluginsPage.ts";
+import { PluginsPage, PluginsPageNoDeps } from "./PluginsPage.ts";
 
 const role = HtmlLocator.role;
 const button = (name: string) => role("button", { name });
@@ -55,7 +55,7 @@ const PREVIEW: PluginPreview = {
 };
 
 describe("the Plugins page", () => {
-  test("shows what is installed; updates it, takes it back, turns it off and removes it", () =>
+  test("shows what is installed; updates it, turns it off and removes it", () =>
     run({}, (server) =>
       Effect.gen(function* () {
         const page = yield* HtmlPlay.make(PluginsPage, { view: "installed" });
@@ -72,9 +72,6 @@ describe("the Plugins page", () => {
         yield* page.click(inDialog(button("Update")));
         yield* eventually(page.expect(inCard(PLAYER, Locator.text("1.1.0"))).toExist());
 
-        yield* page.click(inCard(PLAYER, button("Go back to 1.0.0")));
-        yield* eventually(page.expect(Locator.text(`${PLAYER} is back on 1.0.0.`)).toExist());
-
         const use = role("switch", { name: `Use ${PLAYER}` });
         yield* eventually(page.expect(use).toBeDisabled(false));
         yield* page.click(use);
@@ -86,29 +83,6 @@ describe("the Plugins page", () => {
         yield* page
           .expect(role("link", { name: "Open the plugin market" }))
           .toHaveAttribute("href", "/settings/plugins/market");
-      }),
-    ));
-
-  test("installs from an address, and says at the field what is wrong with one", () =>
-    run({ plugins: [] }, () =>
-      Effect.gen(function* () {
-        const page = yield* HtmlPlay.make(PluginsPage, { view: "installed" });
-        yield* eventually(page.expect(address).toExist());
-        yield* page.click(button("Continue"));
-        yield* page.expect(address).toHaveAttribute("aria-invalid", "true");
-        yield* page.type(address, "https://a.example/x");
-        yield* page.expect(role("alert")).toHaveText("");
-        yield* page.click(button("Continue"));
-        yield* eventually(page.expect(role("alert")).toHaveText("No plugin found there."));
-
-        yield* page.type(address, ` https://github.com/${TEST_MARKET_PLUGIN.source} `);
-        yield* page.click(button("Continue"));
-        yield* eventually(
-          page.expect(role("heading", { name: `Install ${CLIPS} 0.3.0?` })).toExist(),
-        );
-        yield* page.click(inDialog(button("Install plugin")));
-        yield* eventually(page.expect(card(CLIPS)).toExist());
-        yield* page.expect(address).toHaveValue("");
       }),
     ));
 
@@ -182,22 +156,6 @@ describe("the Plugins page", () => {
           .toHaveText("No space.");
       }),
     ));
-
-  test("Back brings back the address typed, and nothing that was running", () => {
-    expect(
-      restorePlugins({
-        address: "a/b",
-        addressError: "No.",
-        reading: "a/b",
-        offer: PREVIEW,
-        installing: true,
-        offerError: null,
-        removing: { id: "x", name: "X" },
-        changing: { id: "x", action: "back" },
-        notice: { tone: "info", text: "x" },
-      }),
-    ).toMatchObject({ address: "a/b", reading: null, offer: null, installing: false });
-  });
 });
 
 describe("the Plugin market", () => {
@@ -215,6 +173,58 @@ describe("the Plugin market", () => {
         yield* page.click(inDialog(button("Install plugin")));
         yield* eventually(page.expect(inCard(CLIPS, button("Install"))).toBeAbsent());
         yield* page.expect(inCard(CLIPS, Locator.text("0.3.0", { exact: false }))).toExist();
+      }),
+    ));
+
+  test("Custom install takes an address, and says at the field what is wrong with one", () =>
+    run({ plugins: [] }, () =>
+      Effect.gen(function* () {
+        const page = yield* HtmlPlay.make(PluginsPage, { view: "market" });
+        yield* eventually(page.expect(card(CLIPS)).toExist());
+        yield* page.expect(address).toBeAbsent();
+        yield* page.click(button("Custom install"));
+        yield* page.click(button("Continue"));
+        yield* page.expect(address).toHaveAttribute("aria-invalid", "true");
+        yield* page.type(address, "https://a.example/x");
+        yield* page.expect(inDialog(role("alert"))).toHaveText("");
+        yield* page.click(button("Continue"));
+        yield* eventually(page.expect(role("alert")).toHaveText("No plugin found there."));
+
+        yield* page.type(address, ` https://github.com/${TEST_MARKET_PLUGIN.source} `);
+        yield* page.click(button("Continue"));
+        yield* eventually(
+          page.expect(role("heading", { name: `Install ${CLIPS} 0.3.0?` })).toExist(),
+        );
+        // One dialog at a time.
+        yield* page.expect(address).toBeAbsent();
+        yield* page.click(inDialog(button("Install plugin")));
+        yield* eventually(page.expect(inCard(CLIPS, button("Install"))).toBeAbsent());
+        yield* page.click(button("Custom install"));
+        yield* page.expect(address).toHaveValue("");
+      }),
+    ));
+
+  test("a Custom install closed while it reads opens nothing", () =>
+    scene(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(PluginsPageNoDeps, { view: "market" });
+        s.loaded("plugins", [])
+          .loaded("market", { plugins: [TEST_MARKET_PLUGIN], current: true })
+          .click(button("Custom install"))
+          .type(address, "a/b")
+          .submit(role("form", { name: "Custom install" }))
+          .expectExact(ReadPlugin.make({ address: "a/b" }))
+          .keepPending(ReadPlugin)
+          .click(inDialog(button("Cancel")))
+          .resolve(
+            ReadPlugin,
+            PluginsMessage.SucceededRead({
+              address: "a/b",
+              preview: { ...PREVIEW, installed: null },
+            }),
+          )
+          .expect(role("dialog"))
+          .toBeAbsent();
       }),
     ));
 

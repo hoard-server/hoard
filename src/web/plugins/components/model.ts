@@ -9,7 +9,7 @@ import type { Html } from "effect/ui/html";
 import { InstalledPlugin, PluginMarket, PluginPreview } from "../../../domain/Plugin.ts";
 
 /** What is running for one plugin. */
-export const PluginAction = Schema.Literals(["read", "switch", "back", "remove"]);
+export const PluginAction = Schema.Literals(["read", "switch", "remove"]);
 
 /** Decoded form of {@link PluginAction}. */
 export type PluginAction = typeof PluginAction.Type;
@@ -19,6 +19,8 @@ export const PluginsMessage = UiSchema.TaggedEnum({
   /** A request was refused because the sign-in is gone. */
   LostSession: {},
   ClickedOpenNavigation: {},
+  ClickedCustomInstall: {},
+  ClosedCustomInstall: {},
   ChangedAddress: { value: Schema.String },
   /** The address form was sent. */
   SubmittedAddress: {},
@@ -31,11 +33,10 @@ export const PluginsMessage = UiSchema.TaggedEnum({
   SucceededInstall: { plugin: InstalledPlugin },
   FailedInstall: { status: Schema.Finite, reason: Schema.String },
   ToggledPlugin: { id: Schema.String, enabled: Schema.Boolean },
-  ClickedGoBack: { id: Schema.String },
   ClickedRemove: { id: Schema.String, name: Schema.String },
   ConfirmedRemove: {},
   ClosedRemoveDialog: {},
-  /** A switch, "Go back" or removal was done; `text` says so. */
+  /** A switch or removal was done; `text` says so. */
   SucceededChange: { id: Schema.String, text: Schema.String },
   FailedChange: { id: Schema.String, status: Schema.Finite, reason: Schema.String },
   ClickedRefresh: {},
@@ -51,6 +52,8 @@ export const PluginsEvents = UiSchema.TaggedEnum({ LostSession: {}, OpenedNaviga
 
 /** The pages' Model. The plugins live in the queries; this is what is going on. */
 export const PluginsModel = Schema.Struct({
+  /** Whether the dialog that asks for an address is open. */
+  asking: Schema.Boolean,
   /** The address typed. */
   address: Schema.String,
   /** Why the address typed is no good; `null` while it was not refused. */

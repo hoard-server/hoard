@@ -40,7 +40,8 @@ export const readNotes = (markdown: string): ReadonlyArray<NotesBlock> => {
       continue;
     }
     if (item !== undefined) {
-      if (last?.kind === "list") blocks[blocks.length - 1] = { ...last, items: [...last.items, text] };
+      if (last?.kind === "list")
+        blocks[blocks.length - 1] = { ...last, items: [...last.items, text] };
       else blocks.push({ kind: "list", items: [text] });
     } else if (open && last?.kind === "list") {
       const items = [...last.items.slice(0, -1), `${last.items.at(-1) ?? ""} ${text}`];

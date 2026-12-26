@@ -145,16 +145,14 @@ reviews:
         by the preview's digest; the program's own bytes are not shown to the admin, and
         bound only when GitHub's API gives their digest. What is new comes from the same API
         and is best effort: without it the install goes on. The plugin log leaves out the
-        cookies' values and the proxy's password as far as they can be found in the text. A plugin is asked again before each attempt; a partial file is continued only
-        for the same media, told by the plugin's id for it, else by its address without the
-        query. The bytes themselves are not compared. A rollback that fails only because the
-        folder turns unwritable between two renames is not handled. An enabled plugin
-        takes every request for its sites, direct files too, by design. Also left as they
-        are: a second failure during the startup recovery of an interrupted update may
-        drop the older version; a removal that fails halfway may have dropped the earlier
-        version; only the first host of a plugin's new address is checked before the old
-        partial file is deleted, not where it redirects; startup recovery that fails for one
-        folder may still put the earlier version live. A plugin's headers go to every redirect
+        cookies' values and the proxy's password as far as they can be found in the text. A
+        plugin is asked again before each attempt; a partial file is continued only for the same
+        media, told by the plugin's id for it, else by its address without the query. The bytes
+        themselves are not compared. No earlier version is kept once an update is in place, by
+        design: an older release is installed by its address. An enabled plugin takes every
+        request for its sites, direct files too, by design. Also left as they are: only the
+        first host of a plugin's new address is checked before the old partial file is deleted,
+        not where it redirects. A plugin's headers go to every redirect
         hop, in the size probe as in the aria2 and yt-dlp download, so scoping them in the
         probe alone would protect nothing; cookies are scoped per hop. A format picked in a
         preview is a preference applied to whatever the plugin answers at download time, by

@@ -198,8 +198,6 @@ export const InstalledPlugin = Schema.Struct({
   installedAt: Schema.NullOr(Schema.String),
   /** Whether Hoard uses it. */
   enabled: Schema.Boolean,
-  /** The version "Go back" would bring back; `null` for none. */
-  previousVersion: Schema.NullOr(Schema.String),
   /** What was new in this version, as read when it was installed; `null` when it was not. */
   release: Schema.NullOr(PluginRelease),
 });

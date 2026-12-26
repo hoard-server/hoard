@@ -66,14 +66,7 @@ export class Plugins extends Context.Service<
       id: string,
       enabled: boolean,
     ): Effect.Effect<InstalledPlugin, PluginNotFound | PluginUnavailable | PluginBusy>;
-    /** Swaps the installed version with the one before it. */
-    goBack(
-      id: string,
-    ): Effect.Effect<
-      InstalledPlugin,
-      PluginNotFound | PluginRefused | PluginUnavailable | PluginBusy
-    >;
-    /** Deletes it, the version before it, and its log. */
+    /** Deletes it and its log. */
     remove(id: string): Effect.Effect<void, PluginNotFound | PluginUnavailable | PluginBusy>;
   }
 >()("hoard/Plugins") {}

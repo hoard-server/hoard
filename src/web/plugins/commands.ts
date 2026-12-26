@@ -77,28 +77,6 @@ export class SwitchPlugin extends Command.Service<SwitchPlugin>()("plugins/Switc
   );
 }
 
-/** Uses the version before again. */
-export class GoBack extends Command.Service<GoBack>()("plugins/GoBack", {
-  args: { id: Schema.String },
-  success: PluginsMessage,
-  invalidates: () => [ListPlugins],
-}) {
-  /** Runs through {@link PluginsApi}. */
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* PluginsApi;
-      return ({ id }) =>
-        api.goBack(id).pipe(
-          Effect.match({
-            onSuccess: ({ name, version }) =>
-              PluginsMessage.SucceededChange({ id, text: `${name} is back on ${version}.` }),
-            onFailure: ({ status, reason }) => PluginsMessage.FailedChange({ id, status, reason }),
-          }),
-        );
-    }),
-  );
-}
-
 /** Deletes a plugin from the server. */
 export class RemovePlugin extends Command.Service<RemovePlugin>()("plugins/RemovePlugin", {
   args: { id: Schema.String, name: Schema.String },

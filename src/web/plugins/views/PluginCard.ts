@@ -3,6 +3,7 @@ import type { View } from "effect/ui";
 
 import type { InstalledPlugin } from "../../../domain/Plugin.ts";
 import { button } from "../../../ui/IconButton.ts";
+import { icon } from "../../../ui/icons.ts";
 import { toggleSwitch } from "../../../ui/Switch.ts";
 import { CARD, FOCUS, HINT } from "../../../ui/tokens.ts";
 import { AppRoute } from "../../routes.ts";
@@ -31,7 +32,7 @@ export const pluginCard = (
     readonly linked: boolean;
   },
 ) => {
-  const { id, name, source, previousVersion } = plugin;
+  const { id, name, source } = plugin;
   const headingId = h.id("plugin", id);
   const switchId = h.id("plugin-on", id);
   return h.section
@@ -40,21 +41,24 @@ export const pluginCard = (
     .attrs({ "aria-labelledby": headingId, "data-plugin": id })
     .children(
       h.div.class("flex items-start justify-between gap-4").children(
-        h.div
-          .class("min-w-0")
-          .children(
-            h.h2.class("text-base font-semibold break-words").attr("id", headingId).children(
+        h.div.class("min-w-0").children(
+          h.h2
+            .class("text-base font-semibold break-words")
+            .attr("id", headingId)
+            .children(
               linked
                 ? h.a
-                    .class(`rounded underline-offset-2 hover:underline ${FOCUS}`)
+                    .class(
+                      `inline-flex items-center gap-1 rounded underline-offset-2 hover:underline ${FOCUS}`,
+                    )
                     .attr("href", AppRoute.PluginDetails.href({ params: { id } }))
-                    .children(name)
+                    .children(name, icon(h, "details", { size: "size-4" }))
                 : "About this plugin",
             ),
-            plugin.description === null
-              ? null
-              : h.p.class(`mt-1 ${HINT}`).children(plugin.description),
-          ),
+          plugin.description === null
+            ? null
+            : h.p.class(`mt-1 ${HINT}`).children(plugin.description),
+        ),
         h.div.class("flex shrink-0 items-center gap-2.5").children(
           h.label
             .class("text-sm font-medium")
@@ -103,15 +107,6 @@ export const pluginCard = (
               busy: action === "read",
               disabled: busy,
               onClick: PluginsMessage.ClickedRead({ source }),
-            }),
-        previousVersion === null
-          ? null
-          : button(h, {
-              kind: "text",
-              key: `back:${id}`,
-              label: action === "back" ? "Going back…" : `Go back to ${previousVersion}`,
-              disabled: busy,
-              onClick: PluginsMessage.ClickedGoBack({ id }),
             }),
         button(h, {
           kind: "icon",

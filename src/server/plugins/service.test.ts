@@ -6,7 +6,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -47,7 +46,11 @@ afterAll(async () => {
 /** Runs `use` over the plugins as a start of Hoard finds them. */
 const start = <A, E>(use: (plugins: Plugins["Service"]) => Effect.Effect<A, E>): Promise<A> =>
   Effect.runPromise(
-    Plugins.use(use).pipe(Effect.provide(pluginsLayer({ folder, hosts: site.hosts }).pipe(Layer.provide(memoryStorage)))),
+    Plugins.use(use).pipe(
+      Effect.provide(
+        pluginsLayer({ folder, hosts: site.hosts }).pipe(Layer.provide(memoryStorage)),
+      ),
+    ),
   );
 
 /** The failure of `use`, as its tag and reason. */
@@ -151,7 +154,7 @@ describe("installing", () => {
     expect(await start((plugins) => plugins.list)).toMatchObject([{ version: "1.0.0" }]);
   });
 
-  test("an update keeps the old version, to go back to and forth", async () => {
+  test("an update replaces the version there, and an older release can come back", async () => {
     site.publish(SOURCE, packageOf("1.0.0"));
     site.publish(SOURCE, packageOf("1.1.0", { match: ["player.test", "two.test"] }));
     await start((plugins) =>
@@ -166,32 +169,17 @@ describe("installing", () => {
         // It was turned off, and an update does not turn it on.
         expect(yield* get(plugins, SOURCE, "v1.1.0")).toMatchObject({
           version: "1.1.0",
-          previousVersion: "1.0.0",
           enabled: false,
         });
+        const older = yield* plugins.preview(`https://github.com/${SOURCE}/releases/tag/v1.0.0`);
+        expect(older).toMatchObject({ tag: "v1.0.0", latest: false, installed: "1.1.0" });
+        yield* plugins.install(older.source, older.tag, older.digest);
       }),
     );
-    await start((plugins) =>
-      Effect.gen(function* () {
-        expect(yield* plugins.goBack("player")).toMatchObject({
-          version: "1.0.0",
-          previousVersion: "1.1.0",
-          enabled: false,
-        });
-        expect(yield* plugins.goBack("player")).toMatchObject({ version: "1.1.0" });
-      }),
-    );
-    expect(folders()).toEqual([".previous", "player"]);
-  });
-
-  test("a chosen older release can be installed", async () => {
-    site.publish(SOURCE, packageOf("1.0.0"));
-    site.publish(SOURCE, packageOf("2.0.0"));
-    const address = `https://github.com/${SOURCE}/releases/tag/v1.0.0`;
-    expect(await start((plugins) => plugins.preview(address))).toMatchObject({
-      tag: "v1.0.0",
-      latest: false,
-    });
+    expect(await start((plugins) => plugins.list)).toMatchObject([
+      { version: "1.0.0", enabled: false },
+    ]);
+    expect(folders()).toEqual(["player"]);
   });
 
   test("a program that does not run leaves the version there in use", async () => {
@@ -201,9 +189,7 @@ describe("installing", () => {
     const failure = await refused((plugins) => get(plugins, SOURCE, "v1.1.0"));
     expect(failure.tag).toBe("PluginRefused");
     expect(failure.reason).toStartWith("The plugin does not run here");
-    expect(await start((plugins) => plugins.list)).toMatchObject([
-      { version: "1.0.0", previousVersion: null },
-    ]);
+    expect(await start((plugins) => plugins.list)).toMatchObject([{ version: "1.0.0" }]);
     expect(folders()).toEqual(["player"]);
   });
 
@@ -313,96 +299,41 @@ describe("what is installed", () => {
 
   test("a stop in the middle of an update leaves the old version", async () => {
     await install();
-    mkdirSync(join(folder, ".previous"));
-    renameSync(join(folder, "player"), join(folder, ".previous", "player"));
+    renameSync(join(folder, "player"), join(folder, ".swap-player"));
     mkdirSync(join(folder, ".new-abc"));
     expect(await start((plugins) => plugins.list)).toMatchObject([{ version: "1.0.0" }]);
-    expect(existsSync(join(folder, ".new-abc"))).toBe(false);
+    expect(folders()).toEqual(["player"]);
   });
 
-  test("a stop once an update is in place keeps the version it replaced to go back to", async () => {
+  test("a stop once the new version is in place keeps that one", async () => {
     await install();
-    for (const version of ["1.1.0", "1.2.0"]) {
-      site.publish(SOURCE, packageOf(version));
-      await start((plugins) => get(plugins, SOURCE, `v${version}`));
-    }
-    // As it is then: 1.1.0 put aside, and the version before that still there.
-    renameSync(join(folder, ".previous", "player"), join(folder, ".swap-player"));
+    cpSync(join(folder, "player"), join(folder, ".swap-player"), { recursive: true });
+    // What earlier Hoards kept to go back to.
     cpSync(join(folder, "player"), join(folder, ".previous", "player"), { recursive: true });
-    expect(await start((plugins) => plugins.list)).toMatchObject([
-      { version: "1.2.0", previousVersion: "1.1.0" },
-    ]);
-    expect(folders()).toEqual([".previous", "player"]);
-  });
-
-  test("an update whose earlier version cannot be kept changes nothing", async () => {
-    await install();
-    for (const version of ["1.1.0"]) {
-      site.publish(SOURCE, packageOf(version));
-      await start((plugins) => get(plugins, SOURCE, `v${version}`));
-    }
-    site.publish(SOURCE, packageOf("1.2.0"));
-    chmodSync(join(folder, ".previous"), 0o500);
-    try {
-      await start((plugins) =>
-        Effect.gen(function* () {
-          expect((yield* Effect.flip(get(plugins, SOURCE, "v1.2.0")))._tag).toBe(
-            "PluginUnavailable",
-          );
-          expect(yield* plugins.list).toMatchObject([{ version: "1.1.0" }]);
-        }),
-      );
-      expect(folders()).toEqual([".previous", "player"]);
-    } finally {
-      chmodSync(join(folder, ".previous"), 0o700);
-    }
+    site.publish(SOURCE, packageOf("1.1.0"));
+    // Not in the way of another update either, before a start tidies it.
+    await start((plugins) => {
+      cpSync(join(folder, "player"), join(folder, ".swap-player"), { recursive: true });
+      return get(plugins, SOURCE, "v1.1.0");
+    });
+    expect(folders()).toEqual(["player"]);
     expect(await start((plugins) => plugins.list)).toMatchObject([{ version: "1.1.0" }]);
   });
 
-  test("a folder that cannot be tidied still starts, with what is in place", async () => {
+  test("an update that cannot be stored changes nothing", async () => {
     await install();
     site.publish(SOURCE, packageOf("1.1.0"));
-    await start((plugins) => get(plugins, SOURCE, "v1.1.0"));
-    cpSync(join(folder, "player"), join(folder, ".swap-player"), { recursive: true });
-    chmodSync(join(folder, ".previous"), 0o500);
-    try {
-      expect(await start((plugins) => plugins.list)).toMatchObject([{ version: "1.1.0" }]);
-    } finally {
-      chmodSync(join(folder, ".previous"), 0o700);
-    }
-  });
-
-  test("a change still waiting to be finished refuses another, and loses no version", async () => {
-    await install();
-    site.publish(SOURCE, packageOf("1.1.0"));
-    await start((plugins) => get(plugins, SOURCE, "v1.1.0"));
-    cpSync(join(folder, "player"), join(folder, ".swap-player"), { recursive: true });
-    const stored = () =>
-      ["player", ".swap-player", ".previous/player"].map((name) =>
-        ["package.json", "install.json"].map((file) =>
-          readFileSync(join(folder, name, file), "utf8"),
-        ),
-      );
-    const before = stored();
-    chmodSync(join(folder, ".previous"), 0o500);
-    site.publish(SOURCE, packageOf("1.2.0"));
-    try {
-      await start((plugins) =>
-        Effect.gen(function* () {
-          for (const change of [get(plugins, SOURCE, "v1.2.0"), plugins.goBack("player")]) {
-            expect(yield* Effect.flip(change)).toMatchObject({
-              _tag: "PluginUnavailable",
-              reason: expect.stringContaining("restart Hoard"),
-            });
-          }
-          expect(yield* plugins.list).toMatchObject([{ version: "1.1.0" }]);
-        }),
-      );
-      expect(folders()).toEqual([".previous", ".swap-player", "player"]);
-      expect(stored()).toEqual(before);
-    } finally {
-      chmodSync(join(folder, ".previous"), 0o700);
-    }
+    await start((plugins) =>
+      Effect.gen(function* () {
+        chmodSync(folder, 0o500);
+        const failure = yield* Effect.flip(get(plugins, SOURCE, "v1.1.0")).pipe(
+          Effect.ensuring(Effect.sync(() => chmodSync(folder, 0o700))),
+        );
+        expect(failure._tag).toBe("PluginUnavailable");
+        expect(yield* plugins.list).toMatchObject([{ version: "1.0.0" }]);
+      }),
+    );
+    expect(folders()).toEqual(["player"]);
   });
 
   test("a leftover that cannot be removed does not stop another from being put back", async () => {
@@ -415,50 +346,6 @@ describe("what is installed", () => {
     } finally {
       chmodSync(join(folder, ".new-stuck"), 0o700);
     }
-  });
-
-  test("a stop while going back loses neither version, and turns nothing on", async () => {
-    const [at, before, aside] = ["player", ".previous/player", ".swap-player"].map(
-      (name) => () => join(folder, name),
-    ) as [() => string, () => string, () => string];
-    await install();
-    site.publish(SOURCE, packageOf("1.1.0"));
-    await start((plugins) =>
-      Effect.andThen(get(plugins, SOURCE, "v1.1.0"), plugins.setEnabled("player", false)),
-    );
-    // Stopped with the version in use put aside: it is put back.
-    renameSync(at(), aside());
-    expect(await start((plugins) => plugins.list)).toMatchObject([
-      { version: "1.1.0", previousVersion: "1.0.0", enabled: false },
-    ]);
-    // Stopped with the earlier one in its place: the other becomes the one to go back to.
-    await start((plugins) => plugins.goBack("player"));
-    renameSync(before(), aside());
-    expect(await start((plugins) => plugins.list)).toMatchObject([
-      { version: "1.0.0", previousVersion: "1.1.0", enabled: false },
-    ]);
-    expect(folders()).toEqual([".previous", "player"]);
-  });
-
-  test("going back that cannot be stored leaves the version in use", async () => {
-    await install();
-    site.publish(SOURCE, packageOf("1.1.0"));
-    await start((plugins) => get(plugins, SOURCE, "v1.1.0"));
-    chmodSync(join(folder, ".previous"), 0o500);
-    try {
-      await start((plugins) =>
-        Effect.gen(function* () {
-          expect((yield* Effect.flip(plugins.goBack("player")))._tag).toBe("PluginUnavailable");
-          expect(yield* plugins.list).toMatchObject([{ version: "1.1.0" }]);
-        }),
-      );
-      expect(folders()).toEqual([".previous", "player"]);
-    } finally {
-      chmodSync(join(folder, ".previous"), 0o700);
-    }
-    expect(await start((plugins) => plugins.list)).toMatchObject([
-      { version: "1.1.0", previousVersion: "1.0.0" },
-    ]);
   });
 
   test("a folder copied in by hand is used, and a broken one does not stop Hoard", async () => {
@@ -547,7 +434,7 @@ describe("what is new", () => {
     );
   });
 
-  test("is kept with the version installed, also when that comes back", async () => {
+  test("is kept with the version installed", async () => {
     site.publish(SOURCE, packageOf("1.0.0"));
     site.publish(SOURCE, packageOf("1.1.0"));
     list(["1.1.0", "second"], ["1.0.0", "first"]);
@@ -555,8 +442,8 @@ describe("what is new", () => {
     await start((plugins) => get(plugins, SOURCE, "v1.1.0"));
     const notes = async () => (await start((plugins) => plugins.list))[0]?.release?.notes;
     expect(await notes()).toBe("second");
-    await start((plugins) => plugins.goBack("player"));
-    expect(await notes()).toBe("first");
+    await start((plugins) => plugins.setEnabled("player", false));
+    expect(await notes()).toBe("second");
   });
 
   test("a program that is not the one GitHub listed is not run", async () => {

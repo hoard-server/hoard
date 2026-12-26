@@ -300,7 +300,6 @@ export const TEST_PLUGIN: InstalledPlugin = {
   source: "hoard-test/plugin-player",
   installedAt: "2026-12-26T10:00:00.000Z",
   enabled: true,
-  previousVersion: null,
   release: null,
 };
 
@@ -352,7 +351,6 @@ export const fakePlugins = (
 ): Layer.Layer<Plugins> =>
   Layer.sync(Plugins, () => {
     const now = new Map(first.map((plugin) => [plugin.id, plugin]));
-    const before = new Map<string, InstalledPlugin>();
     let runs = logged;
     const find = (id: string) =>
       Effect.suspend(() => {
@@ -419,33 +417,18 @@ export const fakePlugins = (
             return yield* new PluginRefused({ reason: "This release has changed." });
           }
           const replaced = now.get(found.id);
-          if (replaced) before.set(found.id, replaced);
           return store({
             ...found,
             installedAt: "2026-12-26T11:00:00.000Z",
             enabled: replaced?.enabled ?? true,
-            previousVersion: replaced?.version ?? null,
             release: releaseNotesOf(found.version),
           });
         }),
       setEnabled: (id, enabled) => Effect.map(find(id), (plugin) => store({ ...plugin, enabled })),
-      goBack: (id) =>
-        Effect.gen(function* () {
-          const plugin = yield* find(id);
-          const previous = before.get(id);
-          if (previous === undefined) {
-            return yield* new PluginRefused({
-              reason: "There is no earlier version to go back to.",
-            });
-          }
-          before.set(id, plugin);
-          return store({ ...previous, previousVersion: plugin.version });
-        }),
       remove: (id) =>
         Effect.map(find(id), () => {
           now.delete(id);
           runs = [];
-          before.delete(id);
         }),
     };
   });

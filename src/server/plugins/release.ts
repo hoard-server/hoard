@@ -173,7 +173,10 @@ export class PluginReleases {
         notes: release.notes.slice(0, PLUGIN_LIMITS.notesLength),
       }))
       .toSorted((one, other) => Bun.semver.order(other.version, one.version));
-    return { news, program: listed.find((release) => release.tag === tag)?.sums.get("plugin.js") ?? null };
+    return {
+      news,
+      program: listed.find((release) => release.tag === tag)?.sums.get("plugin.js") ?? null,
+    };
   }
 
   /** Downloads a release's `plugin.js` to `path` and returns its SHA-256. */

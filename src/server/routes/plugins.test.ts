@@ -37,7 +37,7 @@ describe("plugins", () => {
       ["POST", "/api/plugins/preview", { address: "a/b" }],
       ["POST", "/api/plugins", { source: "a/b", tag: "v1.0.0", digest: "" }],
       ["PATCH", "/api/plugins/player", { enabled: false }],
-      ["POST", "/api/plugins/player/previous"],
+      ["GET", "/api/plugins/player/log"],
       ["DELETE", "/api/plugins/player"],
     ] as const) {
       const extra = body === undefined ? {} : { body };
@@ -57,7 +57,7 @@ describe("plugins", () => {
     expect(response.status).toBe(403);
   });
 
-  test("are listed, installed, turned off, updated, taken back and removed", async () => {
+  test("are listed, installed, turned off, updated and removed", async () => {
     const { send } = await setup();
     const list = async () => (await send("GET", "/api/plugins")).json();
     expect(await list()).toEqual([TEST_PLUGIN]);
@@ -82,9 +82,9 @@ describe("plugins", () => {
     const other = await send("POST", "/api/plugins", { ...release, digest: "other" });
     expect(other.status).toBe(422);
     const updated = await send("POST", "/api/plugins", { ...release, digest: "digest of 1.1.0" });
-    expect(await updated.json()).toMatchObject({ version: "1.1.0", previousVersion: "1.0.0" });
-    const back = await send("POST", "/api/plugins/player/previous");
-    expect(await back.json()).toMatchObject({ version: "1.0.0" });
+    expect(await updated.json()).toMatchObject({ version: "1.1.0", enabled: false });
+    const log = await send("GET", "/api/plugins/player/log");
+    expect(await log.json()).toEqual([]);
     expect(await (await send("DELETE", "/api/plugins/player")).json()).toEqual({ removed: true });
     expect(await list()).toEqual([]);
   });

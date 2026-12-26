@@ -279,9 +279,10 @@ every page. It is off until you turn it on, and needs access to all sites.
 
 Some sites hide the video behind a player of their own, which yt-dlp does not know. A plugin is a
 small program that finds the video there. **Settings → Plugin market** lists the ones picked by
-Hoard's makers ([`market/plugins.json`](market/plugins.json)) with an Install button; **Settings →
-Plugins** lists what is installed, installs from any GitHub repository, updates, goes back to the
-version before, turns a plugin off and removes it. Nothing updates by itself.
+Hoard's makers ([`market/plugins.json`](market/plugins.json)) with an Install button, and its **Custom
+install** takes the address of any GitHub repository. **Settings → Plugins** lists what is installed,
+updates, turns a plugin off and removes it. Nothing updates by itself. To go back to an older
+version, paste the address of that release into Custom install.
 
 A plugin's name opens its own page: what is new in its version, as written in its GitHub release, and
 its last 200 runs with what each found or why it failed. Of a page only the site is kept, and cookies

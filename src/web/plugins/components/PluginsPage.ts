@@ -6,17 +6,15 @@ import { FormFocusInvalid } from "effect/ui/kit";
 
 import type { ApiError } from "../../../domain/ApiError.ts";
 import type { InstalledPlugin } from "../../../domain/Plugin.ts";
-import { field } from "../../../ui/form.ts";
 import { button, buttonClass } from "../../../ui/IconButton.ts";
 import { icon } from "../../../ui/icons.ts";
 import { liveRegion, Notice } from "../../../ui/Notice.ts";
-import { CARD, FOCUS, HINT, INPUT } from "../../../ui/tokens.ts";
+import { CARD, FOCUS, HINT } from "../../../ui/tokens.ts";
 import { AppRoute } from "../../routes.ts";
 import { waiting } from "../../shared/parts.ts";
 import { isSignedOut } from "../../shared/request.ts";
 import { panel, settingsLink, topBar, viewHeader } from "../../shell/Panel.ts";
 import {
-  GoBack,
   InstallPlugin,
   ReadPlugin,
   RefreshMarket,
@@ -27,17 +25,18 @@ import { GetPluginLog } from "../queries/GetPluginLog.ts";
 import { ListMarket } from "../queries/ListMarket.ts";
 import { ListPlugins } from "../queries/ListPlugins.ts";
 import { PluginsApi } from "../services/PluginsApi.ts";
-import { installDialog, removeDialog } from "../views/dialogs.ts";
+import { addressDialog, AddressFormRef, installDialog, removeDialog } from "../views/dialogs.ts";
 import { marketCard } from "../views/MarketCard.ts";
 import { pluginCard } from "../views/PluginCard.ts";
 import { activityCard, newsCard } from "../views/PluginDetails.ts";
-import { type H, PluginsEvents, PluginsMessage, PluginsModel } from "./model.ts";
+import { PluginsEvents, PluginsMessage, PluginsModel } from "./model.ts";
 
 /** A failed query that means the sign-in is gone. */
 const lostSession = (result: AsyncResult.AsyncResult<unknown, ApiError>) =>
   Option.exists(AsyncResult.error(result), isSignedOut) ? PluginsMessage.LostSession() : undefined;
 
 const EMPTY: PluginsModel = {
+  asking: false,
   address: "",
   addressError: null,
   reading: null,
@@ -48,9 +47,6 @@ const EMPTY: PluginsModel = {
   changing: null,
   notice: null,
 };
-
-/** What Back and forward bring back: the address typed, and nothing in flight or on screen. */
-export const restorePlugins = ({ address }: PluginsModel): PluginsModel => ({ ...EMPTY, address });
 
 /** Whether something runs that another change would meet. */
 const isBusy = ({ reading, installing, changing }: PluginsModel) =>
@@ -65,67 +61,12 @@ const problem = (result: AsyncResult.AsyncResult<unknown, ApiError>, fallback: s
       })
     : null;
 
-/** The address form, to focus its field when it is refused. */
-const AddressFormRef = Html.ref("PluginAddressForm", "form");
-
-/** The form that installs from any address. */
-const addressForm = (h: H, model: PluginsModel) => {
-  const headingId = h.id("from-address");
-  return h.section
-    .key("from-address")
-    .class(`${CARD} p-5`)
-    .attr("aria-labelledby", headingId)
-    .children(
-      h.h2
-        .class("text-base font-semibold")
-        .attr("id", headingId)
-        .children("Install from an address"),
-      h.form
-        .ref(AddressFormRef)
-        .class("mt-3")
-        .attrs({ novalidate: "", "aria-labelledby": headingId })
-        .on("submit", PluginsMessage.SubmittedAddress())
-        .children(
-          field(h, {
-            name: "address",
-            label: "GitHub address",
-            hint: "A repository takes its newest release. For an older one, paste that release's own address.",
-            error: model.addressError,
-            errorRole: "alert",
-            control: (wiring) =>
-              h.div.class("flex flex-wrap gap-2 sm:flex-nowrap").children(
-                h.input
-                  .class(`${INPUT} min-w-0`)
-                  .attrs({
-                    ...wiring,
-                    name: "address",
-                    type: "text",
-                    inputmode: "url",
-                    required: "",
-                    maxlength: "500",
-                    autocomplete: "off",
-                    autocapitalize: "none",
-                    autocorrect: "off",
-                    enterkeyhint: "go",
-                    spellcheck: "false",
-                    placeholder: "https://github.com/owner/plugin",
-                  })
-                  .value(model.address)
-                  .on("input", ({ value }) => PluginsMessage.ChangedAddress({ value })),
-                button(h, {
-                  kind: "icon-text",
-                  tone: "primary",
-                  type: "submit",
-                  label: "Continue",
-                  busyLabel: "Reading…",
-                  icon: "next",
-                  busy: model.reading !== null && model.reading === model.address.trim(),
-                  disabled: isBusy(model),
-                }),
-              ),
-          }),
-        ),
-    );
+/** What a read release leaves: no address, and no dialog asking for one. */
+const READ = {
+  reading: () => null,
+  asking: () => false,
+  address: () => "",
+  addressError: () => null,
 };
 
 /** Which of the pages is shown; `details` is one plugin's own. */
@@ -161,12 +102,25 @@ export const PluginsPageNoDeps = Html.component({
       onChange: lostSession,
     },
   },
-  restore: restorePlugins,
+  // Back and forward bring back nothing that was in flight or asked.
+  restore: () => EMPTY,
 }).make({
   init: () => EMPTY,
   update: {
     LostSession: ($) => $.emit(PluginsEvents.LostSession()),
     ClickedOpenNavigation: ($) => $.emit(PluginsEvents.OpenedNavigation()),
+    ClickedCustomInstall: ($) =>
+      isBusy($.model) ? $.model : $.evolve({ asking: () => true, notice: () => null }),
+    // An address still being read is given up: its answer opens nothing.
+    ClosedCustomInstall: ($) =>
+      $.model.asking
+        ? $.evolve({
+            asking: () => false,
+            address: () => "",
+            addressError: () => null,
+            reading: () => null,
+          })
+        : $.model,
     ChangedAddress: ($, { value }) => $.evolve({ address: () => value, addressError: () => null }),
     SubmittedAddress: ($) => {
       if (isBusy($.model)) return $.model;
@@ -187,30 +141,34 @@ export const PluginsPageNoDeps = Html.component({
         : $.evolve({ reading: () => source, notice: () => null }).run(
             ReadPlugin.make({ address: source }),
           ),
-    SucceededRead: ($, { preview }) =>
-      preview.installed === preview.version
-        ? $.evolve({
-            reading: () => null,
-            notice: () => ({
-              tone: "info" as const,
-              text: preview.latest
-                ? `${preview.name} is up to date: ${preview.version} is the newest release.`
-                : `${preview.name} ${preview.version} is installed already.`,
-            }),
-          })
-        : $.evolve({ reading: () => null, offer: () => preview, offerError: () => null }),
+    SucceededRead: ($, { address, preview }) =>
+      address !== $.model.reading
+        ? $.model
+        : preview.installed === preview.version
+          ? $.evolve({
+              ...READ,
+              notice: () => ({
+                tone: "info" as const,
+                text: preview.latest
+                  ? `${preview.name} is up to date: ${preview.version} is the newest release.`
+                  : `${preview.name} ${preview.version} is installed already.`,
+              }),
+            })
+          : $.evolve({ ...READ, offer: () => preview, offerError: () => null }),
     FailedRead: ($, { address, status, reason }) =>
       status === 401
         ? $.emit(PluginsEvents.LostSession())
-        : // The typed address is told by its field; a card's by the page.
-          $.props.view === "installed" && address === $.model.address.trim()
-          ? $.evolve({ reading: () => null, addressError: () => reason }).run(
-              FormFocusInvalid.make({ ref: AddressFormRef }),
-            )
-          : $.evolve({
-              reading: () => null,
-              notice: () => ({ tone: "danger" as const, text: reason }),
-            }),
+        : address !== $.model.reading
+          ? $.model
+          : // The typed address is told by its field; a card's by the page.
+            $.model.asking
+            ? $.evolve({ reading: () => null, addressError: () => reason }).run(
+                FormFocusInvalid.make({ ref: AddressFormRef }),
+              )
+            : $.evolve({
+                reading: () => null,
+                notice: () => ({ tone: "danger" as const, text: reason }),
+              }),
     ConfirmedInstall: ($) => {
       const { offer, installing } = $.model;
       return offer === null || installing
@@ -226,7 +184,6 @@ export const PluginsPageNoDeps = Html.component({
       $.evolve({
         installing: () => false,
         offer: () => null,
-        address: () => "",
         notice: () => ({
           tone: "success" as const,
           text: plugin.enabled
@@ -250,13 +207,6 @@ export const PluginsPageNoDeps = Html.component({
             changing: () => ({ id, action: "switch" as const }),
             notice: () => null,
           }).run(SwitchPlugin.make({ id, enabled })),
-    ClickedGoBack: ($, { id }) =>
-      isBusy($.model)
-        ? $.model
-        : $.evolve({
-            changing: () => ({ id, action: "back" as const }),
-            notice: () => null,
-          }).run(GoBack.make({ id })),
     ClickedRemove: ($, { id, name }) => $.evolve({ removing: () => ({ id, name }) }),
     ClosedRemoveDialog: ($) =>
       $.model.removing === null ? $.model : $.evolve({ removing: () => null }),
@@ -413,6 +363,14 @@ export const PluginsPageNoDeps = Html.component({
             "Plugin market",
             "Plugins picked by Hoard's makers.",
             button(h, {
+              kind: "icon-text",
+              key: "custom-install",
+              label: "Custom install",
+              icon: "link",
+              disabled: busy,
+              onClick: PluginsMessage.ClickedCustomInstall(),
+            }),
+            button(h, {
               kind: "icon",
               key: "refresh-market",
               label: "Refresh the list",
@@ -454,10 +412,11 @@ export const PluginsPageNoDeps = Html.component({
                   ? marketCards()
                   : details
                     ? detailCards()
-                    : // The form first: a growing list must not push it down.
-                    [addressForm(h, model), ...installedCards()]),
+                    : installedCards()),
           ),
         ),
+      // Before the other: it closes as that one opens, and hands its focus back first.
+      addressDialog(h, model),
       installDialog(h, model),
       removeDialog(h, model.removing),
     );
@@ -474,7 +433,6 @@ export const PluginsPage = PluginsPageNoDeps.pipe(
       ReadPlugin.layer,
       InstallPlugin.layer,
       SwitchPlugin.layer,
-      GoBack.layer,
       RemovePlugin.layer,
       RefreshMarket.layer,
     ).pipe(Layer.provide(PluginsApi.layer)),
