@@ -3,6 +3,7 @@
  * separate subtitle files, told from the answers Chrome saw. Only rules here,
  * no browser APIs, so the service worker stays small.
  */
+import type { SentHeaders } from "./Settings.ts";
 
 import { withoutMediaExtension } from "../../domain/mediaName.ts";
 
@@ -30,6 +31,8 @@ export interface FoundStream {
   readonly documentId?: string | undefined;
   /** The origin of the document that asked, for the referer; `null` when Chrome does not say. */
   readonly origin: string | null;
+  /** What the request itself said; absent when Chrome did not show it. */
+  readonly sent?: SentHeaders;
   /** A subtitle's format, as {@link subtitleFormat} told it. */
   readonly format?: SubtitleFormat;
 }

@@ -117,6 +117,7 @@ describe("creating a job", () => {
     const jobs = start();
     const job = await create(jobs, "a.bin", {
       referer: "http://files.example/page",
+      origin: "http://player.example",
       userAgent: "Chrome",
       cookies: [cookie("files.example", "session", "s3cr3t-value")],
       fileName: "../../etc/pass wd",
@@ -154,6 +155,17 @@ describe("creating a job", () => {
     // Only the origin is kept: aria2 sends it to every redirect hop.
     expect(engine.started[0]?.referer).toBe("http://files.example/");
     expect(engine.started[0]?.userAgent).toBe("Chrome");
+    expect(engine.started[0]?.headers).toEqual({ Origin: "http://player.example" });
+  });
+
+  test("refuses an origin that is no site", async () => {
+    const { start, create } = setup();
+    const jobs = start();
+    for (const origin of ["http://a.example/path", "ftp://a.example", "x", ""]) {
+      await expect(create(jobs, "a.bin", { origin })).rejects.toThrow();
+    }
+    // What a sandboxed frame sends.
+    expect((await create(jobs, "a.bin", { origin: "null" })).state).toBe("queued");
   });
 
   test.each([

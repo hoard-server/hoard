@@ -6,6 +6,7 @@
 import { forgetStreams, streamsOf } from "../shared/handoffWindow.ts";
 import { FEATURES_KEY, PAUSED_KEY, streamsKey, tabOf } from "../shared/keys.ts";
 import type { PageMessage } from "../shared/pageMessages.ts";
+import type { SentHeaders } from "../shared/Settings.ts";
 import {
   addFound,
   badgeText,
@@ -93,8 +94,37 @@ const headerOf = (
   name: string,
 ): string | undefined => headers?.find((header) => header.name.toLowerCase() === name)?.value;
 
+/** Requests whose answer is awaited; one that never comes must not stay. */
+const MAX_ASKED = 500;
+
+/**
+ * What each request under way said about where it comes from. Lost when Chrome
+ * stops the worker, and then the stream is noted without it.
+ */
+const asked = new Map<string, SentHeaders>();
+
+const onSend = ({
+  tabId,
+  requestId,
+  requestHeaders,
+}: chrome.webRequest.OnSendHeadersDetails): void => {
+  if (tabId < 0) return;
+  // A redirect asks again under the same id: the last request is the one answered.
+  asked.delete(requestId);
+  asked.set(requestId, {
+    origin: headerOf(requestHeaders, "origin") ?? null,
+    referer: headerOf(requestHeaders, "referer") ?? null,
+  });
+  for (const id of asked.keys()) {
+    if (asked.size <= MAX_ASKED) break;
+    asked.delete(id);
+  }
+};
+
 const onHeaders = (details: chrome.webRequest.OnHeadersReceivedDetails): undefined => {
-  const { tabId, url, frameId, documentId, statusCode, type, initiator } = details;
+  const { tabId, url, frameId, documentId, statusCode, type, initiator, requestId } = details;
+  const sent = asked.get(requestId);
+  asked.delete(requestId);
   if (tabId < 0) return;
   if (type === "main_frame" || type === "sub_frame") {
     // A new document makes the old list stale; a redirect, no content or a file is none.
@@ -113,11 +143,19 @@ const onHeaders = (details: chrome.webRequest.OnHeadersReceivedDetails): undefin
   const origin = initiator === undefined || initiator === "null" ? null : initiator;
   const format = kind === "subtitle" ? { format: subtitleFormat(url, contentType) } : {};
   const now = Date.now();
-  enqueue(() => note(tabId, { url, kind, frameId, documentId, origin, ...format }, now));
+  enqueue(() =>
+    note(tabId, { url, kind, frameId, documentId, origin, ...(sent && { sent }), ...format }, now),
+  );
 };
 
 const listen = (): void => {
   if (chrome.webRequest.onHeadersReceived.hasListener(onHeaders)) return;
+  chrome.webRequest.onSendHeaders.addListener(
+    onSend,
+    { urls: ["http://*/*", "https://*/*"], types: ["xmlhttprequest", "media", "other"] },
+    // Chrome leaves `Origin` and `Referer` out unless asked.
+    ["requestHeaders", "extraHeaders"],
+  );
   chrome.webRequest.onHeadersReceived.addListener(
     onHeaders,
     {
@@ -132,6 +170,8 @@ const listen = (): void => {
 /** Listens only while there is something to catch, so Chrome lets the worker sleep otherwise. */
 const follow = async (): Promise<void> => {
   if (await isOn()) return listen();
+  chrome.webRequest.onSendHeaders.removeListener(onSend);
+  asked.clear();
   chrome.webRequest.onHeadersReceived.removeListener(onHeaders);
   chrome.tabs.onUpdated.removeListener(onUpdated);
   enqueue(forgetAll);

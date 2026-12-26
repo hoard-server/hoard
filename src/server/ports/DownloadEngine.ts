@@ -16,7 +16,7 @@ export interface EngineRequest {
   readonly fileName: string | null;
   readonly referer: string | null;
   readonly userAgent: string | null;
-  /** Sent with every request besides these, for media a plugin found; checked by then. */
+  /** Sent with every request besides these: a player's own, or what a plugin asked for; checked by then. */
   readonly headers?: Readonly<Record<string, string>>;
   /** A cookie must never reach a host outside its own domain. */
   readonly cookies: ReadonlyArray<Cookie>;

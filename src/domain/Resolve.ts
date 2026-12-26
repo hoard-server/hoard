@@ -122,6 +122,8 @@ export type Resolved = typeof Resolved.Type;
 export const ResolveRequest = Schema.Struct({
   url: Schema.String,
   referer: Schema.optionalKey(Schema.String),
+  /** The `Origin` header, for a stream whose player sent one. */
+  origin: Schema.optionalKey(Schema.String),
   userAgent: Schema.optionalKey(Schema.String),
   cookies: Schema.Array(Cookie),
 });

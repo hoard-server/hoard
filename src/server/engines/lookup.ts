@@ -20,7 +20,7 @@ import {
 } from "../../domain/Resolve.ts";
 import { sanitizeFileName } from "../jobs/fileName.ts";
 import type { HostGuard } from "../jobs/hostGuard.ts";
-import { checkAddress, originOnly } from "../jobs/requestChecks.ts";
+import { checkAddress, originHeaders, originOnly } from "../jobs/requestChecks.ts";
 import type { PageLookup } from "../ports/PageLookup.ts";
 import { childEnvironment } from "./aria2.ts";
 import { openCookieFile, openPrivateFile } from "./cookieFile.ts";
@@ -504,7 +504,7 @@ const start = (
 type LookupInput = Pick<ResolveRequest, "url" | "cookies"> & {
   readonly referer: string | null;
   readonly userAgent: string | null;
-  /** Sent too, for media a plugin found. */
+  /** Sent too: a player's own, or what a plugin asked for. */
   readonly headers?: Readonly<Record<string, string>>;
 };
 
@@ -672,6 +672,7 @@ export const makePageLookup = (
         referer: originOnly(request.referer),
         userAgent: request.userAgent ?? null,
         cookies: request.cookies,
+        ...originHeaders(request.origin),
       };
       const answer: Effect.Effect<Found, LookupFailed> = Effect.gen(function* () {
         const media = yield* sites

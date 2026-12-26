@@ -22,7 +22,7 @@ export interface PageChoice {
 /**
  * The address without its fragment, which is never part of a request, and
  * what reaches its site: the referer as an origin, the browser's user agent
- * and the cookies. A link or stream refers as the frame it is in, or the page; a page
+ * and the cookies. A stream is asked for as its player did. Else a link or stream refers as the frame it is in, or the page; a page
  * sent as itself as the page that holds it.
  */
 export const siteRequest = (
@@ -37,12 +37,16 @@ export const siteRequest = (
     pending.kind !== "page" && pending.frameUrl !== null && isDownloadable(pending.frameUrl)
       ? pending.frameUrl
       : pending.pageUrl;
-  const referer = referrerFor(document, url.href);
+  const { sent } = pending;
+  // A player that sends no referer has a reason to: some servers refuse one.
+  const referer =
+    sent?.referer === null ? undefined : referrerFor(sent?.referer ?? document, url.href);
   return {
     url: url.href,
     cookies,
     userAgent: cleanText(userAgent).slice(0, MAX_LINE),
     ...(referer === undefined ? {} : { referer }),
+    ...(sent?.origin ? { origin: sent.origin } : {}),
   };
 };
 
@@ -67,8 +71,11 @@ export const buildJob = (
 /** A subtitle file as a download of its own: from the document that loaded it, with its cookies. */
 export const subtitlePending = (
   pending: PendingDownload,
-  { url, frameUrl, partitionKey }: SubtitleFile,
-): PendingDownload => ({ ...pending, url, frameUrl, partitionKey });
+  { url, frameUrl, partitionKey, sent }: SubtitleFile,
+): PendingDownload => {
+  const { sent: _streams, ...rest } = pending;
+  return { ...rest, url, frameUrl, partitionKey, ...(sent === undefined ? {} : { sent }) };
+};
 
 /**
  * The job for a separate subtitle file: saved as it is, named after its video

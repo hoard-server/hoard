@@ -59,7 +59,7 @@ import { sanitizeFileName } from "./fileName.ts";
 import { HostGuard } from "./hostGuard.ts";
 import { checkPublishedFile, deletePublishedFile, movePublishedFile } from "./publishedFile.ts";
 import { lastPlace, placesAfterMove, queueOf } from "../../domain/queue.ts";
-import { checkAddress, originOnly } from "./requestChecks.ts";
+import { checkAddress, originHeaders, originOnly } from "./requestChecks.ts";
 
 /** Settings of the job core itself. */
 export interface JobCoreOptions {
@@ -273,6 +273,7 @@ export const jobCoreLayer = (
         fileName: record.fileName,
         referer: record.referer,
         userAgent: record.userAgent,
+        ...originHeaders(record.origin),
         cookies,
         speedLimit,
       });
@@ -367,6 +368,7 @@ export const jobCoreLayer = (
           .resolve({
             url: record.url,
             ...(record.referer === null ? {} : { referer: record.referer }),
+            ...(record.origin === null ? {} : { origin: record.origin }),
             ...(record.userAgent === null ? {} : { userAgent: record.userAgent }),
             cookies,
           })
@@ -831,6 +833,7 @@ export const jobCoreLayer = (
               error: null,
               createdAt: new Date().toISOString(),
               referer: originOnly(input.referer),
+              origin: input.origin ?? null,
               userAgent: input.userAgent ?? null,
               cookies: input.cookies.length > 0 ? yield* cipher.seal(id, input.cookies) : null,
               createdBy,
