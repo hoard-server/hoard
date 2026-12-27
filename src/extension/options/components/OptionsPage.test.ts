@@ -609,6 +609,86 @@ describe("Download button on videos", () => {
     ));
 });
 
+describe("The video button's place", () => {
+  const ON = { button: true } as const;
+  const place = (name: string) => role("radio", { name });
+  const move = role("switch", { name: "Let me move the button" });
+  const manage = role("button", { name: "Manage" });
+  const dialog = role("dialog", { name: "Sites where the button was moved" });
+  const inDialog = (locator: Locator.Locator) => Locator.inside(dialog, locator);
+  const at = (site: string) => ({ site, x: 0.2, y: 0.3, on: true });
+
+  test("is top right until another of the eight is chosen, and waits for the button", () =>
+    play({ features: ON }, ({ state }) =>
+      Effect.gen(function* () {
+        const page = yield* HtmlPlay.make(OptionsPage, PROPS);
+        yield* page.expect(place("Top right")).toBeChecked();
+        yield* page.click(place("Bottom left"));
+        yield* page.expect(place("Bottom left")).toBeChecked();
+        expect(state.features.buttonPlace).toBe("bottom-left");
+        yield* page.expect(move).toBeChecked();
+        yield* page.click(move);
+        yield* page.expect(move).toBeChecked(false);
+        expect(state.features).toMatchObject({ buttonMovable: false, buttonPlace: "bottom-left" });
+        yield* page.click(role("switch", { name: "Download button on videos" }));
+        yield* page.expect(place("Top")).toBeDisabled();
+        yield* page.expect(move).toBeDisabled();
+      }),
+    ));
+
+  test("sites where it was moved can be found, turned off and removed", () =>
+    play({ features: ON, places: [at("b.test"), at("a.test"), at("video.example")] }, ({ state }) =>
+      Effect.gen(function* () {
+        const page = yield* HtmlPlay.make(OptionsPage, PROPS);
+        yield* page.expect(Locator.text("You moved the button on 3 sites.")).toExist();
+        yield* page.click(manage);
+        yield* page.type(inDialog(role("searchbox", { name: "Find a site" })), "Video");
+        yield* page.expect(inDialog(role("switch", { name: "a.test" }))).toBeAbsent();
+        const video = inDialog(role("switch", { name: "video.example" }));
+        yield* page.click(video);
+        yield* page.expect(video).toBeChecked(false);
+        // Its place is remembered.
+        expect(state.places.at(-1)).toEqual({ ...at("video.example"), on: false });
+        yield* page.click(inDialog(role("button", { name: "Remove video.example" })));
+        yield* page.expect(inDialog(Locator.text("No such site."))).toExist();
+        expect(state.places.map(({ site }) => site)).toEqual(["b.test", "a.test"]);
+        yield* page.click(inDialog(role("button", { name: "Remove all" })));
+        expect(state.places).toEqual([]);
+        yield* page.click(inDialog(role("button", { name: "Done" })));
+        yield* page.expect(manage).toBeDisabled();
+      }),
+    ));
+
+  test("a reset forgets the sites", () =>
+    play({ features: ON, places: [at("a.test")] }, ({ state }) =>
+      Effect.gen(function* () {
+        const page = yield* HtmlPlay.make(OptionsPage, PROPS);
+        yield* page.click(reset);
+        yield* page.click(role("button", { name: "Reset" }));
+        yield* page.expect(manage).toBeDisabled();
+        expect(state.places).toEqual([]);
+      }),
+    ));
+
+  test("a reset that cannot forget them still erases the connection, and says so", () =>
+    play({ settings: SAVED, features: ON, places: [at("a.test")], placesStay: true }, ({ state }) =>
+      Effect.gen(function* () {
+        const page = yield* HtmlPlay.make(OptionsPage, PROPS);
+        yield* page.click(reset);
+        yield* page.click(role("button", { name: "Reset" }));
+        yield* page
+          .expect(
+            Locator.text(
+              "Settings reset to defaults, except where you moved the video button: Chrome could not write the places. Remove those under Saved places.",
+            ),
+          )
+          .toExist();
+        yield* page.expect(role("textbox", { name: "Server address" })).toHaveValue("");
+        expect(Option.isNone(state.settings)).toBe(true);
+      }),
+    ));
+});
+
 describe("Capture rules", () => {
   const types = role("textbox", { name: "File types to capture" });
   const said = role("status", { name: "Capture rules" });

@@ -18,6 +18,9 @@ export const FEATURES_KEY = "features";
 /** `chrome.storage.local` key of the capture rules, as last saved or synced. */
 export const RULES_KEY = "captureRules";
 
+/** `chrome.storage.local` key of the sites where the button on videos was moved. */
+export const PLACES_KEY = "buttonPlaces";
+
 /** `chrome.storage.session` key of the streams a tab loaded. */
 export const streamsKey = (tabId: number): string => `streams:${tabId}`;
 

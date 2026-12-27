@@ -12,13 +12,16 @@ import { Notice } from "../../../ui/Notice.ts";
 import { toggleSwitch } from "../../../ui/Switch.ts";
 import { INPUT } from "../../../ui/tokens.ts";
 import { FeatureStore, HostAccess, SettingsStore } from "../../shared/Browser.ts";
-import { BYPASS_KEYS, type BypassKey, needsSites } from "../../shared/featureModel.ts";
+import { BUTTON_PLACES } from "../../shared/buttonPlace.ts";
+import { BYPASS_KEYS, type BypassKey, needsSites, NO_FEATURES } from "../../shared/featureModel.ts";
 import { GetFeatures } from "../../shared/features.ts";
 import type { OptionalApi } from "../../shared/grants.ts";
 import { Features } from "../../shared/Settings.ts";
 import { ALL_SITES, originPattern } from "../../shared/url.ts";
 import { permissionTurn } from "../turn.ts";
+import { placePicker } from "../views/placePicker.ts";
 import { settingRow, settingsCard } from "../views/rows.ts";
+import { ButtonPlaces } from "./ButtonPlaces.ts";
 
 /** The features that are on or off. */
 const SwitchName = Schema.Literals([
@@ -28,17 +31,29 @@ const SwitchName = Schema.Literals([
   "button",
   "smallButton",
   "buttonAlways",
+  "buttonMovable",
   "closeWhenDone",
   "notify",
 ]);
 
-/** The switches of the second card, "Download window". */
-const WINDOW_SWITCHES: ReadonlyArray<typeof SwitchName.Type> = ["closeWhenDone", "notify"];
+/** The cards: "Automatic capture", "Video button" and "Download window". */
+const CardName = Schema.Literals(["capture", "button", "window"]);
+
+/** The card of each switch that is not in the first. */
+const CARD_OF: Readonly<Partial<Record<typeof SwitchName.Type, typeof CardName.Type>>> = {
+  button: "button",
+  smallButton: "button",
+  buttonAlways: "button",
+  buttonMovable: "button",
+  closeWhenDone: "window",
+  notify: "window",
+};
 
 /** Facts the card reacts to. */
 export const CaptureMessage = UiSchema.TaggedEnum({
   Toggled: { name: SwitchName },
   ChoseKey: { key: Schema.String },
+  ChosePlace: { place: Schema.Literals(BUTTON_PLACES) },
   SucceededSet: {},
   FailedSet: { reason: Schema.String },
 });
@@ -125,19 +140,19 @@ export const CaptureCardNoDeps = Html.component({
   props: Schema.Struct({}),
   model: Schema.Struct({
     error: Schema.NullOr(Schema.String),
-    /** The last change was in "Download window", so its error shows there. */
-    inWindow: Schema.Boolean,
+    /** The card of the last change, which shows its error. */
+    card: CardName,
   }),
   message: CaptureMessage,
   queries: { features: { query: GetFeatures, args: () => ({}) } },
 }).make({
-  init: () => ({ error: null, inWindow: false }),
+  init: () => ({ error: null, card: "capture" as const }),
   update: {
     Toggled: ($, { name }) =>
       Option.match(current($.queries.features), {
         onNone: () => $.model,
         onSome: (now) =>
-          $.evolve({ error: () => null, inWindow: () => WINDOW_SWITCHES.includes(name) }).run(
+          $.evolve({ error: () => null, card: () => CARD_OF[name] ?? "capture" }).run(
             SetFeatures.make({ next: { ...now, [name]: !now[name] } }),
           ),
       }),
@@ -147,10 +162,18 @@ export const CaptureCardNoDeps = Html.component({
       if (bypassKey === undefined || now === null) return $.model;
       // Without a key, "only with the key" would catch nothing.
       const onlyWithKey = now.onlyWithKey && bypassKey !== "none";
-      return $.evolve({ error: () => null, inWindow: () => false }).run(
+      return $.evolve({ error: () => null, card: () => "capture" as const }).run(
         SetFeatures.make({ next: { ...now, bypassKey, onlyWithKey } }),
       );
     },
+    ChosePlace: ($, { place }) =>
+      Option.match(current($.queries.features), {
+        onNone: () => $.model,
+        onSome: (now) =>
+          $.evolve({ error: () => null, card: () => "button" as const }).run(
+            SetFeatures.make({ next: { ...now, buttonPlace: place } }),
+          ),
+      }),
     SucceededSet: ($) => $.model,
     FailedSet: ($, { reason }) => $.evolve({ error: () => reason }),
   },
@@ -234,6 +257,10 @@ export const CaptureCardNoDeps = Html.component({
         "The other way round: Chrome keeps every download, except when the key is held. Needs a key other than None.",
         noTakeover || features.bypassKey === "none",
       ),
+      errorLine((model.card === "capture" ? model.error : null) ?? unreadable),
+    );
+    const placeHint = h.id("place-hint");
+    const videoButton = settingsCard(h, "Video button", h.id("video-button")).children(
       row(
         "button",
         "Download button on videos",
@@ -246,12 +273,34 @@ export const CaptureCardNoDeps = Html.component({
         "Turned off, it appears when the pointer is over the video.",
         noButton,
       ),
-      errorLine((model.inWindow ? null : model.error) ?? unreadable),
+      settingRow(h, {
+        key: "place",
+        layout: "inline",
+        title: "Usual place",
+        descriptionId: placeHint,
+        description: "Where on a video the button is, unless you moved it on that site.",
+        control: placePicker(h, {
+          id: h.id("place"),
+          chosen: features?.buttonPlace ?? NO_FEATURES.buttonPlace,
+          disabled: busy || noButton,
+          describedBy: placeHint,
+          onChoose: (place) => CaptureMessage.ChosePlace({ place }),
+        }),
+      }),
+      row(
+        "buttonMovable",
+        "Let me move the button",
+        "Drag it by its dots to anywhere on the video, or use the arrow keys. Hoard remembers the place for each site, except in incognito windows.",
+        noButton,
+      ),
+      ButtonPlaces(h, { props: { movable: features?.buttonMovable === true } }),
+      errorLine(model.card === "button" ? model.error : null),
     );
     return h.div
       .class("space-y-6")
       .children(
         capture,
+        videoButton,
         settingsCard(h, "Download window", h.id("window")).children(
           row(
             "closeWhenDone",
@@ -263,7 +312,7 @@ export const CaptureCardNoDeps = Html.component({
             "Notify when finished",
             "Shows a notification when a download is done or failed, while its window is open. Chrome will ask to let Hoard show notifications.",
           ),
-          errorLine(model.inWindow ? model.error : null),
+          errorLine(model.card === "window" ? model.error : null),
         ),
       );
   },

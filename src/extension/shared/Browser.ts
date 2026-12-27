@@ -3,6 +3,8 @@ import { Context, Effect, Layer, Option, Redacted, Schema, Struct } from "effect
 import { CaptureRules } from "../../domain/Capture.ts";
 import { DEFAULT_CAPTURE_RULES } from "../../domain/captureMatch.ts";
 import type { Cookie } from "../../domain/Job.ts";
+import type { SitePlace } from "./buttonPlace.ts";
+import { changePlaces } from "./savedPlaces.ts";
 import { selectCookies } from "./cookies.ts";
 import {
   confirmInWindow,
@@ -14,7 +16,14 @@ import {
 } from "./handoffWindow.ts";
 import type { Features } from "./featureModel.ts";
 import { grantedFeatures, type OptionalApi } from "./grants.ts";
-import { FEATURES_KEY, PAUSED_KEY, pendingKey, RULES_KEY, SETTINGS_KEY } from "./keys.ts";
+import {
+  FEATURES_KEY,
+  PAUSED_KEY,
+  pendingKey,
+  PLACES_KEY,
+  RULES_KEY,
+  SETTINGS_KEY,
+} from "./keys.ts";
 import {
   Features as FeaturesSchema,
   type PartitionKey,
@@ -152,6 +161,45 @@ export class RulesStore extends Context.Service<
     ),
     save: (rules) => call(() => chrome.storage.local.set({ [RULES_KEY]: rules })),
     clear: call(() => chrome.storage.local.remove(RULES_KEY)),
+  });
+}
+
+const SitePlaces = Schema.Array(
+  Schema.Struct({ site: Schema.String, x: Schema.Finite, y: Schema.Finite, on: Schema.Boolean }),
+);
+
+const loadPlaces = async (): Promise<ReadonlyArray<SitePlace>> => {
+  const items = await chrome.storage.local.get(PLACES_KEY);
+  return Option.getOrElse(Schema.decodeUnknownOption(SitePlaces)(items[PLACES_KEY]), () => []);
+};
+
+/** The sites where the button on videos was moved. The service worker adds them. */
+export class PlaceStore extends Context.Service<
+  PlaceStore,
+  {
+    readonly load: Effect.Effect<ReadonlyArray<SitePlace>, BrowserError>;
+    /** Uses a site's place, or only remembers it. */
+    turn(site: string, on: boolean): Effect.Effect<void, BrowserError>;
+    remove(site: string): Effect.Effect<void, BrowserError>;
+    readonly clear: Effect.Effect<void, BrowserError>;
+  }
+>()("extension/PlaceStore") {
+  /** Implementation over `chrome.storage.local`, which the service worker watches. */
+  static readonly layer = Layer.succeed(PlaceStore, {
+    load: call(loadPlaces),
+    turn: (site, on) =>
+      call(async () => {
+        await changePlaces((places) =>
+          places.map((one) => (one.site === site ? { ...one, on } : one)),
+        );
+      }),
+    remove: (site) =>
+      call(async () => {
+        await changePlaces((places) => places.filter((place) => place.site !== site));
+      }),
+    clear: call(async () => {
+      await changePlaces(() => []);
+    }),
   });
 }
 

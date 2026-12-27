@@ -3,13 +3,28 @@
  * each video, over the page rather than in it, so no page's styles or scripts
  * touch it. The service worker decides what a press downloads.
  */
+import { positionAt, type Spot, spotFrom } from "../shared/buttonPlace.ts";
 import type { ButtonLook, PageMessage } from "../shared/pageMessages.ts";
 
 /** Smaller videos are previews and ads, on which a button would only be in the way. */
 const SMALLEST = { width: 200, height: 110 } as const;
 
-/** Between the button and the video's edge. */
-const GAP = 10;
+/** The handle has to go this far, in pixels, before it moves the button: less is an unsteady click. */
+const DRAG_FROM = 4;
+
+/** How far an arrow key moves the button, in pixels. */
+const STEP = 15;
+
+/** The arrow keys, with the way each goes and how it is told. */
+const ARROWS: Readonly<Record<string, readonly [x: number, y: number, way: string]>> = {
+  ArrowLeft: [-1, 0, "left"],
+  ArrowRight: [1, 0, "right"],
+  ArrowUp: [0, -1, "up"],
+  ArrowDown: [0, 1, "down"],
+};
+
+/** A move by keys is kept this long after the last one. */
+const SETTLE_MS = 500;
 
 /** How often videos that came, went or moved without a scroll are looked for. */
 const LOOK_MS = 1000;
@@ -29,6 +44,13 @@ const STYLE = `
     gap: 6px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 999px; cursor: pointer;
   }
   button:hover { background: #065f46; }
+  .handle {
+    min-width: 16px; padding: 0; cursor: grab; touch-action: none;
+    -webkit-user-select: none; user-select: none;
+  }
+  .handle.dragging { cursor: grabbing; }
+  .handle svg { width: 10px; fill: currentColor; stroke: none; }
+  .told { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
   svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.25;
     stroke-linecap: round; stroke-linejoin: round; }
@@ -37,11 +59,15 @@ const STYLE = `
 `;
 
 const DOWNLOAD = ["M12 15V3", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5"];
+/** Two columns of dots. */
+const GRIP = [3, 7].flatMap((x) =>
+  [5, 12, 19].map((y) => `M${x - 1.75} ${y}a1.75 1.75 0 1 0 3.5 0a1.75 1.75 0 1 0-3.5 0`),
+);
 const CLOSE = ["M18 6 6 18", "m6 6 12 12"];
 
-const icon = (paths: ReadonlyArray<string>): SVGSVGElement => {
+const icon = (paths: ReadonlyArray<string>, viewBox = "0 0 24 24"): SVGSVGElement => {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("viewBox", viewBox);
   svg.setAttribute("aria-hidden", "true");
   for (const d of paths) {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -60,6 +86,16 @@ const makeButton = (name: string, paths: ReadonlyArray<string>, onPress: () => v
   // A page's own scripts may not press it.
   button.addEventListener("click", (event) => event.isTrusted && onPress());
   return button;
+};
+
+const makeHandle = (): HTMLButtonElement => {
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "handle";
+  handle.title = "Drag to move this button, or use the arrow keys";
+  handle.setAttribute("aria-label", "Move the download button. Use the arrow keys.");
+  handle.append(icon(GRIP, "0 0 10 24"));
+  return handle;
 };
 
 /** Whether this script still belongs to the running extension: an update cuts it off. */
@@ -130,9 +166,16 @@ const placeOf = (video: HTMLVideoElement): DOMRect | null => {
     : null;
 };
 
+/** A button on the page, with its size, which does not change. */
+interface Bar {
+  readonly element: HTMLElement;
+  readonly width: number;
+  readonly height: number;
+}
+
 const start = (): void => {
   const videos = document.getElementsByTagName("video");
-  const bars = new Map<HTMLVideoElement, HTMLElement>();
+  const bars = new Map<HTMLVideoElement, Bar>();
   /** Closed by the user, until the page loads again. */
   const closed = new WeakSet<HTMLVideoElement>();
   const host = document.createElement("hoard-video-button");
@@ -140,12 +183,19 @@ const start = (): void => {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(STYLE);
   root.adoptedStyleSheets = [sheet];
+  /** Tells screen readers of a move by keys. */
+  const told = document.createElement("div");
+  told.className = "told";
+  told.setAttribute("aria-live", "polite");
+  root.append(told);
   // The page's shortcuts and players do not hear what is meant for the button.
   for (const type of [
     "pointerdown",
     "mousedown",
     "pointerup",
     "mouseup",
+    "pointermove",
+    "mousemove",
     "click",
     "dblclick",
     "keydown",
@@ -156,14 +206,95 @@ const start = (): void => {
 
   let look: ButtonLook | null = null;
   let pointer = { x: -1, y: -1 };
+  /** The video whose button is being moved, or whose move is being kept. */
+  let moving: HTMLVideoElement | null = null;
+  /**
+   * The last move, until the worker has kept it: what it says of the spot is
+   * older. In an incognito window it keeps none, so this holds until the page
+   * loads again.
+   */
+  let unkept: Spot | null = null;
 
-  const barFor = (video: HTMLVideoElement, { small }: ButtonLook): HTMLElement => {
+  const windowSize = () => ({ width: document.documentElement.clientWidth, height: innerHeight });
+
+  /** Puts the button of `video`, and so those of the page's other videos, there. Gives its spot. */
+  const moveTo = (video: HTMLVideoElement, left: number, top: number): Spot | null => {
+    const bar = bars.get(video);
+    const box = placeOf(video);
+    if (look === null || bar === undefined || box === null) return null;
+    moving = video;
+    look = { ...look, spot: spotFrom({ left, top }, box, bar), moved: true };
+    unkept = look.spot;
+    draw();
+    return unkept;
+  };
+
+  /** Has the spot kept for the site, unless there was another move since. */
+  const keepSpot = async (spot: Spot): Promise<void> => {
+    if (unkept !== spot) return;
+    const kept = (await send<boolean>({ move: spot })) === true;
+    if (unkept !== spot) return;
+    if (kept) unkept = null;
+    moving = null;
+  };
+
+  /** Lets the handle move the button, by the pointer and by keys. */
+  const makeMovable = (handle: HTMLElement, element: HTMLElement, video: HTMLVideoElement) => {
+    /** Where it was dragged to, until it is let go. */
+    let dropped: Spot | null = null;
+    /** Where the pointer went down, from the button's edges and in the window. */
+    let from: { dx: number; dy: number; x: number; y: number } | null = null;
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !event.isTrusted) return;
+      const { left, top } = element.getBoundingClientRect();
+      const { clientX: x, clientY: y } = event;
+      from = { dx: x - left, dy: y - top, x, y };
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener("pointermove", ({ clientX: x, clientY: y }) => {
+      if (from === null) return;
+      const dragging = handle.classList.contains("dragging");
+      if (!dragging && Math.hypot(x - from.x, y - from.y) < DRAG_FROM) return;
+      handle.classList.add("dragging");
+      dropped = moveTo(video, x - from.dx, y - from.dy) ?? dropped;
+    });
+    // Also when the drag is cut short, as by a dialog.
+    handle.addEventListener("lostpointercapture", () => {
+      from = null;
+      handle.classList.remove("dragging");
+      if (dropped !== null) void keepSpot(dropped);
+      dropped = null;
+    });
+    let settling: ReturnType<typeof setTimeout> | undefined;
+    handle.addEventListener("keydown", (event) => {
+      const arrow = ARROWS[event.key];
+      if (arrow === undefined || !event.isTrusted) return;
+      // Else the page scrolls.
+      event.preventDefault();
+      const { left, top } = element.getBoundingClientRect();
+      const spot = moveTo(video, left + arrow[0] * STEP, top + arrow[1] * STEP);
+      if (spot === null) return;
+      told.textContent = `Moved ${arrow[2]}`;
+      clearTimeout(settling);
+      settling = setTimeout(() => {
+        told.textContent = "";
+        void keepSpot(spot);
+      }, SETTLE_MS);
+    });
+  };
+
+  const barFor = (video: HTMLVideoElement, { small, movable }: ButtonLook): Bar => {
     const made = document.createElement("div");
     made.className = "bar";
     const press = makeButton("Download with Hoard", DOWNLOAD, () => {
       void send({ download: { src: video.currentSrc || video.src } });
     });
     if (!small) press.append("Download");
+    if (movable) {
+      const handle = makeHandle();
+      makeMovable(handle, made, video);
+      made.append(handle);
+    }
     made.append(
       press,
       makeButton("Hide this button", CLOSE, () => {
@@ -172,13 +303,17 @@ const start = (): void => {
       }),
     );
     root.append(made);
-    bars.set(video, made);
-    return made;
+    // Before it is measured.
+    if (!host.isConnected) document.documentElement.append(host);
+    const bar = { element: made, width: made.offsetWidth, height: made.offsetHeight };
+    bars.set(video, bar);
+    return bar;
   };
 
   const clear = (): void => {
-    for (const bar of bars.values()) bar.remove();
+    for (const { element } of bars.values()) element.remove();
     bars.clear();
+    moving = null;
     host.remove();
   };
 
@@ -188,24 +323,27 @@ const start = (): void => {
     const present = new Set<HTMLVideoElement>(videos);
     for (const [video, bar] of bars) {
       if (present.has(video) && !closed.has(video)) continue;
-      bar.remove();
+      bar.element.remove();
       bars.delete(video);
+      if (moving === video) moving = null;
     }
     for (const video of present) {
       if (closed.has(video)) continue;
       const box = placeOf(video);
       const bar = bars.get(video) ?? (box === null ? null : barFor(video, now));
       if (bar === null) continue;
-      bar.hidden = box === null;
+      const { element } = bar;
+      element.hidden = box === null;
       if (box === null) continue;
-      bar.style.top = `${Math.max(box.top, 0) + GAP}px`;
-      bar.style.right = `${Math.max(document.documentElement.clientWidth - box.right, 0) + GAP}px`;
+      const { left, top } = positionAt(now.spot, box, bar, windowSize(), now.moved);
+      element.style.left = `${left}px`;
+      element.style.top = `${top}px`;
       const over =
         pointer.x >= box.left &&
         pointer.x <= box.right &&
         pointer.y >= box.top &&
         pointer.y <= box.bottom;
-      bar.classList.toggle("away", !now.always && !over);
+      element.classList.toggle("away", !now.always && !over && moving === null);
     }
     if (bars.size > 0 && !host.isConnected) document.documentElement.append(host);
   };
@@ -224,8 +362,10 @@ const start = (): void => {
   /** Reads the settings. */
   const ask = async (): Promise<void> => {
     const next = (await send<ButtonLook | null>({ look: true })) ?? null;
-    if (JSON.stringify(next) !== JSON.stringify(look)) clear();
-    look = next;
+    // Only another shape needs another button: one being moved, or with the focus, stays.
+    if (next?.small !== look?.small || next?.movable !== look?.movable) clear();
+    look =
+      next?.movable !== true || unkept === null ? next : { ...next, spot: unkept, moved: true };
     draw();
   };
 

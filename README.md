@@ -273,6 +273,11 @@ every page. It is off until you turn it on, and needs access to all sites.
   **Find streams** is on, or else looks the page up.
 - **Always show the button** is on at first; without it the button appears when the pointer is over
   the video. **Small button** leaves only the icon. The × hides it until the page is loaded again.
+- **Usual place** puts the button at one of eight places on every video, the top right at first.
+- **Let me move the button** adds a handle: drag it to anywhere on the video, or use the arrow keys.
+  Hoard remembers the place for each site, except in incognito windows. **Saved places** lists those
+  sites, to turn one off, which only remembers it, or to remove it. Where nothing is saved, or it is
+  turned off, the button is at the usual place.
 - It is not shown on small videos, in full screen, or on the sites that are never captured.
 
 ## Plugins

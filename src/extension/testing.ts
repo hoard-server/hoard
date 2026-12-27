@@ -17,10 +17,12 @@ import {
   FeatureStore,
   HostAccess,
   PendingDownloads,
+  PlaceStore,
   RulesStore,
   SettingsStore,
 } from "./shared/Browser.ts";
 import { clientConfig, HoardClient } from "./shared/HoardClient.ts";
+import type { SitePlace } from "./shared/buttonPlace.ts";
 import { type Features, NO_FEATURES } from "./shared/featureModel.ts";
 import type { OptionalApi } from "./shared/grants.ts";
 import type { PendingDownload, Settings } from "./shared/Settings.ts";
@@ -109,6 +111,10 @@ export interface Setup {
   readonly featuresUnreadable?: boolean;
   /** The capture rules saved. */
   readonly rules?: CaptureRules;
+  /** The sites where the button on videos was moved. */
+  readonly places?: ReadonlyArray<SitePlace>;
+  /** Chrome cannot clear them. */
+  readonly placesStay?: boolean;
   /** What the worker found on the tab's page. */
   readonly found?: ReadonlyArray<FoundStream>;
 }
@@ -134,6 +140,8 @@ export const testBrowser = ({
   features = {},
   featuresUnreadable = false,
   rules = DEFAULT_CAPTURE_RULES,
+  places = [],
+  placesStay = false,
   found = [],
 }: Setup = {}) => {
   const state = {
@@ -160,6 +168,7 @@ export const testBrowser = ({
     windows: [] as Array<string>,
     features: { ...NO_FEATURES, ...features },
     rules,
+    places: [...places] as ReadonlyArray<SitePlace>,
     /** The optional APIs Chrome grants. */
     apis: new Set<OptionalApi>([
       ...(features.downloads === true ? (["downloads"] as const) : []),
@@ -247,6 +256,21 @@ export const testBrowser = ({
         ? Effect.fail(new BrowserError({ reason: "Chrome could not read the features" }))
         : Effect.sync(() => state.features),
       save: (next) => Effect.sync(() => void (state.features = next)),
+    }),
+    Layer.succeed(PlaceStore, {
+      load: Effect.sync(() => state.places),
+      turn: (site, on) =>
+        Effect.sync(
+          () =>
+            void (state.places = state.places.map((one) =>
+              one.site === site ? { ...one, on } : one,
+            )),
+        ),
+      remove: (site) =>
+        Effect.sync(() => void (state.places = state.places.filter((one) => one.site !== site))),
+      clear: placesStay
+        ? Effect.fail(new BrowserError({ reason: "Chrome could not write the places" }))
+        : Effect.sync(() => void (state.places = [])),
     }),
     Layer.succeed(RulesStore, {
       load: Effect.sync(() => state.rules),
