@@ -4,6 +4,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { button } from "../../../ui/IconButton.ts";
+import { shortSize } from "../../../ui/media.ts";
 import { Notice } from "../../../ui/Notice.ts";
 import { toggleSwitch } from "../../../ui/Switch.ts";
 import { CARD, HINT } from "../../../ui/tokens.ts";
@@ -165,7 +166,13 @@ const streamRow = (h: H, stream: FoundStream, sending: boolean) => {
         .attr("title", stream.url)
         .children(
           h.p.class("truncate text-sm font-medium").children(name),
-          h.p.class(`truncate text-xs ${HINT}`).children(new URL(stream.url).host),
+          h.p.class(`truncate text-xs ${HINT}`).children(
+            [
+              new URL(stream.url).host,
+              // Tells a film from an advertisement.
+              ...(stream.bytes === undefined ? [] : [shortSize(stream.bytes)]),
+            ].join(" · "),
+          ),
         ),
       button(h, {
         kind: "icon",
@@ -198,7 +205,7 @@ const streamsCard = (
     .attr("aria-labelledby", titleId)
     .children(
       h.div.class("flex min-h-9 items-center justify-between gap-2").children(
-        h.h2.class("text-sm font-medium").attr("id", titleId).children("Streams on this page"),
+        h.h2.class("text-sm font-medium").attr("id", titleId).children("Videos on this page"),
         found.length === 0
           ? null
           : button(h, {

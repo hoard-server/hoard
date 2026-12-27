@@ -147,6 +147,12 @@
     background: var(--meter-fill);
   }
 
+  /* The parts of a file that arrive side by side, drawn as one gradient on the track. */
+  .meter-pieces {
+    border-radius: 0;
+    background: none;
+  }
+
   /* Eases out over about one poll, so the bar is still when the next value comes. */
   .meter-glide {
     transition: transform var(--meter-glide) ease-out;

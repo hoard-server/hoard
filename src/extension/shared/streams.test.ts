@@ -5,6 +5,7 @@ import {
   badgeText,
   classify,
   type FoundStream,
+  isVideoFile,
   MAX_FOUND,
   movedTo,
   offer,
@@ -12,6 +13,7 @@ import {
   pickedFrom,
   subtitleFileName,
   subtitleFormat,
+  wholeSize,
 } from "./streams.ts";
 
 const found = (url: string, more: Partial<FoundStream> = {}): FoundStream => ({
@@ -42,6 +44,34 @@ describe("classify", () => {
     expect(classify("https://a.test/v/thumbnails.vtt", "text/vtt")).toBeNull();
     expect(classify("blob:https://a.test/x.m3u8", undefined)).toBeNull();
     expect(classify(`https://a.test/${"x".repeat(9000)}.m3u8`, undefined)).toBeNull();
+  });
+});
+
+describe("isVideoFile", () => {
+  const FILM = 300_000_000;
+
+  test("goes by the type, and by the ending when the server names none", () => {
+    expect(isVideoFile("https://a.test/play?id=1", "video/mp4", FILM)).toBe(true);
+    expect(isVideoFile("https://a.test/film.mp4?verify=1", "application/octet-stream", FILM)).toBe(
+      true,
+    );
+    expect(isVideoFile("https://a.test/film.mp4", undefined, null)).toBe(true);
+    expect(isVideoFile("https://a.test/get?f=film.mp4", "application/octet-stream", FILM)).toBe(
+      false,
+    );
+    expect(isVideoFile("https://a.test/song.mp3", "audio/mpeg", FILM)).toBe(false);
+    expect(isVideoFile("blob:https://a.test/1", "video/mp4", FILM)).toBe(false);
+  });
+
+  test("leaves out small clips", () => {
+    expect(isVideoFile("https://a.test/hover.mp4", "video/mp4", 300_000)).toBe(false);
+  });
+
+  test("knows the whole size from the answer to a part", () => {
+    expect(wholeSize("bytes 0-99/5000000", "100", true)).toBe(5_000_000);
+    expect(wholeSize("bytes 0-99/*", "100", true)).toBeNull();
+    expect(wholeSize(undefined, "5000000", false)).toBe(5_000_000);
+    expect(wholeSize(undefined, undefined, false)).toBeNull();
   });
 });
 
@@ -106,6 +136,13 @@ describe("offer", () => {
     expect(offered.streams).toEqual([master, other]);
     expect(offered.others).toEqual([quality]);
     expect(badgeText([master, quality, other])).toBe("2");
+  });
+
+  test("offers every video file, as none is a quality of another", () => {
+    const files = ["intro", "film"].map((name) =>
+      found(`https://cdn.test/${name}.mp4`, { kind: "video" }),
+    );
+    expect(offer(files)).toEqual({ streams: files, others: [], subtitles: [] });
   });
 
   test("offers whole subtitles, not the numbered pieces of a stream", () => {

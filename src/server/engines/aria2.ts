@@ -18,6 +18,7 @@ import {
   isComplete,
   markComplete,
   shownFileName,
+  shownPieces,
   prepareStaging,
   publishStaged,
   clearStaging,
@@ -167,11 +168,15 @@ const launch = (
         "--continue=true",
         "--allow-overwrite=false",
         "--auto-file-renaming=false",
-        "--auto-save-interval=5",
+        // How often the piece map can change; the file it is in is small.
+        "--auto-save-interval=1",
         "--file-allocation=none",
-        "--max-connection-per-server=4",
-        "--split=4",
-        "--min-split-size=16M",
+        // Many hosts limit the speed of each connection, so the file comes in many
+        // parts at once, as many as aria2 allows. One that refuses the extra
+        // connections still sends the file over those it accepts.
+        "--max-connection-per-server=16",
+        "--split=16",
+        "--min-split-size=1M",
         "--max-tries=5",
         `--retry-wait=${options.retryWaitSeconds ?? 5}`,
         // A torrent or metalink would name further URLs and files.
@@ -223,7 +228,11 @@ const launch = (
     const progress = parseReadout(line);
     if (!progress) return;
     const name = out ?? shownFileName(staging);
-    onProgress({ ...progress, fileName: name === null ? null : sanitizeFileName(name) });
+    onProgress({
+      ...progress,
+      fileName: name === null ? null : sanitizeFileName(name),
+      pieces: shownPieces(staging),
+    });
   };
 
   const done = (async (): Promise<Outcome> => {

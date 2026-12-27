@@ -101,6 +101,8 @@ export const PendingDownload = Schema.Struct({
    * be for the player one of them shows. Gone once that is settled.
    */
   frames: Schema.optionalKey(Schema.Array(PageFrame)),
+  /** The stream is a whole video file, which can be saved without being looked up. */
+  file: Schema.optionalKey(Schema.Boolean),
   /** Taken over from Chrome, which can have it back. */
   caught: Schema.optionalKey(Schema.Boolean),
 });

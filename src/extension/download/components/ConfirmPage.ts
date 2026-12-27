@@ -15,7 +15,7 @@ import { Engine, Media } from "../../../domain/Job.ts";
 import type { Resolved } from "../../../domain/Resolve.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { Notice } from "../../../ui/Notice.ts";
-import { choice, group, takeForm } from "../../../ui/TakeForm.ts";
+import { choice, group, takeForm, WEB_PAGE } from "../../../ui/TakeForm.ts";
 import {
   categoryOf,
   downloadLabel,
@@ -38,6 +38,7 @@ import { OpenSettings } from "../../shared/commands.ts";
 import { waiting } from "../../shared/parts.ts";
 import { type PendingDownload, PendingKind, SubtitleFile } from "../../shared/Settings.ts";
 import { subtitleLabel } from "../../shared/streams.ts";
+import { suggestFileName } from "../../shared/url.ts";
 import { GetDiskSpace } from "../queries/GetDiskSpace.ts";
 import { ListCategories } from "../queries/ListCategories.ts";
 import { LookupPage, pageCookies } from "../queries/LookupPage.ts";
@@ -235,8 +236,9 @@ const unknownFile = (suggestedName: string): Resolved => ({
 const Props = Schema.Struct({
   pendingId: Schema.String,
   url: Schema.String,
-  /** A link may be downloaded as a file when it cannot be looked up; nothing else may. */
   kind: PendingKind,
+  /** A link or a video file may be downloaded as it is when it cannot be looked up; nothing else may. */
+  canBeFile: Schema.Boolean,
   /** The name in the address, for a link that cannot be looked up; a stream's page's title. */
   suggestedName: Schema.String,
   /** The separate subtitle files the page loaded with a stream. */
@@ -249,7 +251,7 @@ const Props = Schema.Struct({
 
 /**
  * A stream has no name of its own, or a meaningless one such as `master`: its
- * page's title is better. A plugin may find a file instead, which keeps its ending.
+ * page's title is better. A file keeps its ending.
  */
 const namedAfterPage = (found: Resolved, title: string): Resolved => {
   if (title === "") return found;
@@ -317,7 +319,8 @@ const form = (
 ) => {
   const resolved = props.kind === "stream" ? namedAfterPage(found, props.suggestedName) : found;
   const media = mediaOf(model, resolved, props.url);
-  const files = resolved.engine === "ytdlp" && media.kind === "video" ? props.subtitleFiles : [];
+  // Only sound taken out of a video has no use for them.
+  const files = resolved.engine === "aria2" || media.kind === "video" ? props.subtitleFiles : [];
   const chosenFiles = files.filter((file) => isTicked(file, model.toggledFiles));
   const fileName = model.fileName ?? suggestedNameOf(resolved);
   const clues = { resolved, media, fileName };
@@ -365,6 +368,13 @@ const form = (
           onSubtitle: (subtitle) => ConfirmPageMessage.ToggledSubtitle(subtitle),
         }),
       ),
+      props.kind === "page" && WEB_PAGE.test(resolved.file?.contentType ?? "")
+        ? h.p
+            .class(HINT)
+            .children(
+              "If it plays a video, turn on Find streams in the settings, play the video, and pick it in Hoard's popup.",
+            )
+        : null,
       files.length === 0 ? null : subtitleFilesChoice(h, files, chosenFiles, sending),
       props.cookieAccess
         ? null
@@ -474,7 +484,7 @@ export const ConfirmPageNoDeps = Html.component({
             busy: h.isRunning(RetryLookup),
             onClick: ConfirmPageMessage.ClickedRetry(),
           }),
-          props.kind === "link"
+          props.canBeFile
             ? button(h, {
                 kind: "text",
                 label: "Download as a file",
@@ -500,7 +510,7 @@ export const ConfirmPageNoDeps = Html.component({
             h,
             model,
             props,
-            unknownFile(props.suggestedName),
+            unknownFile(props.kind === "stream" ? suggestFileName(props.url) : props.suggestedName),
             categories,
             freeBytes,
             sending,

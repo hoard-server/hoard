@@ -171,7 +171,7 @@ const details = (
             ? null
             : h.span.class("text-2xl font-semibold tabular-nums").children(`${percent}%`),
         ),
-      meter(h, { label: "Download progress", percent, state }),
+      meter(h, { label: "Download progress", percent, state, pieces: job.pieces }),
       h.p
         .class(`flex flex-wrap justify-between gap-x-4 tabular-nums ${HINT}`)
         .children(

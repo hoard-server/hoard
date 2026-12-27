@@ -92,6 +92,13 @@
       "when": 1798316822840,
       "tag": "0012_plugin_log",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798413719573,
+      "tag": "0013_job_pieces",
+      "breakpoints": true
     }
   ]
 }

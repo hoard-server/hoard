@@ -1,6 +1,6 @@
 /**
- * What a tab's player asked for: the addresses of HLS and DASH streams and of
- * separate subtitle files, told from the answers Chrome saw. Only rules here,
+ * What a tab's player asked for: the addresses of HLS and DASH streams, of
+ * whole video files and of separate subtitle files, told from the answers Chrome saw. Only rules here,
  * no browser APIs, so the service worker stays small.
  */
 import type { SentHeaders } from "./Settings.ts";
@@ -8,7 +8,7 @@ import type { SentHeaders } from "./Settings.ts";
 import { withoutMediaExtension } from "../../domain/mediaName.ts";
 
 /** What an address leads to. */
-export type StreamKind = "hls" | "dash" | "subtitle";
+export type StreamKind = "hls" | "dash" | "video" | "subtitle";
 
 /** A found address as kept: with the page the tab showed, and when. */
 export interface NotedStream extends FoundStream {
@@ -35,6 +35,8 @@ export interface FoundStream {
   readonly sent?: SentHeaders;
   /** A subtitle's format, as {@link subtitleFormat} told it. */
   readonly format?: SubtitleFormat;
+  /** A video file's size, when its answer said. */
+  readonly bytes?: number;
 }
 
 /** What tells a found address from the same one that another frame asked for. */
@@ -95,6 +97,43 @@ export const classify = (url: string, contentType: string | undefined): StreamKi
     BY_CONTENT_TYPE.get(type) ??
     null;
   return kind === "subtitle" && PREVIEWS.test(address.pathname) ? null : kind;
+};
+
+/** Path endings of video files, for servers that do not name the type. */
+const VIDEO_FILE = /\.(?:mp4|m4v|webm|mkv|mov|ogv)$/i;
+
+/** Smaller ones are the clips of menus, previews and advertisements. */
+const MIN_VIDEO_BYTES = 1_000_000;
+
+/**
+ * Whether an answer is a whole video file. Ask only about what a `<video>`
+ * itself loaded: a script that loads video loads the pieces of a stream.
+ *
+ * @param bytes - The file's size, `null` when the answer did not say.
+ */
+export const isVideoFile = (
+  url: string,
+  contentType: string | undefined,
+  bytes: number | null,
+): boolean => {
+  const address = URL.parse(url);
+  if (address === null || !/^https?:$/.test(address.protocol) || url.length > MAX_URL) return false;
+  if (bytes !== null && bytes < MIN_VIDEO_BYTES) return false;
+  const type = contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (type.startsWith("video/")) return true;
+  return (
+    /^(?:|(?:application|binary)\/octet-stream)$/.test(type) && VIDEO_FILE.test(address.pathname)
+  );
+};
+
+/** A file's whole size: a player mostly asks for a part, whose answer names both. */
+export const wholeSize = (
+  contentRange: string | undefined,
+  contentLength: string | undefined,
+  partial: boolean,
+): number | null => {
+  const said = partial ? /\/(\d+)\s*$/.exec(contentRange ?? "")?.[1] : contentLength;
+  return said !== undefined && /^\d+$/.test(said) ? Number(said) : null;
 };
 
 /** The format of a subtitle: its path's ending, else its answer's `Content-Type`, else WebVTT. */
@@ -164,7 +203,7 @@ export const movedTo = (
 
 /** What to offer from the addresses a tab loaded. */
 export interface Offered {
-  /** The address each player started from, which has every quality. */
+  /** The address each player started from, which has every quality, and every video file. */
   readonly streams: ReadonlyArray<FoundStream>;
   /** The rest: mostly the single qualities a player loads after it. */
   readonly others: ReadonlyArray<FoundStream>;
@@ -193,7 +232,7 @@ const PIECES = 3;
 /**
  * Sorts a tab's addresses. A player loads its stream's main address first and
  * then its qualities, from the same frame and host, so the first of each is
- * offered and the later ones are kept apart. An address several frames asked
+ * offered and the later ones are kept apart. Video files are each their own. An address several frames asked
  * for is offered once, as the first of them had it.
  */
 export const offer = (found: ReadonlyArray<FoundStream>): Offered => {
@@ -204,7 +243,8 @@ export const offer = (found: ReadonlyArray<FoundStream>): Offered => {
   for (const one of found) {
     if (one.kind === "subtitle") continue;
     const player = `${one.frameId} ${one.kind} ${new URL(one.url).host}`;
-    if (!listed.has(one.url)) (seen.has(player) ? others : streams).push(one);
+    const quality = one.kind !== "video" && seen.has(player);
+    if (!listed.has(one.url)) (quality ? others : streams).push(one);
     listed.add(one.url);
     seen.add(player);
   }

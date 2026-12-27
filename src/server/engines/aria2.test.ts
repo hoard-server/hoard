@@ -494,13 +494,14 @@ describe("files", () => {
 
 describe("pause, restart and remove", () => {
   const SIZE = 3_000_000;
-  const slow = (extra = "") => url(`/file/slow.bin?size=${SIZE}&rate=600000${extra}`);
+  const slow = (extra: string, rate: number) =>
+    url(`/file/slow.bin?size=${SIZE}&rate=${rate}${extra}`);
   const ranges = () => fixture.seen.flatMap(({ headers }) => headers.range ?? []);
 
   /** Starts a slow download and waits until part of it has arrived. */
-  const startSlow = async (options: ReturnType<typeof setup>, extra = "") => {
+  const startSlow = async (options: ReturnType<typeof setup>, rate = 600_000, extra = "") => {
     const jobs = options.start();
-    const job = await jobs.run((service) => service.create(request(slow(extra)), CREATOR));
+    const job = await jobs.run((service) => service.create(request(slow(extra, rate)), CREATOR));
     await jobs.until(job.id, (next) => next.doneBytes > 500_000);
     return { jobs, id: job.id };
   };
@@ -515,6 +516,21 @@ describe("pause, restart and remove", () => {
     await jobs.run((service) => service.remove(id, { deleteFile: false }));
   });
 
+  test("comes in several parts at once, and says which have arrived", async () => {
+    const test = setup();
+    // Slower than the others: aria2 writes down what it has only once a second.
+    const { jobs, id } = await startSlow(test, 200_000);
+    // Something is there after a gap, so it does not come from head to tail alone.
+    const job = await jobs.until(id, (next) => /[1-9a-f]0+[1-9a-f]/.test(next.pieces ?? ""));
+    expect(job.pieces).toMatch(/^[0-9a-f]{100}$/);
+    expect(ranges().length).toBeGreaterThan(0);
+    const done = await jobs.until(id, (next) => next.state === "done");
+    expect(done.pieces).toBeUndefined();
+    expect(Bun.SHA256.hash(test.file("slow.bin"), "hex")).toBe(
+      Bun.SHA256.hash(content(SIZE), "hex"),
+    );
+  });
+
   test("pause keeps the partial file and resume continues it", async () => {
     const test = setup();
     const { jobs, id } = await startSlow(test);
@@ -522,7 +538,7 @@ describe("pause, restart and remove", () => {
 
     expect(aria2Processes()).toEqual([]);
     expect(readdirSync(test.staging(id)).sort()).toEqual(["slow.bin", "slow.bin.aria2"]);
-    expect(ranges()).toEqual([]);
+    fixture.seen.length = 0;
 
     await jobs.run((service) => service.resume(id));
     await jobs.until(id, (next) => next.state === "done");
@@ -534,7 +550,7 @@ describe("pause, restart and remove", () => {
 
   test("a server without ranges starts over on resume", async () => {
     const test = setup();
-    const { jobs, id } = await startSlow(test, "&norange=1");
+    const { jobs, id } = await startSlow(test, 600_000, "&norange=1");
     await jobs.run((service) => service.pause(id));
     await jobs.run((service) => service.resume(id));
     const job = await jobs.until(id, (next) => next.state === "done" || next.state === "failed");
@@ -583,6 +599,7 @@ describe("pause, restart and remove", () => {
     expect(limits()).toEqual(["200000"]);
 
     test.settings.control.current = { ...test.settings.control.current, downloadSpeedLimit: null };
+    fixture.seen.length = 0;
     expect(await jobs.run((service) => service.restartRunning("all"))).toBe(1);
     // The restart returns once the new aria2 is forked, not once it runs. The old one
     // has stopped by now, so it stores no more progress: bytes past this count can

@@ -4,6 +4,8 @@
  * instead of jumping (`.meter-glide` in `ui.css`, about one poll long); a
  * transfer of unknown size sweeps a segment along the track instead.
  *
+ * A file that comes in several parts at once fills in each of its places.
+ *
  * It reads as a `progressbar` with `aria-valuenow` and a name. The glide runs
  * only while a job keeps moving: a value that comes after a stop (paused,
  * queued, a restart) draws a new fill at once, so a reset never animates
@@ -11,7 +13,7 @@
  */
 import type { Html } from "effect/ui/html";
 
-import type { Job, JobState } from "../domain/Job.ts";
+import { type Job, type JobState, PIECE_FULL } from "../domain/Job.ts";
 
 /** States whose fill glides between values: the job is moving, or just finished moving. */
 const GLIDING: ReadonlySet<JobState> = new Set(["downloading", "post-processing", "done"]);
@@ -49,6 +51,33 @@ export const clampPercent = (value: number): number =>
 export const fillTransform = (percent: number): string =>
   `translateX(${clampPercent(percent) - 100}%)`;
 
+/** The parts of the track that are filled, in percent of it; touching ones are one. */
+export const filledParts = (pieces: string): ReadonlyArray<readonly [from: number, to: number]> => {
+  const parts: Array<readonly [number, number]> = [];
+  const levels = [...pieces].map((digit) => Number.parseInt(digit, 16) / PIECE_FULL);
+  levels.forEach((level, i) => {
+    if (!(level > 0)) return;
+    // A part that goes on into the next cell began somewhere in this one, so it fills its end.
+    const begins = i > 0 && levels[i - 1] === 0 && (levels[i + 1] ?? 0) > 0;
+    const from = ((begins ? i + 1 - level : i) / pieces.length) * 100;
+    const to = ((begins ? i + 1 : i + level) / pieces.length) * 100;
+    const last = parts.at(-1);
+    if (last?.[1] === from) parts[parts.length - 1] = [last[0], to];
+    else parts.push([from, to]);
+  });
+  return parts;
+};
+
+/** The parts as one background, so a bar stays one element however many there are. */
+export const partsBackground = (parts: ReturnType<typeof filledParts>): string => {
+  const at = (percent: number) => `${Number(percent.toFixed(2))}%`;
+  const stops = parts.map(
+    ([from, to]) =>
+      `transparent ${at(from)}, var(--meter-fill) ${at(from)} ${at(to)}, transparent ${at(to)}`,
+  );
+  return `linear-gradient(to right, ${stops.join(", ")})`;
+};
+
 /** What {@link meter} draws. */
 export interface MeterOptions {
   /** The bar's accessible name, such as `Progress of ubuntu.iso`. */
@@ -57,6 +86,8 @@ export interface MeterOptions {
   readonly percent: number | null;
   /** The job's state: it tints the fill and decides the glide. */
   readonly state: JobState;
+  /** Which parts have arrived, as `Job.pieces`: they fill where they are in the file. */
+  readonly pieces?: string | undefined;
   /** A thinner bar, for a table row. */
   readonly thin?: boolean;
 }
@@ -77,13 +108,24 @@ export const meter = <M>(h: Html.H<M>, options: MeterOptions) => {
     "data-state": options.state,
     "data-indeterminate": sweeping ? "" : undefined,
   });
-  return sweeping
-    ? track.key("sweep")
-    : track.key("bar").children(
-        h.span
-          .key(fillKey(options.state))
-          .class("meter-fill", glides(options.state) && "meter-glide")
-          .attr("aria-hidden", "true")
-          .style({ transform: fillTransform(percent) }),
-      );
+  if (sweeping) return track.key("sweep");
+  const parts =
+    options.pieces === undefined || options.state === "done" ? [] : filledParts(options.pieces);
+  // Filled from its start alone, it is an ordinary bar, which glides.
+  if (parts.length > 1 || (parts[0]?.[0] ?? 0) > 0) {
+    return track.key("bar").children(
+      h.span
+        .key("pieces")
+        .class("meter-fill meter-pieces")
+        .attr("aria-hidden", "true")
+        .style({ backgroundImage: partsBackground(parts) }),
+    );
+  }
+  return track.key("bar").children(
+    h.span
+      .key(fillKey(options.state))
+      .class("meter-fill", glides(options.state) && "meter-glide")
+      .attr("aria-hidden", "true")
+      .style({ transform: fillTransform(percent) }),
+  );
 };

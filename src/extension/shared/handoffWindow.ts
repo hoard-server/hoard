@@ -134,6 +134,7 @@ export const streamHandoff = async (
     storeId,
     partitionKey,
     title: tab.title ?? "",
+    ...(stream.kind === "video" ? { file: true } : {}),
     ...(stream.sent === undefined ? {} : { sent: stream.sent }),
     subtitles,
   };

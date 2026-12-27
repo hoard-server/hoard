@@ -39,6 +39,23 @@ describe("videoTarget", () => {
     expect(videoTarget(video({ src }), RULES, found)).toEqual({ kind: "link", url: src });
   });
 
+  test("a file noted as it loaded keeps what was noted, from its own frame first", () => {
+    const src = "https://cdn.example/film.mp4";
+    const file = (frameId: number): FoundStream => ({ ...stream(src, frameId), kind: "video" });
+    const [other, own] = [file(2), file(4)];
+    expect(videoTarget(video({ src, frameId: 4 }), RULES, [other, own])).toEqual({
+      kind: "stream",
+      stream: own,
+    });
+  });
+
+  test("a video that plays no file is not the file another one plays", () => {
+    const ad: FoundStream = { ...stream("https://ads.example/ad.mp4"), kind: "video" };
+    const own = stream("https://cdn.example/a.m3u8");
+    expect(videoTarget(video(), RULES, [own, ad])).toEqual({ kind: "stream", stream: own });
+    expect(videoTarget(video(), RULES, [ad])).toMatchObject({ kind: "page" });
+  });
+
   test("not a stream of the page that replaced the pressed one", () => {
     const next = { ...stream("https://cdn.example/a.m3u8", 4), documentId: "next" };
     const pressed = video({ frameId: 4, documentId: "pressed" });

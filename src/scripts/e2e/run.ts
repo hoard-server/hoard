@@ -451,6 +451,34 @@ const findStream = async (context: BrowserContext, base: string, url: string): P
   for (const page of [window, site, popup]) await page.close();
 };
 
+/**
+ * Opens a page whose player, a frame in a frame on another host, plays a plain
+ * video file, and downloads that from the popup. "Find streams" is on already.
+ */
+const findFile = async (context: BrowserContext, base: string, url: string): Promise<void> => {
+  const site = await context.newPage();
+  await site.goto(url);
+  await site
+    .frameLocator("iframe")
+    .frameLocator("iframe")
+    .locator("body[data-loaded]")
+    .waitFor({ timeout: 10_000 });
+  const popup = await context.newPage();
+  await popup.goto(`${base}/popup/index.html`);
+  // The popup opened as a page asks for the active tab, which must be the site's.
+  await site.bringToFront();
+  await popup.reload();
+  const opened = context.waitForEvent("page", { timeout: 10_000 });
+  await popup.getByRole("button", { name: "Download film.mp4" }).click({ timeout: 10_000 });
+  const window = await opened;
+  await window.getByRole("checkbox", { name: "ENG.srt", checked: true }).waitFor({
+    timeout: 60_000,
+  });
+  await window.getByRole("button", { name: /^(Download|Start)/ }).click();
+  await window.getByRole("status").filter({ hasText: "Done" }).waitFor({ timeout: 60_000 });
+  for (const page of [window, site, popup]) await page.close();
+};
+
 /** Waits until the page's title, which Chrome shows on the window, reads `title`. */
 const titled = (page: Page, title: string) =>
   page.waitForFunction((expected) => document.title === expected, title, { timeout: 10_000 });
@@ -556,6 +584,12 @@ const scenario = async (workdir: string, tools: Tools) => {
         { cwd: workdir },
       );
       if (cut.exitCode !== 0) fail("ffmpeg could not cut the clip into a stream");
+      // The same clip, as large as a film rather than a preview: MP4 allows an empty box at its end.
+      const film = join(workdir, "film.mp4");
+      const padding = Buffer.alloc(1_500_000);
+      padding.writeUInt32BE(padding.length, 0);
+      padding.write("free", 4, "latin1");
+      await Bun.write(film, new Blob([await Bun.file(clip).arrayBuffer(), padding]));
       mediaSite = Bun.serve({
         port: 0,
         hostname: "127.0.0.1",
@@ -580,6 +614,38 @@ const scenario = async (workdir: string, tools: Tools) => {
                 document.body.dataset.loaded = "";
               </script></body></html>`,
             );
+          }
+          // A player two frames deep, which plays a file that is only had with its token.
+          const other = `http://localhost:${mediaSite?.port}/player`;
+          if (pathname === "/player/page.html") {
+            return html(
+              `<html><head><title>E2E show | 127.0.0.1</title></head><body><iframe src="${other}/outer.html"></iframe></body></html>`,
+            );
+          }
+          if (pathname === "/player/outer.html") {
+            return html(`<iframe src="${other}/inner.html"></iframe>`);
+          }
+          if (pathname === "/player/inner.html") {
+            return html(
+              `<body><video src="film.mp4?verify=1"></video><script type="module">
+                await fetch("ENG.srt");
+                const video = document.querySelector("video");
+                if (video.readyState < 1) {
+                  await new Promise((done) => video.addEventListener("loadedmetadata", done));
+                }
+                document.body.dataset.loaded = "";
+              </script></body>`,
+            );
+          }
+          if (pathname === "/player/ENG.srt") {
+            return new Response(SUBTITLES, {
+              headers: { "content-type": "application/octet-stream" },
+            });
+          }
+          if (pathname === "/player/film.mp4") {
+            return new URL(request.url).searchParams.get("verify") === "1"
+              ? new Response(Bun.file(film), { headers: { "content-type": "video/mp4" } })
+              : new Response("", { status: 403 });
           }
           // The stream is on another host, which answers only a request that says it is the player's.
           const player = `http://127.0.0.1:${mediaSite?.port}`;
@@ -1120,6 +1186,18 @@ const scenario = async (workdir: string, tools: Tools) => {
         fail("the stream's subtitles were not saved beside it");
       }
       step("a stream found on a page is saved from the popup, with its subtitles beside it");
+
+      await findFile(context, base, `http://127.0.0.1:${mediaSite.port}/player/page.html`);
+      // Named without the site's own name, which the page's title ends with.
+      const show = join(downloads, "Video/E2E show");
+      if (!existsSync(`${show}.mp4`)) fail("the video file was not saved under its page's title");
+      for (let tries = 0; tries < 50 && !existsSync(`${show}.ENG.srt`); tries += 1) {
+        await Bun.sleep(200);
+      }
+      if ((await Bun.file(`${show}.ENG.srt`).text()) !== SUBTITLES) {
+        fail("the video file's subtitle was not saved beside it");
+      }
+      step("a video file in a player's frame is saved from the popup, with its subtitle beside it");
 
       const pressed = await pressVideoButton(context, base, pageUrl);
       await pressed.getByRole("button", { name: /^(Download|Start) / }).waitFor();

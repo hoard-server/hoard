@@ -5,7 +5,16 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import type { JobState } from "../domain/Job.ts";
-import { clampPercent, fillKey, fillTransform, glides, meter, percentOf } from "./Meter.ts";
+import {
+  clampPercent,
+  filledParts,
+  fillKey,
+  fillTransform,
+  glides,
+  meter,
+  partsBackground,
+  percentOf,
+} from "./Meter.ts";
 
 const STATES: ReadonlyArray<JobState> = [
   "queued",
@@ -20,7 +29,11 @@ const STATES: ReadonlyArray<JobState> = [
 /** One bar, as its props say. */
 const Sample = Html.component({
   name: "Sample",
-  props: Schema.Struct({ percent: Schema.NullOr(Schema.Finite), state: Schema.String }),
+  props: Schema.Struct({
+    percent: Schema.NullOr(Schema.Finite),
+    state: Schema.String,
+    pieces: Schema.optional(Schema.String),
+  }),
   model: Schema.Struct({}),
   message: Schema.Never,
 }).make({
@@ -32,6 +45,7 @@ const Sample = Html.component({
         label: "Progress of a.iso",
         percent: h.props.percent,
         state: STATES.find((one) => one === h.props.state) ?? "queued",
+        pieces: h.props.pieces,
         thin: true,
       }),
     ),
@@ -86,6 +100,56 @@ describe("meter", () => {
         yield* page.expect(fill).toHaveAttribute("class", "meter-fill");
         yield* page.expect(bar).toHaveAttribute("data-state", "paused");
       }),
+    ));
+});
+
+describe("a file in several parts", () => {
+  test("each part fills where it is, and touching ones are one", () => {
+    expect(filledParts("f0ff")).toEqual([
+      [0, 25],
+      [50, 100],
+    ]);
+    // Six fifteenths of the second half.
+    expect(filledParts("06")).toEqual([[50, 70]]);
+    // One that starts within a cell is not torn from the rest of it.
+    expect(filledParts("03f0")).toEqual([[45, 75]]);
+    expect(filledParts("0000")).toEqual([]);
+    expect(partsBackground([[50, 70]])).toBe(
+      "linear-gradient(to right, transparent 50%, var(--meter-fill) 50% 70%, transparent 70%)",
+    );
+  });
+
+  test("the bar shows them, with the same value for a screen reader", () =>
+    run(
+      Effect.gen(function* () {
+        const props = { percent: 50, state: "downloading", pieces: "f0f0" };
+        const page = yield* HtmlPlay.make(Sample, props);
+        yield* page.expect(fill).toHaveAttribute("class", "meter-fill meter-pieces");
+        yield* page.expect(bar).toHaveAttribute("aria-valuenow", "50");
+      }),
+    ));
+
+  test("one part from the start, or a finished file, is the ordinary bar", () =>
+    run(
+      Effect.gen(function* () {
+        const head = yield* HtmlPlay.make(Sample, {
+          percent: 40,
+          state: "downloading",
+          pieces: "f900",
+        });
+        yield* head.expect(fill).toHaveAttribute("class", "meter-fill meter-glide");
+      }),
+    ).then(() =>
+      run(
+        Effect.gen(function* () {
+          const done = yield* HtmlPlay.make(Sample, {
+            percent: 100,
+            state: "done",
+            pieces: "f0f0",
+          });
+          yield* done.expect(fill).toHaveAttribute("style", "transform:translateX(0%)");
+        }),
+      ),
     ));
 });
 

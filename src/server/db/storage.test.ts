@@ -65,6 +65,7 @@ const record = (id: string, fields: Partial<JobRecord> = {}): JobRecord => ({
   sizeBytes: null,
   doneBytes: 0,
   speedBps: 0,
+  pieces: null,
   error: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   referer: "https://example.com/",

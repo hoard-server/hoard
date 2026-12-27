@@ -123,6 +123,10 @@ const toJob = (record: JobRecord | ListedJob): Job => ({
   sizeBytes: record.sizeBytes,
   doneBytes: record.doneBytes,
   speedBps: record.speedBps,
+  // A finished file is whole, and a failed one is gone.
+  ...(record.pieces === null || record.state === "done" || record.state === "failed"
+    ? {}
+    : { pieces: record.pieces }),
   error: record.error,
   createdAt: record.createdAt,
   createdBy: record.createdBy,
@@ -337,10 +341,12 @@ export const jobCoreLayer = (
         sizeBytes,
         doneBytes,
         speedBps,
+        pieces,
       }: EngineProgress) => ({
         ...(phase === undefined ? {} : { state: phase }),
         doneBytes,
         speedBps,
+        ...(pieces === undefined ? {} : { pieces }),
         ...(fileName === null ? {} : { fileName }),
         ...(sizeBytes === null ? {} : { sizeBytes }),
       });
@@ -839,6 +845,7 @@ export const jobCoreLayer = (
               sizeBytes: null,
               doneBytes: 0,
               speedBps: 0,
+              pieces: null,
               error: null,
               createdAt: new Date().toISOString(),
               referer: originOnly(input.referer),

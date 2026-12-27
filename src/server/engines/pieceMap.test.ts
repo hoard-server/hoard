@@ -1,0 +1,84 @@
+import { describe, expect, test } from "bun:test";
+
+import { PIECE_CELLS } from "../../domain/Job.ts";
+import { pieceMap } from "./pieceMap.ts";
+
+const MB = 1024 * 1024;
+
+/** A control file as aria2 writes one. */
+const control = (
+  total: number,
+  whole: ReadonlyArray<number>,
+  partial: ReadonlyArray<{ readonly index: number; readonly blocks: number }> = [],
+  version = 1,
+): Uint8Array => {
+  const field = (count: number, set: ReadonlyArray<number>) => {
+    const bits = Buffer.alloc(Math.ceil(count / 8));
+    for (const i of set) bits[i >> 3] = (bits[i >> 3] ?? 0) | (0x80 >> (i & 7));
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(bits.length);
+    return Buffer.concat([length, bits]);
+  };
+  const head = Buffer.alloc(30);
+  head.writeUInt16BE(version, 0);
+  head.writeUInt32BE(MB, 10);
+  head.writeBigUInt64BE(BigInt(total), 14);
+  const count = Buffer.alloc(4);
+  count.writeUInt32BE(partial.length);
+  return Buffer.concat([
+    head,
+    field(Math.ceil(total / MB), whole),
+    count,
+    ...partial.flatMap(({ index, blocks }) => {
+      const place = Buffer.alloc(8);
+      place.writeUInt32BE(index, 0);
+      place.writeUInt32BE(MB, 4);
+      return [
+        place,
+        field(
+          64,
+          Array.from({ length: blocks }, (_, i) => i),
+        ),
+      ];
+    }),
+  ]);
+};
+
+describe("pieceMap", () => {
+  test("shows whole pieces where they are, and how much there is of the others", () => {
+    const map = pieceMap(control(100 * MB, [0, 1, 50], [{ index: 75, blocks: 32 }]));
+    expect(map).toHaveLength(PIECE_CELLS);
+    expect(map).toBe(`ff${"0".repeat(48)}f${"0".repeat(24)}7${"0".repeat(24)}`);
+  });
+
+  test("spreads a piece over the cells it covers, and ends with the file", () => {
+    // Ten pieces, the last one short: ten cells each.
+    const total = 10 * MB - 1000;
+    expect(pieceMap(control(total, [9]))).toMatch(/^0{90}[1-9a-e]f{9}$/);
+    expect(
+      pieceMap(
+        control(
+          total,
+          Array.from({ length: 10 }, (_, i) => i),
+        ),
+      ),
+    ).toBe("f".repeat(100));
+    expect(pieceMap(control(total, []))).toBe("0".repeat(100));
+  });
+
+  test("several pieces share a cell of a large file, which is full only with all of them", () => {
+    const total = 1000 * MB;
+    expect(pieceMap(control(total, [0]))?.[0]).toBe("1");
+    expect(pieceMap(control(total, [0, 1, 2, 3, 4, 5, 6, 7, 8]))?.[0]).toBe("d");
+    expect(pieceMap(control(total, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))?.[0]).toBe("f");
+  });
+
+  test("is nothing for a file cut short, of another version or of unknown size", () => {
+    const whole = control(100 * MB, [0], [{ index: 5, blocks: 3 }]);
+    for (const length of [0, 5, 20, 36, whole.length - 1]) {
+      expect(pieceMap(whole.subarray(0, length))).toBeNull();
+    }
+    expect(pieceMap(control(100 * MB, [0], [], 2))).toBeNull();
+    expect(pieceMap(control(0, []))).toBeNull();
+  });
+});

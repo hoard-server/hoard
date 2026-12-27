@@ -23,7 +23,7 @@ export type VideoTarget =
 
 /**
  * A site known for its videos is looked up by its page, which offers every
- * quality. Elsewhere it is the video's own file, else a stream its frame loaded,
+ * quality. Elsewhere it is the video's own file, with what was noted as it loaded, else a stream its frame loaded,
  * else one the tab loaded, and as a last try the page.
  */
 export const videoTarget = (
@@ -36,7 +36,6 @@ export const videoTarget = (
   for (const url of [frameUrl, pageUrl]) {
     if (onSite(rules.pageSites, url)) return { kind: "page", url };
   }
-  if (/^https?:/i.test(src)) return { kind: "link", url: src };
   // One of the page that came after has that page's cookies.
   const there = found.filter(
     (one) =>
@@ -45,7 +44,14 @@ export const videoTarget = (
       documentId === undefined ||
       one.documentId === documentId,
   );
-  const own = offer(there.filter((one) => one.frameId === frameId));
-  const stream = own.streams.at(-1) ?? offer(there).streams.at(-1);
+  if (/^https?:/i.test(src)) {
+    const files = there.filter((one) => one.url === src);
+    const file = files.find((one) => one.frameId === frameId) ?? files[0];
+    return file === undefined ? { kind: "link", url: src } : { kind: "stream", stream: file };
+  }
+  // This one plays no file, so a file is another video, such as an advertisement.
+  const pieced = there.filter((one) => one.kind !== "video");
+  const own = offer(pieced.filter((one) => one.frameId === frameId));
+  const stream = own.streams.at(-1) ?? offer(pieced).streams.at(-1);
   return stream === undefined ? { kind: "page", url: pageUrl } : { kind: "stream", stream };
 };

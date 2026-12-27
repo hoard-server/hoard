@@ -17,7 +17,7 @@ export interface SeenRequest {
 
 /** Pause between two slices of the body, so there is time to pause and restart. */
 const SLICE_DELAY_MS = 100;
-/** Bytes written per slice: about 480 KB/s. */
+/** Bytes written per slice: about 480 KB/s, which all open connections share. */
 const SLICE_BYTES = 48 * 1024;
 
 /**
@@ -36,6 +36,8 @@ export class LoginSite {
   /** Every request to `/files/`, in order. */
   readonly seen: SeenRequest[] = [];
   private readonly server: Server;
+  /** Answers being sent now. */
+  private sending = 0;
   /** This site's own origin, known once it listens. Empty until then, which matches no referer. */
   private origin = "";
 
@@ -102,12 +104,15 @@ export class LoginSite {
       "content-type": "application/octet-stream",
       ...(range ? { "content-range": `bytes ${at}-${end - 1}/${this.data.length}` } : {}),
     });
+    this.sending += 1;
     while (at < end && !response.destroyed) {
-      await Bun.sleep(SLICE_DELAY_MS);
+      // However many parts a client asks for, the file takes as long.
+      await Bun.sleep(SLICE_DELAY_MS * this.sending);
       const next = Math.min(at + SLICE_BYTES, end);
       response.write(this.data.subarray(at, next));
       at = next;
     }
+    this.sending -= 1;
     response.end();
   }
 }

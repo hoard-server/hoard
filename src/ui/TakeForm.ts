@@ -421,7 +421,7 @@ const videoDetails = <M>(h: Html.H<M>, options: TakeFormOptions<M>) => {
 };
 
 /** A content type that is a web page rather than a file. */
-const WEB_PAGE = /^(?:text\/html|application\/xhtml\+xml)$/i;
+export const WEB_PAGE = /^(?:text\/html|application\/xhtml\+xml)$/i;
 
 /** The file's name, size, type, host and whether it resumes. */
 const fileSummary = <M>(
