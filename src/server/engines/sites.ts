@@ -51,9 +51,6 @@ export interface Sites {
   find(request: SiteRequest): Effect.Effect<SiteMedia | null, SiteFailed>;
 }
 
-/** A shorter cookie is a word like `1` or `en`, not a secret. */
-const SECRET_LENGTH = 5;
-
 const decodeMedia = Schema.decodeUnknownOption(PluginMedia);
 
 /** What an address ends with, to tell its file from others. */
@@ -132,10 +129,7 @@ export const makeSites = (
           const via = new URL(session.url);
           via.username = session.user;
           via.password = session.password;
-          const secrets = [session.password, ...cookies.map(({ value }) => value)]
-            .filter((secret) => secret.length >= SECRET_LENGTH)
-            // The longest first: one may be a part of another.
-            .toSorted((one, other) => other.length - one.length);
+          const secrets = [session.password, ...cookies.map(({ value }) => value)];
           try {
             return await askPlugin({
               script: plugin.script,

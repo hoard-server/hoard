@@ -84,6 +84,24 @@ describe("running a plugin", () => {
     );
   });
 
+  test("a short secret goes where it stands by itself, and a longer one goes whole", async () => {
+    let said = "";
+    const call = {
+      secrets: ["", "12", "1234", "$1.", "1234-long"],
+      onSaid: (text: string) => void (said = text),
+    };
+    await ask(`console.error("pin=1234, 12345 of 12; 1234-long $1."); ${reply("result: 1")}`, call);
+    expect(said).toBe("pin=…, 12345 of …; … …");
+  });
+
+  test("many addresses in a row do not hold Hoard up", async () => {
+    let said = "";
+    const onSaid = (text: string) => void (said = text);
+    const code = `console.error("https://x/".repeat(60_000)); ${reply("result: 1")}`;
+    expect(await timed(() => ask(code, { onSaid }))).toBeLessThan(3000);
+    expect(said).toBe("https://x/".repeat(30));
+  });
+
   test("one that hangs is stopped", async () => {
     const code = "await new Promise((done) => setTimeout(done, 60_000));";
     expect(await timed(() => ask(code, { timeoutMs: 500 }).catch(() => null))).toBeLessThan(5000);

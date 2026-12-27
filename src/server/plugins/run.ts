@@ -42,6 +42,25 @@ const MAX_REASON = 300;
 /** Nothing listens there, so a plugin sent to it reaches nobody. */
 const NOWHERE = "http://127.0.0.1:9";
 
+/** A shorter one, such as a cookie's `1` or `en`, also turns up inside other words. */
+const SECRET_LENGTH = 5;
+
+/** `text` without `secret`; a short one only where it stands by itself. */
+const without = (text: string, secret: string): string =>
+  secret.length >= SECRET_LENGTH
+    ? text.replaceAll(secret, "…")
+    : text.replace(
+        new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(secret)}(?![\\p{L}\\p{N}])`, "gu"),
+        "…",
+      );
+
+/** A word up to the query or fragment of the address in it. */
+const withoutQuery = (word: string): string => {
+  const address = word.search(/https?:\/\//);
+  const end = address < 0 ? -1 : word.slice(address).search(/[?#]/);
+  return end < 0 ? word : word.slice(0, address + end);
+};
+
 /**
  * A plugin's words, on one line, without `secrets`, logins and the query
  * strings of addresses, which can hold tokens. Shortened last: half a secret
@@ -49,11 +68,15 @@ const NOWHERE = "http://127.0.0.1:9";
  */
 const plain = (text: string, secrets: ReadonlyArray<string> = []): string =>
   secrets
-    .reduce((left, secret) => left.replaceAll(secret, "…"), text)
+    .filter((secret) => secret !== "")
+    // The longest first: one may be a part of another.
+    .toSorted((one, other) => other.length - one.length)
+    .reduce(without, text)
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
     .replace(/\/\/[^\s/@]+@/g, "//")
-    .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, "$1")
+    // By word: one pattern for the whole address takes minutes on many of them in a row.
+    .replace(/\S+/g, withoutQuery)
     // Of an address without its host too, such as `/api?token=…`.
     .replace(/[?#]\S*/g, (query) => (query.includes("=") ? "" : query))
     .trim()

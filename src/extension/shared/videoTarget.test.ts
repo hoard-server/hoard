@@ -39,6 +39,14 @@ describe("videoTarget", () => {
     expect(videoTarget(video({ src }), RULES, found)).toEqual({ kind: "link", url: src });
   });
 
+  test("not a stream of the page that replaced the pressed one", () => {
+    const next = { ...stream("https://cdn.example/a.m3u8", 4), documentId: "next" };
+    const pressed = video({ frameId: 4, documentId: "pressed" });
+    expect(videoTarget(pressed, RULES, [next])).toEqual({ kind: "page", url: pressed.pageUrl });
+    const own = { ...next, documentId: "pressed" };
+    expect(videoTarget(pressed, RULES, [own, next])).toEqual({ kind: "stream", stream: own });
+  });
+
   test("then the newest stream of its frame, else of the tab, else the page", () => {
     const own = stream("https://cdn.example/own.m3u8", 4);
     const other = stream("https://ads.example/ad.m3u8");

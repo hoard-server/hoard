@@ -146,7 +146,9 @@ reviews:
         bound only when GitHub's API gives their digest, which the dialog does not tell apart. What is new comes from the same API
         and is best effort: without it the install goes on. The plugin log leaves out the
         cookies' values, the proxy's password and what follows a `?` with an `=` as far as they
-        can be found in the text, before it is shortened. Other words a plugin prints are its
+        can be found in the text, before it is shortened; one of under five characters only where
+        it stands by itself. A removal deletes the log first, so that one that fails can be asked for
+        again: when deleting the folder then fails, the runs are gone, which is accepted. Other words a plugin prints are its
         author's choice, shown only to the admin who trusted it. A
         plugin is asked again before each attempt; a partial file is continued only for the same
         media, told by the plugin's id for it, else by its address without the query. The bytes

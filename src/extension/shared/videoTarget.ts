@@ -8,6 +8,8 @@ export interface PressedVideo {
   /** What it plays: an address, a `blob:` of the page's own making, or empty. */
   readonly src: string;
   readonly frameId: number;
+  /** The document it was pressed in; the frame may show another by now. */
+  readonly documentId?: string | undefined;
   /** The document the video is in. */
   readonly frameUrl: string;
   /** The tab's page. */
@@ -29,13 +31,21 @@ export const videoTarget = (
   rules: CaptureRules,
   found: ReadonlyArray<FoundStream>,
 ): VideoTarget => {
-  const { src, frameId, frameUrl, pageUrl } = video;
+  const { src, frameId, documentId, frameUrl, pageUrl } = video;
   // A player embedded from such a site is looked up by its own address.
   for (const url of [frameUrl, pageUrl]) {
     if (onSite(rules.pageSites, url)) return { kind: "page", url };
   }
   if (/^https?:/i.test(src)) return { kind: "link", url: src };
-  const own = offer(found.filter((one) => one.frameId === frameId));
-  const stream = own.streams.at(-1) ?? offer(found).streams.at(-1);
+  // One of the page that came after has that page's cookies.
+  const there = found.filter(
+    (one) =>
+      one.frameId !== frameId ||
+      one.documentId === undefined ||
+      documentId === undefined ||
+      one.documentId === documentId,
+  );
+  const own = offer(there.filter((one) => one.frameId === frameId));
+  const stream = own.streams.at(-1) ?? offer(there).streams.at(-1);
   return stream === undefined ? { kind: "page", url: pageUrl } : { kind: "stream", stream };
 };
