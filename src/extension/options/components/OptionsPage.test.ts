@@ -669,6 +669,24 @@ describe("The video button's place", () => {
         expect(state.places).toEqual([]);
       }),
     ));
+
+  test("a reset that cannot forget them still erases the connection, and says so", () =>
+    play({ settings: SAVED, features: ON, places: [at("a.test")], placesStay: true }, ({ state }) =>
+      Effect.gen(function* () {
+        const page = yield* HtmlPlay.make(OptionsPage, PROPS);
+        yield* page.click(reset);
+        yield* page.click(role("button", { name: "Reset" }));
+        yield* page
+          .expect(
+            Locator.text(
+              "Settings reset to defaults, except where you moved the video button: Chrome could not write the places. Remove those under Saved places.",
+            ),
+          )
+          .toExist();
+        yield* page.expect(role("textbox", { name: "Server address" })).toHaveValue("");
+        expect(Option.isNone(state.settings)).toBe(true);
+      }),
+    ));
 });
 
 describe("Capture rules", () => {

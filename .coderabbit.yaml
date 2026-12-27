@@ -629,6 +629,12 @@ reviews:
         downloads, not a compromised upstream release; that trust is accepted, as with
         `yt-dlp -U`. aria2 comes from Debian's signed packages. fetch-tools.sh reads the same
         ARG lines for development.
+    - path: "src/extension/{content,background}/**"
+      instructions: >-
+        The button on videos, settled: a kept move changes the stored places, which makes every
+        page ask for its look again, so a reply read before the move is corrected at once. A
+        move by keys is kept half a second later; removing the site in the settings within that
+        time can bring it back, which is accepted. Moves in incognito windows are never stored.
     - path: "src/extension/download/components/JobProgress.ts"
       instructions: >-
         Already checked: isFinished is true only for done, failed and cancelled, so a paused

@@ -156,8 +156,13 @@ export class ResetSettings extends Command.Service<ResetSettings>()("extension/R
           yield* access.removeApis(["downloads", "notifications"]);
           yield* rules.clear;
           yield* store.clear;
-          yield* places.clear;
-          return OptionsMessage.SucceededReset({ text: "Settings reset to defaults." });
+          // The connection is gone by now, so this is no failed reset.
+          const text = yield* Effect.match(places.clear, {
+            onSuccess: () => "Settings reset to defaults.",
+            onFailure: ({ reason }) =>
+              `Settings reset to defaults, except where you moved the video button: ${reason}. Remove those under Saved places.`,
+          });
+          return OptionsMessage.SucceededReset({ text });
         }).pipe(
           Effect.catch((error) =>
             Effect.succeed(OptionsMessage.FailedAction({ reason: `Not reset: ${error.reason}` })),

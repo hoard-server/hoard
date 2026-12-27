@@ -113,6 +113,8 @@ export interface Setup {
   readonly rules?: CaptureRules;
   /** The sites where the button on videos was moved. */
   readonly places?: ReadonlyArray<SitePlace>;
+  /** Chrome cannot clear them. */
+  readonly placesStay?: boolean;
   /** What the worker found on the tab's page. */
   readonly found?: ReadonlyArray<FoundStream>;
 }
@@ -139,6 +141,7 @@ export const testBrowser = ({
   featuresUnreadable = false,
   rules = DEFAULT_CAPTURE_RULES,
   places = [],
+  placesStay = false,
   found = [],
 }: Setup = {}) => {
   const state = {
@@ -265,7 +268,9 @@ export const testBrowser = ({
         ),
       remove: (site) =>
         Effect.sync(() => void (state.places = state.places.filter((one) => one.site !== site))),
-      clear: Effect.sync(() => void (state.places = [])),
+      clear: placesStay
+        ? Effect.fail(new BrowserError({ reason: "Chrome could not write the places" }))
+        : Effect.sync(() => void (state.places = [])),
     }),
     Layer.succeed(RulesStore, {
       load: Effect.sync(() => state.rules),
