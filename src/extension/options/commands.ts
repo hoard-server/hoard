@@ -155,8 +155,8 @@ export class ResetSettings extends Command.Service<ResetSettings>()("extension/R
           yield* features.save(NO_FEATURES);
           yield* access.removeApis(["downloads", "notifications"]);
           yield* rules.clear;
-          yield* places.clear;
           yield* store.clear;
+          yield* places.clear;
           return OptionsMessage.SucceededReset({ text: "Settings reset to defaults." });
         }).pipe(
           Effect.catch((error) =>

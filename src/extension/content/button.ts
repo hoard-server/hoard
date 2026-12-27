@@ -206,10 +206,14 @@ const start = (): void => {
 
   let look: ButtonLook | null = null;
   let pointer = { x: -1, y: -1 };
-  /** The video whose button is moved, or not yet kept: what the worker says of the spot is older. */
+  /** The video whose button is being moved, or whose move is being kept. */
   let moving: HTMLVideoElement | null = null;
-  /** Moved here but not kept, as in an incognito window: it holds until the page loads again. */
-  let ownSpot: Spot | null = null;
+  /**
+   * The last move, until the worker has kept it: what it says of the spot is
+   * older. In an incognito window it keeps none, so this holds until the page
+   * loads again.
+   */
+  let unkept: Spot | null = null;
 
   const windowSize = () => ({ width: document.documentElement.clientWidth, height: innerHeight });
 
@@ -220,16 +224,17 @@ const start = (): void => {
     if (look === null || bar === undefined || box === null) return null;
     moving = video;
     look = { ...look, spot: spotFrom({ left, top }, box, bar), moved: true };
+    unkept = look.spot;
     draw();
-    return look.spot;
+    return unkept;
   };
 
-  /** Has the spot kept for the site. */
+  /** Has the spot kept for the site, unless there was another move since. */
   const keepSpot = async (spot: Spot): Promise<void> => {
+    if (unkept !== spot) return;
     const kept = (await send<boolean>({ move: spot })) === true;
-    // Moved again meanwhile: that move is kept by itself.
-    if (look?.spot !== spot) return;
-    ownSpot = kept ? null : spot;
+    if (unkept !== spot) return;
+    if (kept) unkept = null;
     moving = null;
   };
 
@@ -357,11 +362,10 @@ const start = (): void => {
   /** Reads the settings. */
   const ask = async (): Promise<void> => {
     const next = (await send<ButtonLook | null>({ look: true })) ?? null;
-    // Before the button is made again: one moved but not yet kept stays where it is.
-    const spot = moving === null ? ownSpot : look?.spot;
     // Only another shape needs another button: one being moved, or with the focus, stays.
     if (next?.small !== look?.small || next?.movable !== look?.movable) clear();
-    look = next?.movable !== true || !spot ? next : { ...next, spot, moved: true };
+    look =
+      next?.movable !== true || unkept === null ? next : { ...next, spot: unkept, moved: true };
     draw();
   };
 
