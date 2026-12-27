@@ -8,7 +8,7 @@ import { TEST_MARKET_PLUGIN, TEST_PLUGIN } from "../../../server/testing.ts";
 import { eventually, type ServerSetup, testServer } from "../../testing.ts";
 import { InstallPlugin, ReadPlugin, SwitchPlugin } from "../commands.ts";
 import { PluginsMessage } from "./model.ts";
-import { PluginsPage, PluginsPageNoDeps, restorePlugins } from "./PluginsPage.ts";
+import { PluginsPage, PluginsPageNoDeps } from "./PluginsPage.ts";
 
 const role = HtmlLocator.role;
 const button = (name: string) => role("button", { name });
@@ -51,10 +51,11 @@ const PREVIEW: PluginPreview = {
   digest: "digest of 1.0.0",
   installed: "1.0.0",
   added: [],
+  news: [],
 };
 
 describe("the Plugins page", () => {
-  test("shows what is installed; updates it, takes it back, turns it off and removes it", () =>
+  test("shows what is installed; updates it, turns it off and removes it", () =>
     run({}, (server) =>
       Effect.gen(function* () {
         const page = yield* HtmlPlay.make(PluginsPage, { view: "installed" });
@@ -71,9 +72,6 @@ describe("the Plugins page", () => {
         yield* page.click(inDialog(button("Update")));
         yield* eventually(page.expect(inCard(PLAYER, Locator.text("1.1.0"))).toExist());
 
-        yield* page.click(inCard(PLAYER, button("Go back to 1.0.0")));
-        yield* eventually(page.expect(Locator.text(`${PLAYER} is back on 1.0.0.`)).toExist());
-
         const use = role("switch", { name: `Use ${PLAYER}` });
         yield* eventually(page.expect(use).toBeDisabled(false));
         yield* page.click(use);
@@ -88,42 +86,16 @@ describe("the Plugins page", () => {
       }),
     ));
 
-  test("installs from an address, and says at the field what is wrong with one", () =>
-    run({ plugins: [] }, () =>
-      Effect.gen(function* () {
-        const page = yield* HtmlPlay.make(PluginsPage, { view: "installed" });
-        yield* eventually(page.expect(address).toExist());
-        yield* page.click(button("Continue"));
-        yield* page.expect(address).toHaveAttribute("aria-invalid", "true");
-        yield* page.type(address, "https://a.example/x");
-        yield* page.expect(role("alert")).toHaveText("");
-        yield* page.click(button("Continue"));
-        yield* eventually(page.expect(role("alert")).toHaveText("No plugin found there."));
-
-        yield* page.type(address, ` https://github.com/${TEST_MARKET_PLUGIN.source} `);
-        yield* page.click(button("Continue"));
-        yield* eventually(
-          page.expect(role("heading", { name: `Install ${CLIPS} 0.3.0?` })).toExist(),
-        );
-        yield* page.click(inDialog(button("Install plugin")));
-        yield* eventually(page.expect(card(CLIPS)).toExist());
-        yield* page.expect(address).toHaveValue("");
-      }),
-    ));
-
   test("a check that finds nothing newer says so and asks nothing", () =>
     scene(
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(PluginsPageNoDeps, { view: "installed" });
         s.loaded("plugins", [TEST_PLUGIN])
           .click(inCard(PLAYER, button("Check for updates")))
-          .expectExact(ReadPlugin.make({ address: SOURCE ?? "" }))
+          .expectExact(ReadPlugin.make({ address: SOURCE ?? "", read: 1 }))
           .expect(inCard(PLAYER, button("Checking…")))
           .toBeDisabled()
-          .resolve(
-            ReadPlugin,
-            PluginsMessage.SucceededRead({ address: SOURCE ?? "", preview: PREVIEW }),
-          )
+          .resolve(ReadPlugin, PluginsMessage.SucceededRead({ read: 1, preview: PREVIEW }))
           .expect(role("dialog"))
           .toBeAbsent()
           .expect(role("status"))
@@ -141,7 +113,7 @@ describe("the Plugins page", () => {
           .resolve(
             ReadPlugin,
             PluginsMessage.SucceededRead({
-              address: SOURCE ?? "",
+              read: 1,
               preview: { ...PREVIEW, version: "2.0.0", tag: "v2.0.0" },
             }),
           )
@@ -181,22 +153,6 @@ describe("the Plugins page", () => {
           .toHaveText("No space.");
       }),
     ));
-
-  test("Back brings back the address typed, and nothing that was running", () => {
-    expect(
-      restorePlugins({
-        address: "a/b",
-        addressError: "No.",
-        reading: "a/b",
-        offer: PREVIEW,
-        installing: true,
-        offerError: null,
-        removing: { id: "x", name: "X" },
-        changing: { id: "x", action: "back" },
-        notice: { tone: "info", text: "x" },
-      }),
-    ).toMatchObject({ address: "a/b", reading: null, offer: null, installing: false });
-  });
 });
 
 describe("the Plugin market", () => {
@@ -214,6 +170,86 @@ describe("the Plugin market", () => {
         yield* page.click(inDialog(button("Install plugin")));
         yield* eventually(page.expect(inCard(CLIPS, button("Install"))).toBeAbsent());
         yield* page.expect(inCard(CLIPS, Locator.text("0.3.0", { exact: false }))).toExist();
+      }),
+    ));
+
+  test("Custom install takes an address, and says at the field what is wrong with one", () =>
+    run({ plugins: [] }, () =>
+      Effect.gen(function* () {
+        const page = yield* HtmlPlay.make(PluginsPage, { view: "market" });
+        yield* eventually(page.expect(card(CLIPS)).toExist());
+        yield* page.expect(address).toBeAbsent();
+        yield* page.click(button("Custom install"));
+        yield* page.click(button("Continue"));
+        yield* page.expect(address).toHaveAttribute("aria-invalid", "true");
+        yield* page.type(address, "https://a.example/x");
+        yield* page.expect(inDialog(role("alert"))).toHaveText("");
+        yield* page.click(button("Continue"));
+        yield* eventually(page.expect(role("alert")).toHaveText("No plugin found there."));
+
+        yield* page.type(address, ` https://github.com/${TEST_MARKET_PLUGIN.source} `);
+        yield* page.click(button("Continue"));
+        yield* eventually(
+          page.expect(role("heading", { name: `Install ${CLIPS} 0.3.0?` })).toExist(),
+        );
+        // One dialog at a time.
+        yield* page.expect(address).toBeAbsent();
+        yield* page.click(inDialog(button("Install plugin")));
+        yield* eventually(page.expect(inCard(CLIPS, button("Install"))).toBeAbsent());
+        yield* page.click(button("Custom install"));
+        yield* page.expect(address).toHaveValue("");
+      }),
+    ));
+
+  test("a Custom install closed while it reads opens nothing", () =>
+    scene(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(PluginsPageNoDeps, { view: "market" });
+        s.loaded("plugins", [])
+          .loaded("market", { plugins: [TEST_MARKET_PLUGIN], current: true })
+          .click(button("Custom install"))
+          .type(address, "a/b")
+          .submit(role("form", { name: "Custom install" }))
+          .expectExact(ReadPlugin.make({ address: "a/b", read: 1 }))
+          .keepPending(ReadPlugin)
+          .click(inDialog(button("Cancel")))
+          .resolve(
+            ReadPlugin,
+            PluginsMessage.SucceededRead({ read: 1, preview: { ...PREVIEW, installed: null } }),
+          )
+          .expect(role("dialog"))
+          .toBeAbsent();
+      }),
+    ));
+
+  test("a late reply to a read given up does not end the next one of the same address", () =>
+    scene(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(PluginsPageNoDeps, { view: "market" });
+        const ask = role("form", { name: "Custom install" });
+        s.loaded("plugins", [])
+          .loaded("market", { plugins: [TEST_MARKET_PLUGIN], current: true })
+          .click(button("Custom install"))
+          .type(address, "a/b")
+          .submit(ask)
+          .keepPending(ReadPlugin)
+          .click(inDialog(button("Cancel")))
+          .click(button("Custom install"))
+          .type(address, "a/b")
+          .submit(ask)
+          .keepPending(ReadPlugin)
+          .resolve(
+            ReadPlugin.make({ address: "a/b", read: 1 }),
+            PluginsMessage.FailedRead({ read: 1, status: 503, reason: "GitHub is away." }),
+          )
+          .expect(Locator.text("GitHub is away."))
+          .toBeAbsent()
+          .resolve(
+            ReadPlugin.make({ address: "a/b", read: 2 }),
+            PluginsMessage.SucceededRead({ read: 2, preview: { ...PREVIEW, installed: null } }),
+          )
+          .expect(inDialog(button("Install plugin")))
+          .toExist();
       }),
     ));
 
@@ -239,6 +275,84 @@ describe("the Plugin market", () => {
         yield* eventually(
           page.expect(Locator.text("this is the list from before", { exact: false })).toExist(),
         );
+      }),
+    ));
+});
+
+describe("a plugin's own page", () => {
+  const RUN = {
+    id: 2,
+    at: "2026-12-26T10:00:00.000Z",
+    site: "player.example",
+    jobId: "job",
+    jobName: "Show.mp4",
+    milliseconds: 1240,
+    error: null,
+    said: "",
+  };
+  const props = { view: "details", id: TEST_PLUGIN.id } as const;
+
+  test("is a click away, and shows what is new and what it did", () =>
+    run(
+      {
+        plugins: [
+          {
+            ...TEST_PLUGIN,
+            release: { version: "1.0.0", publishedAt: null, notes: "- Finds **more**" },
+          },
+        ],
+        pluginRuns: [
+          RUN,
+          { ...RUN, id: 1, jobId: null, jobName: null, error: "No video there", said: "tried two" },
+        ],
+      },
+      () =>
+        Effect.gen(function* () {
+          const overview = yield* HtmlPlay.make(PluginsPage, { view: "installed" });
+          yield* eventually(
+            overview
+              .expect(role("link", { name: PLAYER }))
+              .toHaveAttribute("href", "/settings/plugins/installed/player"),
+          );
+          yield* overview
+            .expect(role("link", { name: `Options of ${PLAYER}` }))
+            .toHaveAttribute("href", "/settings/plugins/installed/player");
+          const page = yield* HtmlPlay.make(PluginsPage, props);
+          yield* eventually(page.expect(role("heading", { name: PLAYER, level: 1 })).toExist());
+          // Said once, under the title.
+          yield* page.expect(Locator.text(TEST_PLUGIN.description ?? "")).toHaveCount(1);
+          yield* page.expect(inCard("What's new", Locator.text("Finds more"))).toExist();
+          const activity = (text: string) =>
+            page.expect(inCard("Recent activity", Locator.text(text, { exact: false })));
+          yield* eventually(activity("Show.mp4 · player.example · 1.2 s").toExist());
+          yield* activity("No video there").toExist();
+          yield* activity("Looked up").toExist();
+          yield* activity("tried two").toExist();
+        }),
+    ));
+
+  test("tells what an update brings before it is installed, and says so once removed", () =>
+    run({}, () =>
+      Effect.gen(function* () {
+        const page = yield* HtmlPlay.make(PluginsPage, props);
+        yield* eventually(page.expect(button("Check for updates")).toExist());
+        yield* eventually(
+          page.expect(Locator.text("Hoard has not asked this plugin yet.")).toExist(),
+        );
+        yield* page.click(button("Check for updates"));
+        yield* eventually(
+          page.expect(inDialog(Locator.text("Finds the video again in 1.1.0"))).toExist(),
+        );
+        yield* page.click(inDialog(button("Update")));
+        yield* eventually(
+          page
+            .expect(inCard("What's new", Locator.text("Finds the video again in 1.1.0")))
+            .toExist(),
+        );
+        yield* page.click(button(`Remove ${PLAYER}`));
+        yield* page.click(inDialog(button("Remove")));
+        yield* eventually(page.expect(Locator.text("This plugin is not installed")).toExist());
+        yield* page.expect(Locator.text(`Removed ${PLAYER}.`)).toExist();
       }),
     ));
 });

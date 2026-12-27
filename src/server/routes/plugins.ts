@@ -35,8 +35,8 @@ export const pluginSitesRoute = (access: Access) =>
  * - `POST /api/plugins` `{source, tag, digest}`: installs that release, or updates to
  *   it, when it is still what the preview with that digest showed
  * - `PATCH /api/plugins/:id` `{enabled}`: uses it, or stops using it
- * - `POST /api/plugins/:id/previous`: swaps it with the version before it
- * - `DELETE /api/plugins/:id`: deletes it
+ * - `GET /api/plugins/:id/log`: the times it was asked, newest first
+ * - `DELETE /api/plugins/:id`: deletes it and its log
  *
  * 404 for no such plugin, 409 while another change runs, 422 for something
  * that is not a plugin Hoard takes, 502 when GitHub cannot be asked or the
@@ -93,9 +93,9 @@ export const pluginRoutes = (access: Access) =>
       },
       { body: enabledBody },
     )
-    .post("/plugins/:id/previous", async ({ request, set, params, status }) => {
+    .get("/plugins/:id/log", async ({ request, set, params, status }) => {
       const result = await access.authorize({ request, set }, "admin", () =>
-        Plugins.use((plugins) => plugins.goBack(params.id)),
+        Plugins.use((plugins) => plugins.log(params.id)),
       );
       return result.ok ? result.value : status(result.code, result.body);
     })

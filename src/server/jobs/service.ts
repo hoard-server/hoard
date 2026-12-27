@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { statfs } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
@@ -867,6 +868,15 @@ export const jobCoreLayer = (
           }),
 
         get: (id) => find(id).pipe(Effect.map(toJob)),
+
+        diskSpace: Effect.tryPromise(() => statfs(downloadDir)).pipe(
+          // `bavail`: what is kept for root is not free for Hoard.
+          Effect.map(({ bavail, blocks, bsize }) => ({
+            freeBytes: bavail * bsize,
+            totalBytes: blocks * bsize,
+          })),
+          Effect.orElseSucceed(() => ({ freeBytes: null, totalBytes: null })),
+        ),
 
         log: (id) => find(id).pipe(Effect.andThen(repository.log(id))),
 

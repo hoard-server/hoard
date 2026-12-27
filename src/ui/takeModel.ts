@@ -95,6 +95,14 @@ export const containerOf = (media: Media, resolved: Resolved): ResolvedQuality["
 export const savedExtension = (media: Media, resolved: Resolved): string | null =>
   media.kind === "audio" ? (resolved.audio?.ext ?? null) : containerOf(media, resolved);
 
+/** How many bytes the download would take, as far as the lookup says; `null` when it does not. */
+export const expectedBytes = (media: Media, resolved: Resolved): number | null =>
+  resolved.engine === "aria2"
+    ? (resolved.file?.sizeBytes ?? null)
+    : media.kind === "audio"
+      ? (resolved.audio?.bytes ?? null)
+      : (qualityAt(resolved, media.maxHeight)?.bytes ?? null);
+
 /**
  * What the download button says it does: `Start download` for a file, else
  * `Download 1080p MP4`, `Download M4A`, or plainer words when the page does

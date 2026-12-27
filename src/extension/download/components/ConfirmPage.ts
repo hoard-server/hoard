@@ -38,6 +38,7 @@ import { OpenSettings } from "../../shared/commands.ts";
 import { waiting } from "../../shared/parts.ts";
 import { type PendingDownload, PendingKind, SubtitleFile } from "../../shared/Settings.ts";
 import { subtitleLabel } from "../../shared/streams.ts";
+import { GetDiskSpace } from "../queries/GetDiskSpace.ts";
 import { ListCategories } from "../queries/ListCategories.ts";
 import { LookupPage, pageCookies } from "../queries/LookupPage.ts";
 import { buildJob, buildSubtitleJob, subtitlePending } from "../services/buildJob.ts";
@@ -309,6 +310,7 @@ const form = (
   found: Resolved,
   /** `null` when they could not be read: the server picks one then. */
   categories: ReadonlyArray<Category> | null,
+  freeBytes: number | null,
   sending: boolean,
   /** Chrome is taking it back, so it must not be sent as well. */
   givingBack: boolean,
@@ -356,6 +358,7 @@ const form = (
                   chosen: categoryOf(model, categories, clues),
                   onChoose: (category) => ConfirmPageMessage.ChoseCategory({ category }),
                 },
+          freeBytes,
           disabled: sending,
           onKind: (kind) => ConfirmPageMessage.ChoseKind({ kind }),
           onHeight: (height) => ConfirmPageMessage.ChoseHeight({ height }),
@@ -406,6 +409,7 @@ export const ConfirmPageNoDeps = Html.component({
   queries: {
     lookup: { query: LookupPage, args: ({ props }) => ({ id: props.pendingId }) },
     categories: { query: ListCategories, args: () => ({}) },
+    disk: { query: GetDiskSpace, args: () => ({}) },
   },
 }).make({
   init: () => ({
@@ -456,6 +460,7 @@ export const ConfirmPageNoDeps = Html.component({
     const sending = h.isRunning(AddPage);
     const givingBack = h.isRunning(GiveBack);
     const categories = Option.getOrNull(AsyncResult.value(h.queries.categories));
+    const freeBytes = Option.getOrNull(AsyncResult.value(h.queries.disk))?.freeBytes ?? null;
     const failed = (reason: string) =>
       h.div.class("mt-5 space-y-3").children(
         Notice(h, "danger", { announce: true }).children(reason),
@@ -491,7 +496,16 @@ export const ConfirmPageNoDeps = Html.component({
             "Set the server address and API key in the settings first.",
           ),
       model.asFile
-        ? form(h, model, props, unknownFile(props.suggestedName), categories, sending, givingBack)
+        ? form(
+            h,
+            model,
+            props,
+            unknownFile(props.suggestedName),
+            categories,
+            freeBytes,
+            sending,
+            givingBack,
+          )
         : AsyncResult.matchWithError(h.queries.lookup, {
             // Chrome can have it back without waiting for the answer.
             onInitial: () =>
@@ -510,7 +524,8 @@ export const ConfirmPageNoDeps = Html.component({
               ),
             onError: ({ reason }) => failed(reason),
             onDefect: () => failed("Can't look the address up."),
-            onSuccess: ({ value }) => form(h, model, props, value, categories, sending, givingBack),
+            onSuccess: ({ value }) =>
+              form(h, model, props, value, categories, freeBytes, sending, givingBack),
           }),
     );
   },
@@ -522,6 +537,7 @@ export const ConfirmPage = ConfirmPageNoDeps.pipe(
     Layer.mergeAll(
       LookupPage.layer,
       ListCategories.layer,
+      GetDiskSpace.layer,
       RetryLookup.layer,
       AddPage.layer,
       GiveBack.layer,

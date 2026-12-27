@@ -9,6 +9,7 @@ import { categoriesOf, ListCategories } from "./categories/queries/ListCategorie
 import { CategoriesApi } from "./categories/services/CategoriesApi.ts";
 import { Downloads } from "./downloads/components/Downloads.ts";
 import { countByCategory, countByView, totalSpeed } from "./downloads/list.ts";
+import { GetDiskSpace } from "./downloads/queries/GetDiskSpace.ts";
 import { ListJobs, POLL_INTERVAL } from "./downloads/queries/ListJobs.ts";
 import { JobsApi } from "./downloads/services/JobsApi.ts";
 import { GetHealth } from "./health/queries/GetHealth.ts";
@@ -181,6 +182,12 @@ export const ShellNoDeps = Html.component({
     // Public, so it never finds the sign-in gone.
     health: { query: GetHealth, args: () => ({}) },
     jobs: { query: ListJobs, args: () => ({}), onChange: lostSession },
+    // Only where the card shows it.
+    disk: {
+      query: GetDiskSpace,
+      args: ({ model }) => (model.showSpeed && speedIsOpen(model) ? {} : undefined),
+      onChange: lostSession,
+    },
     keys: { query: ListKeys, args: () => ({}), onChange: lostSession },
     categories: { query: ListCategories, args: () => ({}), onChange: lostSession },
     settings: { query: GetSettings, args: () => ({}), onChange: lostSession },
@@ -405,6 +412,12 @@ export const ShellNoDeps = Html.component({
                   props: { view: "installed" },
                   onEmit: pageEvents,
                 }),
+              PluginDetails: ({ params: { id } }) =>
+                PluginsPage(h, {
+                  key: `plugin:${id}`,
+                  props: { view: "details", id },
+                  onEmit: pageEvents,
+                }),
               PluginMarket: () =>
                 PluginsPage(h, {
                   key: "plugin-market",
@@ -419,6 +432,7 @@ export const ShellNoDeps = Html.component({
             model.showSpeed
               ? speedCard(h, {
                   speed,
+                  disk: Option.getOrNull(AsyncResult.value(h.queries.disk)),
                   open: speedIsOpen(model),
                   limit,
                   openMenu: model.openMenu,
@@ -448,7 +462,7 @@ export const Shell = ShellNoDeps.pipe(
     Layer.mergeAll(
       SignOut.layer.pipe(Layer.provide(SessionApi.layer)),
       GetHealth.layer.pipe(Layer.provide(HealthApi.layer)),
-      ListJobs.layer.pipe(Layer.provide(JobsApi.layer)),
+      Layer.mergeAll(ListJobs.layer, GetDiskSpace.layer).pipe(Layer.provide(JobsApi.layer)),
       ListCategories.layer.pipe(Layer.provide(CategoriesApi.layer)),
       ListKeys.layer.pipe(Layer.provide(KeysApi.layer)),
       Layer.mergeAll(GetSettings.layer, SaveSettings.layer).pipe(Layer.provide(SettingsApi.layer)),

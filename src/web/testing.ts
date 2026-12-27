@@ -10,6 +10,7 @@ import { TestHost } from "effect/ui/testing";
 
 import { ApiClient } from "../client/ApiClient.ts";
 import { BUILT_IN_CATEGORIES, detectCategory } from "../domain/Category.ts";
+import type { DiskSpace } from "../domain/DiskSpace.ts";
 import {
   DEFAULT_MEDIA,
   InvalidJobState,
@@ -18,7 +19,7 @@ import {
   type JobState,
   UrlRefused,
 } from "../domain/Job.ts";
-import type { InstalledPlugin, PluginMarket } from "../domain/Plugin.ts";
+import type { InstalledPlugin, PluginMarket, PluginRun } from "../domain/Plugin.ts";
 import type { ToolList } from "../domain/Tools.ts";
 import { type App, createApp } from "../server/app.ts";
 import type { LoginLimiter } from "../server/auth/limits.ts";
@@ -32,6 +33,7 @@ import {
   fakeTools,
   memoryStorage,
   TEST_ADMIN,
+  TEST_DISK,
   TEST_ORIGIN,
   TEST_TOOLS,
 } from "../server/testing.ts";
@@ -107,7 +109,7 @@ export const EVERY_STATE: ReadonlyArray<Job> = [
  * download nothing. A finished job's file is deleted when asked, unless its id
  * is in `missing`: then it was gone already.
  */
-const seededJobs = (seed: ReadonlyArray<Job>, missing: ReadonlySet<string>) =>
+const seededJobs = (seed: ReadonlyArray<Job>, missing: ReadonlySet<string>, disk: DiskSpace) =>
   Layer.sync(Jobs, () => {
     // Insertion order is oldest first, as the list's reverse expects.
     const jobs = new Map<string, Job>([...seed].reverse().map((one) => [one.id, one]));
@@ -168,6 +170,7 @@ const seededJobs = (seed: ReadonlyArray<Job>, missing: ReadonlySet<string>) =>
           ...(error === null ? [] : [{ id: 2, at, level: "error" as const, text: error }]),
         ]),
       list: Effect.sync(() => [...jobs.values()].reverse()),
+      diskSpace: Effect.succeed(disk),
       pause: (id) => change(id, (state) => unfinished(state) && state !== "paused", "paused"),
       resume: (id) =>
         change(id, (state) => state === "paused", "queued", lastPlace([...jobs.values()])),
@@ -247,6 +250,10 @@ export interface ServerSetup {
   readonly plugins?: ReadonlyArray<InstalledPlugin>;
   /** What the plugin market answers differently. */
   readonly market?: Partial<PluginMarket>;
+  /** The log of every plugin. */
+  readonly pluginRuns?: ReadonlyArray<PluginRun>;
+  /** The room for downloads; plenty, unless given. */
+  readonly disk?: DiskSpace;
   readonly loginLimiter?: LoginLimiter;
   /** How long a bulk action waits for its answers, in ms; the real 30 s unless a test is in a hurry. */
   readonly batchDeadline?: number;
@@ -267,15 +274,17 @@ export const testServer = ({
   tools = TEST_TOOLS,
   plugins,
   market,
+  pluginRuns,
+  disk = TEST_DISK,
   loginLimiter,
   url = "/",
   batchDeadline,
 }: ServerSetup = {}) => {
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
-      seededJobs(jobs, new Set(missingFiles)),
+      seededJobs(jobs, new Set(missingFiles), disk),
       fakeTools(tools),
-      fakePlugins(plugins, market),
+      fakePlugins(plugins, market, pluginRuns),
       fakeLookup().layer,
       fresh ? emptyStorage : memoryStorage,
     ),

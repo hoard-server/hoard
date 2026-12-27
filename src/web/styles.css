@@ -289,6 +289,37 @@
     }
   }
 
+  /*
+   * A plugin's install dialog: what it is and what is new in it. On a big
+   * screen the two sit side by side, so little of either scrolls.
+   */
+  .offer-grid {
+    display: grid;
+    gap: 1rem 1.5rem;
+  }
+
+  .offer-news {
+    max-block-size: 15rem;
+    overscroll-behavior: contain;
+  }
+
+  @media (width >= 40rem) {
+    dialog.app.install-dialog {
+      inline-size: min(72rem, 100vw - 4rem);
+      max-block-size: min(56rem, 100dvh - 2rem);
+    }
+  }
+
+  @media (width >= 60rem) {
+    .offer-grid {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    }
+
+    .offer-news {
+      max-block-size: min(34rem, 100dvh - 16rem);
+    }
+  }
+
   .details-facts {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
@@ -307,6 +338,11 @@
       outline: 2px solid light-dark(#059669, #34d399);
       outline-offset: 2px;
     }
+  }
+
+  /* A page of its own has more room for it than a dialog. */
+  .plugin-log {
+    max-block-size: 32rem;
   }
 
   .log-entry {

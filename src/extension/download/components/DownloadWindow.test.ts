@@ -45,6 +45,7 @@ const oneJob = (state: JobState) => {
   return ManagedRuntime.make(
     Layer.mergeAll(
       Layer.succeed(Jobs, {
+        diskSpace: Effect.die("unused"),
         create: () => unused,
         get: () => Effect.succeed(job),
         log: () => Effect.succeed([]),

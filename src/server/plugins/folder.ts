@@ -1,9 +1,8 @@
 /**
  * The plugins on disk, one folder each under the plugins folder:
  * `<id>/package.json`, `<id>/plugin.js` and `<id>/install.json`, which says
- * where it came from. `.previous/<id>` holds the version before it, `.new-…`
- * one that is being installed, and `.swap-<id>` the version in use while it
- * changes places with the one before it or makes room for a new one.
+ * where it came from. `.new-…` is one being installed, and `.swap-<id>` the
+ * version in use while it makes room for a new one.
  */
 import {
   existsSync,
@@ -19,7 +18,12 @@ import { join } from "node:path";
 
 import { Option, Schema } from "effect";
 
-import { type InstalledPlugin, PluginId, type PluginPackage, SOURCE } from "../../domain/Plugin.ts";
+import {
+  type InstalledPlugin,
+  type PluginPackage,
+  PluginRelease,
+  SOURCE,
+} from "../../domain/Plugin.ts";
 import { readPackage } from "./release.ts";
 
 /** What `install.json` holds. */
@@ -31,6 +35,8 @@ const InstallRecord = Schema.Struct({
   sha256: Schema.NullOr(Schema.String),
   installedAt: Schema.NullOr(Schema.String),
   enabled: Schema.Boolean,
+  /** What was new in it; left out when that was not known. */
+  release: Schema.optionalKey(PluginRelease),
 });
 
 /** Decoded form of {@link InstallRecord}. */
@@ -42,12 +48,12 @@ export interface StoredPlugin {
   readonly record: InstallRecord;
 }
 
+/** Where Hoard 0.1 kept the version before; removed at the start. */
 const PREVIOUS = ".previous";
 const NEW = ".new-";
 const SWAP = ".swap-";
 const RECORD = "install.json";
 
-const isId = Schema.is(PluginId);
 const decodeRecord = Schema.decodeUnknownOption(InstallRecord);
 
 /** A folder without a record was copied in by hand, and is used. */
@@ -79,9 +85,6 @@ const writeRecord = (folder: string, record: InstallRecord): void => {
   renameSync(`${path}.new`, path);
 };
 
-/** A change refused until an earlier one is finished; its message is for the administrator. */
-export class UnfinishedChange extends Error {}
-
 /** The plugins folder. What it says is what is on disk; every change is a rename. */
 export class PluginFolder {
   constructor(private readonly root: string) {}
@@ -90,8 +93,9 @@ export class PluginFolder {
     return join(this.root, id);
   }
 
-  private before(id: string): string {
-    return join(this.root, PREVIOUS, id);
+  /** Where the version in use waits while a new one takes its place. */
+  private aside(id: string): string {
+    return join(this.root, `${SWAP}${id}`);
   }
 
   /** Where a plugin's program is. */
@@ -129,65 +133,16 @@ export class PluginFolder {
     let names: ReadonlyArray<string> = [];
     attempt("The plugins folder cannot be read", () => (names = readdirSync(this.root)));
     for (const name of names) {
-      if (name.startsWith(NEW)) this.drop(join(this.root, name));
+      if (name.startsWith(NEW) || name === PREVIOUS) this.drop(join(this.root, name));
     }
-    // Hoard was stopped while two versions changed places.
+    // Hoard was stopped during an update: the old version comes back unless the new one is there.
     for (const name of names) {
       if (!name.startsWith(SWAP)) continue;
       const [id, aside] = [name.slice(SWAP.length), join(this.root, name)];
       attempt(`The interrupted change of ${id} could not be finished`, () => {
-        if (!existsSync(this.at(id))) return renameSync(aside, this.at(id));
-        this.keep(aside, id);
+        if (existsSync(this.at(id))) this.drop(aside);
+        else renameSync(aside, this.at(id));
       });
-    }
-    // Hoard was stopped between putting the old version aside and the new one in place.
-    let kept: ReadonlyArray<string> = [];
-    const previous = join(this.root, PREVIOUS);
-    if (existsSync(previous)) {
-      attempt("The earlier versions cannot be read", () => (kept = readdirSync(previous)));
-    }
-    for (const id of kept) {
-      if (isId(id) && !existsSync(this.at(id))) {
-        attempt(`${id} could not be put back`, () => renameSync(this.before(id), this.at(id)));
-      }
-    }
-  }
-
-  /**
-   * Makes `folder` the version to go back to. The one there is moved away, not
-   * deleted, until the other is in its place, so a failure leaves it as it was.
-   */
-  private keep(folder: string, id: string): void {
-    mkdirSync(join(this.root, PREVIOUS), { recursive: true, mode: 0o700 });
-    const old = join(this.root, `${NEW}old-${crypto.randomUUID()}`);
-    const had = existsSync(this.before(id));
-    if (had) renameSync(this.before(id), old);
-    try {
-      renameSync(folder, this.before(id));
-    } catch (error) {
-      if (had) renameSync(old, this.before(id));
-      throw error;
-    }
-    this.drop(old);
-  }
-
-  /** Where a version is set aside; one still there is not to be lost to another change. */
-  private freeAside(id: string): string {
-    const aside = join(this.root, `${SWAP}${id}`);
-    if (existsSync(aside)) {
-      throw new UnfinishedChange(
-        "An earlier change of this plugin was not finished; restart Hoard, and see its log if this stays",
-      );
-    }
-    return aside;
-  }
-
-  /** The version before the installed one; `null` when there is none that works. */
-  previous(id: string): StoredPlugin | null {
-    try {
-      return read(this.before(id));
-    } catch {
-      return null;
     }
   }
 
@@ -204,13 +159,14 @@ export class PluginFolder {
     );
   }
 
-  /** Puts a staged plugin in place. The version there becomes the previous one. */
+  /** Puts a staged plugin in place of the version there, which stays when that fails. */
   place(staged: string, { found, record }: StoredPlugin): void {
     const { id } = found.hoard;
     writeFileSync(join(staged, RECORD), JSON.stringify(record, null, 2));
     if (!existsSync(this.at(id))) return renameSync(staged, this.at(id));
-    // The version before stays until the new one is in place.
-    const aside = this.freeAside(id);
+    const aside = this.aside(id);
+    // Left by an update that did finish, as there is a version in place.
+    this.drop(aside);
     renameSync(this.at(id), aside);
     try {
       renameSync(staged, this.at(id));
@@ -218,38 +174,7 @@ export class PluginFolder {
       renameSync(aside, this.at(id));
       throw error;
     }
-    try {
-      this.keep(aside, id);
-    } catch (error) {
-      // The update fails as a whole, so what runs stays what Hoard says is installed.
-      renameSync(this.at(id), staged);
-      renameSync(aside, this.at(id));
-      throw error;
-    }
-  }
-
-  /**
-   * Swaps the installed version with the previous one, whose record becomes
-   * `record`. When it fails, the installed version is still in place.
-   */
-  swap(id: string, record: InstallRecord): void {
-    const [at, before, aside] = [this.at(id), this.before(id), this.freeAside(id)];
-    // First, so a stop halfway cannot turn on what was turned off.
-    writeRecord(before, record);
-    renameSync(at, aside);
-    try {
-      renameSync(before, at);
-    } catch (error) {
-      renameSync(aside, at);
-      throw error;
-    }
-    try {
-      renameSync(aside, before);
-    } catch (error) {
-      renameSync(at, before);
-      renameSync(aside, at);
-      throw error;
-    }
+    this.drop(aside);
   }
 
   /** Stores a changed record. */
@@ -257,11 +182,10 @@ export class PluginFolder {
     writeRecord(this.at(id), record);
   }
 
-  /** Deletes a plugin and the version before it. */
+  /** Deletes a plugin. */
   remove(id: string): void {
-    // The others first: alone, one would be put back at the next start.
-    rmSync(join(this.root, `${SWAP}${id}`), { recursive: true, force: true });
-    rmSync(this.before(id), { recursive: true, force: true });
+    // First: alone, it would be put back at the next start.
+    rmSync(this.aside(id), { recursive: true, force: true });
     rmSync(this.at(id), { recursive: true, force: true });
   }
 }
@@ -276,10 +200,7 @@ const attempt = (what: string, step: () => unknown): void => {
 };
 
 /** A plugin as clients see it. */
-export const shownPlugin = (
-  { found, record }: StoredPlugin,
-  previous: StoredPlugin | null,
-): InstalledPlugin => ({
+export const shownPlugin = ({ found, record }: StoredPlugin): InstalledPlugin => ({
   id: found.hoard.id,
   name: found.hoard.name,
   version: found.version,
@@ -288,5 +209,5 @@ export const shownPlugin = (
   source: record.source,
   installedAt: record.installedAt,
   enabled: record.enabled,
-  previousVersion: previous?.found.version ?? null,
+  release: record.release ?? null,
 });

@@ -33,7 +33,7 @@ const press = async (src: string, sender: chrome.runtime.MessageSender): Promise
   const { [RULES_KEY]: rules = DEFAULT_CAPTURE_RULES } =
     await chrome.storage.local.get<Stored>(RULES_KEY);
   const found = await streamsOf(tab.id);
-  const target = videoTarget({ src, frameId, frameUrl, pageUrl }, rules, found);
+  const target = videoTarget({ src, frameId, documentId, frameUrl, pageUrl }, rules, found);
   if (target.kind === "stream") {
     return confirmInWindow(await streamHandoff(tab, target.stream, found));
   }

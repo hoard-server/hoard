@@ -66,6 +66,17 @@ describe("addFound", () => {
     expect(addFound(list, one)).toBe(list);
     expect(addFound(list, { ...one, sent: { ...sent, origin: "https://b.test" } })).toBe(list);
   });
+
+  test("a new document in the frame takes over what the one before found", () => {
+    const old = found("https://a.test/a.m3u8", { documentId: "old" });
+    const other = found("https://a.test/b.m3u8", { documentId: "old" });
+    const sent = { origin: "https://player.test", referer: null };
+    const next = { ...old, documentId: "new", sent };
+    expect(addFound([old, other], next)).toEqual([next, other]);
+    // One that is not known to be another document's changes nothing.
+    const list = [next, other];
+    expect(addFound(list, { ...next, documentId: undefined })).toBe(list);
+  });
 });
 
 describe("another video in the same tab", () => {

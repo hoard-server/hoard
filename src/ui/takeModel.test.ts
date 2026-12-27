@@ -8,6 +8,7 @@ import {
   containerOf,
   defaultHeight,
   downloadLabel,
+  expectedBytes,
   mediaOf,
   NO_CHOICES,
   suggestedNameOf,
@@ -42,6 +43,18 @@ describe("what to take: the offer", () => {
     expect(suggestedNameOf(TEST_PAGE)).toBe("A concert");
     expect(suggestedNameOf(TEST_FILE)).toBe("file.bin");
     expect(downloadLabel({ kind: "video", maxHeight: null }, TEST_FILE)).toBe("Start download");
+  });
+});
+
+describe("what to take: its size", () => {
+  test("is that of what was chosen, or unknown", () => {
+    expect(expectedBytes({ kind: "video", maxHeight: 720 }, TEST_PAGE)).toBe(210_000_000);
+    expect(expectedBytes({ kind: "video", maxHeight: 480 }, TEST_PAGE)).toBeNull();
+    expect(expectedBytes({ kind: "audio", maxHeight: null }, TEST_PAGE)).toBe(4_000_000);
+    expect(expectedBytes({ kind: "video", maxHeight: null }, TEST_FILE)).toBe(5_000_000);
+    expect(
+      expectedBytes({ kind: "video", maxHeight: null }, { ...TEST_FILE, file: null }),
+    ).toBeNull();
   });
 });
 

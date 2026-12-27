@@ -10,7 +10,7 @@ import type { Cookie } from "../../domain/Job.ts";
 import { PLUGIN_LIMITS, PluginMedia, type PluginMediaKind } from "../../domain/Plugin.ts";
 import { sanitizeFileName } from "../jobs/fileName.ts";
 import { checkAddress } from "../jobs/requestChecks.ts";
-import type { ClaimPlugin, PluginClaim } from "../ports/Plugins.ts";
+import type { ClaimPlugin, PluginClaim, RecordPluginRun } from "../ports/Plugins.ts";
 import { askPlugin, PluginProblem } from "../plugins/run.ts";
 import type { GuardProxy } from "./guardProxy.ts";
 import { cookiesFor } from "./probe.ts";
@@ -21,6 +21,8 @@ export interface SiteRequest {
   readonly referer: string | null;
   readonly userAgent: string | null;
   readonly cookies: ReadonlyArray<Cookie>;
+  /** The download it is for; left out for a lookup. Only told to the plugin's log. */
+  readonly jobId?: string;
 }
 
 /** The media a plugin found, as a request for it. */
@@ -106,20 +108,28 @@ const mediaRequest = (
 export const makeSites = (
   claim: ClaimPlugin,
   proxy: GuardProxy,
+  record: RecordPluginRun = () => {},
   timeoutMs: number = PLUGIN_LIMITS.resolveSeconds * 1000,
-): Sites => ({
-  claims: (url) => claim(url) !== null,
-  find: (request) =>
+): Sites => {
+  /** Asks the plugin. Fails with why there is no media, in words that are safe to show. */
+  const ask = (
+    plugin: PluginClaim,
+    request: SiteRequest,
+    onSaid: (said: string) => void,
+  ): Effect.Effect<SiteMedia, string> =>
     Effect.gen(function* () {
-      const plugin = claim(request.url);
-      if (plugin === null) return null;
-      const failed = (reason: string) => new SiteFailed({ reason: `${plugin.name}: ${reason}` });
+      // Only those a browser would send with this address.
+      const cookies = cookiesFor(request.cookies, new URL(request.url)).map(({ name, value }) => ({
+        name,
+        value,
+      }));
       const answer = yield* Effect.tryPromise({
         try: async (signal) => {
           const session = proxy.open(() => {});
           const via = new URL(session.url);
           via.username = session.user;
           via.password = session.password;
+          const secrets = [session.password, ...cookies.map(({ value }) => value)];
           try {
             return await askPlugin({
               script: plugin.script,
@@ -128,40 +138,64 @@ export const makeSites = (
                 url: request.url,
                 referer: request.referer,
                 userAgent: request.userAgent,
-                // Only those a browser would send with this address.
-                cookies: cookiesFor(request.cookies, new URL(request.url)).map(
-                  ({ name, value }) => ({ name, value }),
-                ),
+                cookies,
               },
               proxyUrl: via.href.replace(/\/$/, ""),
               timeoutMs,
               signal,
+              secrets,
+              onSaid,
             });
           } catch (error) {
             throw new PluginProblem(
-              session.refusal() ??
-                (error instanceof PluginProblem ? error.message : "It failed").replaceAll(
-                  session.password,
-                  "…",
-                ),
+              session.refusal() ?? (error instanceof PluginProblem ? error.message : "It failed"),
             );
           } finally {
             session.close();
           }
         },
-        catch: (error) => failed(error instanceof PluginProblem ? error.message : "It failed"),
+        catch: (error) => (error instanceof PluginProblem ? error.message : "It failed"),
       });
       const media = Option.getOrNull(decodeMedia(answer));
       // The pattern lets through what no URL is, such as `https://%`.
       if (media === null || !URL.canParse(media.url))
-        return yield* failed("Its answer is not one Hoard understands");
+        return yield* Effect.fail("Its answer is not one Hoard understands");
       const found = mediaRequest(request, plugin, media);
       yield* checkAddress({
         url: found.url,
         cookies: [],
         ...(found.referer === null ? {} : { referer: found.referer }),
         ...(found.userAgent === null ? {} : { userAgent: found.userAgent }),
-      }).pipe(Effect.mapError(({ reason }) => failed(reason)));
+      }).pipe(Effect.mapError(({ reason }) => reason));
       return found;
-    }),
-});
+    });
+
+  return {
+    claims: (url) => claim(url) !== null,
+    find: (request) =>
+      Effect.suspend(() => {
+        const plugin = claim(request.url);
+        if (plugin === null) return Effect.succeed(null);
+        const begun = Date.now();
+        let said = "";
+        // One that is stopped halfway, as by a pause, says nothing about the plugin.
+        const ended = (error: string | null) =>
+          Effect.sync(() =>
+            record({
+              pluginId: plugin.id,
+              at: new Date(begun).toISOString(),
+              site: new URL(request.url).hostname,
+              jobId: request.jobId ?? null,
+              milliseconds: Date.now() - begun,
+              error,
+              said,
+            }),
+          );
+        return ask(plugin, request, (text) => void (said = text)).pipe(
+          Effect.tap(() => ended(null)),
+          Effect.tapError(ended),
+          Effect.mapError((reason) => new SiteFailed({ reason: `${plugin.name}: ${reason}` })),
+        );
+      }),
+  };
+};

@@ -1,14 +1,15 @@
 /**
  * The total speed, floating over the page at the bottom end, above the status
- * bar: a card with the speed, a line of the last minute, what runs and the
- * speed limit's menu, or a round button with the speed alone.
+ * bar: a card with the speed, a line of the last minute, what runs, the room
+ * left on the disk and the speed limit's menu, or a round button with the speed alone.
  */
 import { Html } from "effect/ui/html";
 
+import type { DiskSpace } from "../../domain/DiskSpace.ts";
 import { button } from "../../ui/IconButton.ts";
 import { FOCUS } from "../../ui/tokens.ts";
 import { formatLimit, LIMIT_PRESETS } from "../settings/speedLimit.ts";
-import { speedParts } from "../shared/format.ts";
+import { formatBytes, speedParts } from "../shared/format.ts";
 import { menu } from "../shared/Menu.ts";
 import { sparkline } from "../shared/Sparkline.ts";
 
@@ -23,6 +24,8 @@ export interface SpeedFacts {
 /** What the card draws, and the messages it sends. */
 export interface SpeedCardOptions<M> {
   readonly speed: SpeedFacts | null;
+  /** The room for downloads; `null` while not known. */
+  readonly disk: DiskSpace | null;
   readonly open: boolean;
   /** The speed limit of each download: `null` off, `undefined` while not known. */
   readonly limit: number | null | undefined;
@@ -67,6 +70,36 @@ const limitMenu = <M>(h: Html.H<M>, options: SpeedCardOptions<M>) => {
       ],
     }),
   );
+};
+
+/** The share of the disk in use from which its bar turns amber, and red. */
+const DISK_LOW = 0.9;
+const DISK_FULL = 0.97;
+
+/** The room left on the disk, over a bar of what is used; nothing when the server cannot tell. */
+const diskLine = <M>(h: Html.H<M>, disk: DiskSpace | null) => {
+  if (disk === null || disk.freeBytes === null || !disk.totalBytes) return null;
+  const used = Math.min(1, Math.max(0, 1 - disk.freeBytes / disk.totalBytes));
+  return h.div
+    .key("disk")
+    .class("mt-2")
+    .attr("data-disk", "")
+    .children(
+      h.p
+        .class("mb-1 text-xs text-slate-500 tabular-nums dark:text-slate-400")
+        .children(`${formatBytes(disk.freeBytes)} free of ${formatBytes(disk.totalBytes)}`),
+      // The words above say it all, so the bar is for the eyes only.
+      h.div
+        .class("meter meter-thin")
+        .attrs({
+          "aria-hidden": "true",
+          // The tints of a paused and a failed job's bar: amber and red.
+          "data-state": used >= DISK_FULL ? "failed" : used >= DISK_LOW ? "paused" : undefined,
+        })
+        .children(
+          h.span.class("meter-fill").style({ transform: `translateX(${(used - 1) * 100}%)` }),
+        ),
+    );
 };
 
 /** The card, or its round button while closed. */
@@ -136,6 +169,7 @@ export const speedCard = <M>(h: Html.H<M>, options: SpeedCardOptions<M>) => {
         .children(
           speed === null ? "…" : `${speed.downloading} downloading · ${speed.queued} queued`,
         ),
+      diskLine(h, options.disk),
       limitMenu(h, options),
     );
 };

@@ -8,6 +8,7 @@ import { type ApiRuntime, makeAccess, type RouteOptions } from "./routes/access.
 import { accountRoutes, sessionRoutes } from "./routes/auth.ts";
 import { captureReadRoute, captureRoutes } from "./routes/capture.ts";
 import { categoryListRoute, categoryRoutes } from "./routes/categories.ts";
+import { diskRoute } from "./routes/disk.ts";
 import { jobRoutes } from "./routes/jobs.ts";
 import { pluginRoutes, pluginSitesRoute } from "./routes/plugins.ts";
 import { settingsRoutes } from "./routes/settings.ts";
@@ -35,6 +36,7 @@ export const createApp = (
       .use(sessionRoutes(access, loginLimiter, setupKey, setupChecks))
       .use(accountRoutes(access))
       .use(jobRoutes(access))
+      .use(diskRoute(access))
       .use(categoryListRoute(access))
       .use(captureReadRoute(access))
       .use(captureRoutes(access))

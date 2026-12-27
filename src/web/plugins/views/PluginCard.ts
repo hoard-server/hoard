@@ -2,9 +2,11 @@
 import type { View } from "effect/ui";
 
 import type { InstalledPlugin } from "../../../domain/Plugin.ts";
-import { button } from "../../../ui/IconButton.ts";
+import { button, buttonClass } from "../../../ui/IconButton.ts";
+import { icon } from "../../../ui/icons.ts";
 import { toggleSwitch } from "../../../ui/Switch.ts";
-import { CARD, HINT } from "../../../ui/tokens.ts";
+import { CARD, FOCUS, HINT } from "../../../ui/tokens.ts";
+import { AppRoute } from "../../routes.ts";
 import { type H, type PluginAction, PluginsMessage } from "../components/model.ts";
 import { siteList, sourceLink } from "./parts.ts";
 
@@ -19,9 +21,18 @@ const fact = (h: H, term: string, value: View.Input<PluginsMessage, never>) =>
 export const pluginCard = (
   h: H,
   plugin: InstalledPlugin,
-  { action, busy }: { readonly action: PluginAction | null; readonly busy: boolean },
+  {
+    action,
+    busy,
+    linked,
+  }: {
+    readonly action: PluginAction | null;
+    readonly busy: boolean;
+    /** Its name leads to its own page; on that page the card has a plain heading. */
+    readonly linked: boolean;
+  },
 ) => {
-  const { id, name, source, previousVersion } = plugin;
+  const { id, name, source } = plugin;
   const headingId = h.id("plugin", id);
   const switchId = h.id("plugin-on", id);
   return h.section
@@ -30,14 +41,23 @@ export const pluginCard = (
     .attrs({ "aria-labelledby": headingId, "data-plugin": id })
     .children(
       h.div.class("flex items-start justify-between gap-4").children(
-        h.div
-          .class("min-w-0")
-          .children(
-            h.h2.class("text-base font-semibold break-words").attr("id", headingId).children(name),
-            plugin.description === null
-              ? null
-              : h.p.class(`mt-1 ${HINT}`).children(plugin.description),
-          ),
+        h.div.class("min-w-0").children(
+          h.h2
+            .class("text-base font-semibold break-words")
+            .attr("id", headingId)
+            .children(
+              linked
+                ? h.a
+                    .class(`rounded underline-offset-2 hover:underline ${FOCUS}`)
+                    .attr("href", AppRoute.PluginDetails.href({ params: { id } }))
+                    .children(name)
+                : "About this plugin",
+            ),
+          // Its own page says it under the title.
+          plugin.description === null || !linked
+            ? null
+            : h.p.class(`mt-1 ${HINT}`).children(plugin.description),
+        ),
         h.div.class("flex shrink-0 items-center gap-2.5").children(
           h.label
             .class("text-sm font-medium")
@@ -87,15 +107,17 @@ export const pluginCard = (
               disabled: busy,
               onClick: PluginsMessage.ClickedRead({ source }),
             }),
-        previousVersion === null
-          ? null
-          : button(h, {
-              kind: "text",
-              key: `back:${id}`,
-              label: action === "back" ? "Going back…" : `Go back to ${previousVersion}`,
-              disabled: busy,
-              onClick: PluginsMessage.ClickedGoBack({ id }),
-            }),
+        linked
+          ? h.a
+              .key(`options:${id}`)
+              .class(`${buttonClass("icon")} ml-auto`)
+              .attrs({
+                href: AppRoute.PluginDetails.href({ params: { id } }),
+                "aria-label": `Options of ${name}`,
+                title: `Options of ${name}`,
+              })
+              .children(icon(h, "settings", { size: "size-5" }))
+          : null,
         button(h, {
           kind: "icon",
           tone: "danger",
@@ -104,7 +126,7 @@ export const pluginCard = (
           icon: "remove",
           busy: action === "remove",
           disabled: busy,
-          className: "ml-auto",
+          className: linked ? "" : "ml-auto",
           onClick: PluginsMessage.ClickedRemove({ id, name }),
         }),
       ),

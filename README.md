@@ -204,7 +204,8 @@ curl -b "hoard_session=..." -H "Origin: http://127.0.0.1:3000" -H "Content-Type:
 A low limit makes the restart check easy: start a large download, stop and start Hoard, and
 watch it continue from where it was. In the dashboard the limit is set under
 **Settings → Speed & queue** (`/settings/speed`), or from the Limit control on the floating
-total-speed card; the status bar shows it while one is set.
+total-speed card; the status bar shows it while one is set. The card also shows the free space where
+downloads are saved, and adding a download shows it too, with a warning when it would not fit.
 
 Behind a proxy, forward the browser's own host with its port (nginx
 `$http_host`, not `$host`); see `deploy/README.md`.
@@ -278,9 +279,14 @@ every page. It is off until you turn it on, and needs access to all sites.
 
 Some sites hide the video behind a player of their own, which yt-dlp does not know. A plugin is a
 small program that finds the video there. **Settings → Plugin market** lists the ones picked by
-Hoard's makers ([`market/plugins.json`](market/plugins.json)) with an Install button; **Settings →
-Plugins** lists what is installed, installs from any GitHub repository, updates, goes back to the
-version before, turns a plugin off and removes it. Nothing updates by itself.
+Hoard's makers ([`market/plugins.json`](market/plugins.json)) with an Install button, and its **Custom
+install** takes the address of any GitHub repository. **Settings → Plugins** lists what is installed,
+updates, turns a plugin off and removes it. Nothing updates by itself. To go back to an older
+version, paste the address of that release into Custom install.
+
+A plugin's name opens its own page: what is new in its version, as written in its GitHub release, and
+its last 200 runs with what each found or why it failed. Of a page only the site is kept, and cookies
+and what follows a `?` are left out. Removing the plugin deletes its runs.
 
 > A plugin runs on your server with Hoard's own rights, and gets the cookies sent for its sites.
 > It is not sandboxed. Install only what you trust.

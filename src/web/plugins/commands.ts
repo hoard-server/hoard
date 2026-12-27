@@ -12,19 +12,18 @@ import { PluginsApi } from "./services/PluginsApi.ts";
 
 /** Reads what the plugin at an address is, before it is installed. */
 export class ReadPlugin extends Command.Service<ReadPlugin>()("plugins/ReadPlugin", {
-  args: { address: Schema.String },
+  args: { address: Schema.String, read: Schema.Finite },
   success: PluginsMessage,
 }) {
   /** Runs through {@link PluginsApi}. */
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const api = yield* PluginsApi;
-      return ({ address }) =>
+      return ({ address, read }) =>
         api.preview(address).pipe(
           Effect.match({
-            onSuccess: (preview) => PluginsMessage.SucceededRead({ address, preview }),
-            onFailure: ({ status, reason }) =>
-              PluginsMessage.FailedRead({ address, status, reason }),
+            onSuccess: (preview) => PluginsMessage.SucceededRead({ read, preview }),
+            onFailure: ({ status, reason }) => PluginsMessage.FailedRead({ read, status, reason }),
           }),
         );
     }),
@@ -70,28 +69,6 @@ export class SwitchPlugin extends Command.Service<SwitchPlugin>()("plugins/Switc
                 id,
                 text: `${name} is ${enabled ? "on" : "off"}, for downloads that start from now on.`,
               }),
-            onFailure: ({ status, reason }) => PluginsMessage.FailedChange({ id, status, reason }),
-          }),
-        );
-    }),
-  );
-}
-
-/** Uses the version before again. */
-export class GoBack extends Command.Service<GoBack>()("plugins/GoBack", {
-  args: { id: Schema.String },
-  success: PluginsMessage,
-  invalidates: () => [ListPlugins],
-}) {
-  /** Runs through {@link PluginsApi}. */
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* PluginsApi;
-      return ({ id }) =>
-        api.goBack(id).pipe(
-          Effect.match({
-            onSuccess: ({ name, version }) =>
-              PluginsMessage.SucceededChange({ id, text: `${name} is back on ${version}.` }),
             onFailure: ({ status, reason }) => PluginsMessage.FailedChange({ id, status, reason }),
           }),
         );

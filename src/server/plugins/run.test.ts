@@ -61,6 +61,47 @@ describe("running a plugin", () => {
     await expect(ask("process.exit(0)")).rejects.toThrow("It stopped without an answer");
   });
 
+  test("what it printed is told once it has ended, answer or not", async () => {
+    const said: Array<string> = [];
+    const onSaid = (text: string) => void said.push(text);
+    const words = `console.error("Trying\\n\\nhttps://a.test/v?token=abc"); `;
+    await ask(words + reply("result: 1"), { onSaid });
+    await ask(reply("result: 1"), { onSaid });
+    await ask(`${words} process.exit(1)`, { onSaid }).catch(() => null);
+    expect(said).toEqual(["Trying\nhttps://a.test/v", "", "Trying\nhttps://a.test/v"]);
+  });
+
+  test("a secret goes before its words are shortened, and so does an address's query", async () => {
+    let said = "";
+    const call = { secrets: ["very-secret"], onSaid: (text: string) => void (said = text) };
+    const padded = `"x".repeat(292) + "very-secret"`;
+    const long = `"https://a.test/v?token=" + "t".repeat(4100)`;
+    const code = `console.error(${padded}); console.error(${long}); console.error("GET /v?key=abc ok?");`;
+    await ask(`${code} ${reply("result: 1")}`, call);
+    expect(said).toBe(`${"x".repeat(292)}…\nhttps://a.test/v\nGET /v ok?`);
+    await expect(ask(reply(`error: { message: ${padded} }`), call)).rejects.toThrow(
+      `${"x".repeat(292)}…`,
+    );
+  });
+
+  test("a short secret goes where it stands by itself, and a longer one goes whole", async () => {
+    let said = "";
+    const call = {
+      secrets: ["", "12", "1234", "$1.", "1234-long"],
+      onSaid: (text: string) => void (said = text),
+    };
+    await ask(`console.error("pin=1234, 12345 of 12; 1234-long $1."); ${reply("result: 1")}`, call);
+    expect(said).toBe("pin=…, 12345 of …; … …");
+  });
+
+  test("many addresses in a row do not hold Hoard up", async () => {
+    let said = "";
+    const onSaid = (text: string) => void (said = text);
+    const code = `console.error("https://x/".repeat(60_000)); ${reply("result: 1")}`;
+    expect(await timed(() => ask(code, { onSaid }))).toBeLessThan(3000);
+    expect(said).toBe("https://x/".repeat(30));
+  });
+
   test("one that hangs is stopped", async () => {
     const code = "await new Promise((done) => setTimeout(done, 60_000));";
     expect(await timed(() => ask(code, { timeoutMs: 500 }).catch(() => null))).toBeLessThan(5000);

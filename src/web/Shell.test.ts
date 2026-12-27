@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, type Layer, type Scope } from "effect";
 import { Router } from "effect/ui";
-import { HtmlLocator, HtmlPlay, TestMediaQueries } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import type { ServerSettings } from "../domain/Settings.ts";
@@ -132,6 +132,15 @@ describe("Shell: the sidebar", () => {
         yield* page
           .expect(Locator.inside(card, Locator.text("1 downloading · 1 queued")))
           .toExist();
+        yield* eventually(
+          page.expect(Locator.inside(card, Locator.text("200.0 GiB free of 500.0 GiB"))).toExist(),
+        );
+        // Three fifths are used, which is no reason for a warning colour.
+        const bar = Locator.inside(Locator.attr("data-disk"), Locator.className("meter"));
+        yield* page
+          .expect(Locator.inside(bar, Locator.className("meter-fill")))
+          .toHaveAttribute("style", "transform:translateX(-40%)");
+        yield* page.expect(Locator.and(bar, Locator.attr("data-state"))).toBeAbsent();
         yield* eventually(
           page
             .expect(role("img", { name: "Total speed over the last minute, peak 8.0 MiB/s" }))
@@ -429,6 +438,43 @@ describe("Shell: folding sections", () => {
 });
 
 describe("Shell: the speed card", () => {
+  test("the disk's bar changes colour as it fills up", async () => {
+    for (const [freeBytes, state] of [
+      [80, "paused"],
+      [10, "failed"],
+    ] as const) {
+      await run({ jobs: EVERY_STATE, disk: { freeBytes, totalBytes: 1000 } }, () =>
+        Effect.gen(function* () {
+          const page = yield* mountShell(DEFAULT_PREFS);
+          const bar = Locator.inside(Locator.attr("data-disk"), Locator.className("meter"));
+          yield* eventually(page.expect(bar).toHaveAttribute("data-state", state));
+        }),
+      );
+    }
+  });
+
+  test("says nothing of the disk when the server cannot tell", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ShellNoDeps, {
+          username: "admin",
+          route: AppRoute.NotFound({ params: { "*": "nowhere" } }),
+          initialPrefs: DEFAULT_PREFS,
+        });
+        const disk = Locator.attr("data-disk");
+        for (const other of ["health", "keys", "categories", "settings"] as const) {
+          s.keepPending(other);
+        }
+        s.loaded("jobs", EVERY_STATE)
+          .loaded("disk", { freeBytes: 10, totalBytes: 1000 })
+          .expect(disk)
+          .toExist()
+          .loaded("disk", { freeBytes: null, totalBytes: null })
+          .expect(disk)
+          .toBeAbsent();
+      }).pipe(Effect.scoped),
+    ));
+
   const card = Locator.className("speed-card");
   const shrink = button("Shrink the total speed");
   const fab = role("button", { name: "Total speed 8.0 MiB/s. Show details" });

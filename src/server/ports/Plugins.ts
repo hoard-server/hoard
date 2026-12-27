@@ -8,9 +8,11 @@ import type {
   PluginNotFound,
   PluginPreview,
   PluginRefused,
+  PluginRun,
   PluginSites,
   PluginUnavailable,
 } from "../../domain/Plugin.ts";
+import type { NewPluginRun } from "./PluginLog.ts";
 
 /** The plugin that is for an address. */
 export interface PluginClaim {
@@ -23,6 +25,9 @@ export interface PluginClaim {
 
 /** The plugin in use for an address, or `null`. Asked for every download, so it reads memory only. */
 export type ClaimPlugin = (url: string) => PluginClaim | null;
+
+/** Keeps what came of asking a plugin, for the admin to read. Never fails, as a download waits for it. */
+export type RecordPluginRun = (run: NewPluginRun) => void;
 
 /**
  * The site plugins: which are installed, and changing that. One change runs
@@ -39,14 +44,16 @@ export class Plugins extends Context.Service<
      */
     readonly market: (fresh?: boolean) => Effect.Effect<PluginMarket>;
     readonly claim: ClaimPlugin;
+    readonly record: RecordPluginRun;
+    /** The times it was asked, newest first. */
+    log(id: string): Effect.Effect<ReadonlyArray<PluginRun>, PluginNotFound>;
     /**
      * Reads what a repository's release is, without running or keeping any of
      * it. `address` is the repository's page, a release's page, or `owner/name`.
      */
     preview(address: string): Effect.Effect<PluginPreview, PluginRefused | PluginUnavailable>;
     /**
-     * Installs that release, or replaces the version installed, which "go
-     * back" can then bring back. Used from the next download on. `digest` is the
+     * Installs that release, or replaces the version installed. Used from the next download on. `digest` is the
      * preview's: a release that says something else by now is refused.
      */
     install(
@@ -58,14 +65,7 @@ export class Plugins extends Context.Service<
       id: string,
       enabled: boolean,
     ): Effect.Effect<InstalledPlugin, PluginNotFound | PluginUnavailable | PluginBusy>;
-    /** Swaps the installed version with the one before it. */
-    goBack(
-      id: string,
-    ): Effect.Effect<
-      InstalledPlugin,
-      PluginNotFound | PluginRefused | PluginUnavailable | PluginBusy
-    >;
-    /** Deletes it, and the version before it. */
+    /** Deletes it and its log. */
     remove(id: string): Effect.Effect<void, PluginNotFound | PluginUnavailable | PluginBusy>;
   }
 >()("hoard/Plugins") {}

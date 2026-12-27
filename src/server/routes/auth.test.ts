@@ -541,6 +541,7 @@ describe("progress streams of a session", () => {
         fakePlugins(),
         fakeLookup().layer,
         Layer.succeed(Jobs, {
+          diskSpace: Effect.die("unused"),
           create: () => Effect.die("unused"),
           get: () => Effect.succeed(job),
           log: () => Effect.succeed([]),
@@ -846,6 +847,7 @@ describe("progress streams and a second connection to the database", () => {
         fakePlugins(),
         fakeLookup().layer,
         Layer.succeed(Jobs, {
+          diskSpace: Effect.die("unused"),
           create: () => Effect.die("unused"),
           get: () => Effect.succeed(streamJob),
           log: () => Effect.succeed([]),
