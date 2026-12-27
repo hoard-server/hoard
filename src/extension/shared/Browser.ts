@@ -4,6 +4,7 @@ import { CaptureRules } from "../../domain/Capture.ts";
 import { DEFAULT_CAPTURE_RULES } from "../../domain/captureMatch.ts";
 import type { Cookie } from "../../domain/Job.ts";
 import type { SitePlace } from "./buttonPlace.ts";
+import { changePlaces } from "./savedPlaces.ts";
 import { selectCookies } from "./cookies.ts";
 import {
   confirmInWindow,
@@ -188,15 +189,17 @@ export class PlaceStore extends Context.Service<
     load: call(loadPlaces),
     turn: (site, on) =>
       call(async () => {
-        const next = (await loadPlaces()).map((one) => (one.site === site ? { ...one, on } : one));
-        await chrome.storage.local.set({ [PLACES_KEY]: next });
+        await changePlaces((places) =>
+          places.map((one) => (one.site === site ? { ...one, on } : one)),
+        );
       }),
     remove: (site) =>
       call(async () => {
-        const left = (await loadPlaces()).filter((place) => place.site !== site);
-        await chrome.storage.local.set({ [PLACES_KEY]: left });
+        await changePlaces((places) => places.filter((place) => place.site !== site));
       }),
-    clear: call(() => chrome.storage.local.remove(PLACES_KEY)),
+    clear: call(async () => {
+      await changePlaces(() => []);
+    }),
   });
 }
 

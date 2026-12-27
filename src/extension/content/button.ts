@@ -213,20 +213,19 @@ const start = (): void => {
 
   const windowSize = () => ({ width: document.documentElement.clientWidth, height: innerHeight });
 
-  /** Puts the button of `video`, and so those of the page's other videos, at an edge position. */
-  const moveTo = (video: HTMLVideoElement, left: number, top: number): void => {
+  /** Puts the button of `video`, and so those of the page's other videos, there. Gives its spot. */
+  const moveTo = (video: HTMLVideoElement, left: number, top: number): Spot | null => {
     const bar = bars.get(video);
     const box = placeOf(video);
-    if (look === null || bar === undefined || box === null) return;
+    if (look === null || bar === undefined || box === null) return null;
     moving = video;
     look = { ...look, spot: spotFrom({ left, top }, box, bar), moved: true };
     draw();
+    return look.spot;
   };
 
   /** Has the spot kept for the site. */
-  const keepSpot = async (): Promise<void> => {
-    if (look === null) return;
-    const { spot } = look;
+  const keepSpot = async (spot: Spot): Promise<void> => {
     const kept = (await send<boolean>({ move: spot })) === true;
     // Moved again meanwhile: that move is kept by itself.
     if (look?.spot !== spot) return;
@@ -236,6 +235,8 @@ const start = (): void => {
 
   /** Lets the handle move the button, by the pointer and by keys. */
   const makeMovable = (handle: HTMLElement, element: HTMLElement, video: HTMLVideoElement) => {
+    /** Where it was dragged to, until it is let go. */
+    let dropped: Spot | null = null;
     /** Where the pointer went down, from the button's edges and in the window. */
     let from: { dx: number; dy: number; x: number; y: number } | null = null;
     handle.addEventListener("pointerdown", (event) => {
@@ -250,14 +251,14 @@ const start = (): void => {
       const dragging = handle.classList.contains("dragging");
       if (!dragging && Math.hypot(x - from.x, y - from.y) < DRAG_FROM) return;
       handle.classList.add("dragging");
-      moveTo(video, x - from.dx, y - from.dy);
+      dropped = moveTo(video, x - from.dx, y - from.dy) ?? dropped;
     });
     // Also when the drag is cut short, as by a dialog.
     handle.addEventListener("lostpointercapture", () => {
       from = null;
-      if (!handle.classList.contains("dragging")) return;
       handle.classList.remove("dragging");
-      void keepSpot();
+      if (dropped !== null) void keepSpot(dropped);
+      dropped = null;
     });
     let settling: ReturnType<typeof setTimeout> | undefined;
     handle.addEventListener("keydown", (event) => {
@@ -266,12 +267,13 @@ const start = (): void => {
       // Else the page scrolls.
       event.preventDefault();
       const { left, top } = element.getBoundingClientRect();
-      moveTo(video, left + arrow[0] * STEP, top + arrow[1] * STEP);
+      const spot = moveTo(video, left + arrow[0] * STEP, top + arrow[1] * STEP);
+      if (spot === null) return;
       told.textContent = `Moved ${arrow[2]}`;
       clearTimeout(settling);
       settling = setTimeout(() => {
         told.textContent = "";
-        void keepSpot();
+        void keepSpot(spot);
       }, SETTLE_MS);
     });
   };
@@ -355,9 +357,10 @@ const start = (): void => {
   /** Reads the settings. */
   const ask = async (): Promise<void> => {
     const next = (await send<ButtonLook | null>({ look: true })) ?? null;
+    // Before the button is made again: one moved but not yet kept stays where it is.
+    const spot = moving === null ? ownSpot : look?.spot;
     // Only another shape needs another button: one being moved, or with the focus, stays.
     if (next?.small !== look?.small || next?.movable !== look?.movable) clear();
-    const spot = moving === null ? ownSpot : look?.spot;
     look = next?.movable !== true || !spot ? next : { ...next, spot, moved: true };
     draw();
   };

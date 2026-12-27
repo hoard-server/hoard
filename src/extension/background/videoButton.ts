@@ -12,6 +12,7 @@ import {
 } from "../shared/handoffWindow.ts";
 import { FEATURES_KEY, PLACES_KEY, RULES_KEY } from "../shared/keys.ts";
 import type { ButtonLook, PageMessage } from "../shared/pageMessages.ts";
+import { changePlaces } from "../shared/savedPlaces.ts";
 import { ALL_SITES, isDownloadable } from "../shared/url.ts";
 import { videoTarget } from "../shared/videoTarget.ts";
 import { type Stored } from "./stored.ts";
@@ -40,14 +41,12 @@ const move = async (sent: Spot, sender: chrome.runtime.MessageSender): Promise<b
   const site = siteOf(sender.tab?.url ?? "");
   const spot = readSpot(sent);
   if (site === null || spot === null || sender.tab?.incognito !== false) return false;
-  if ((await lookFor(sender))?.movable !== true) return false;
-  const { [PLACES_KEY]: places = [] } = await chrome.storage.local.get<Stored>(PLACES_KEY);
-  await chrome.storage.local.set({ [PLACES_KEY]: withPlace(places, { site, ...spot, on: true }) });
-  return true;
+  return changePlaces(async (places) =>
+    (await lookFor(sender))?.movable === true
+      ? withPlace(places, { site, ...spot, on: true })
+      : null,
+  );
 };
-
-/** One move at a time, so two do not overwrite each other. */
-let moves: Promise<unknown> = Promise.resolve();
 
 const press = async (src: string, sender: chrome.runtime.MessageSender): Promise<void> => {
   const { tab, frameId = 0, documentId, url: frameUrl = "" } = sender;
@@ -95,9 +94,7 @@ export const answerVideoButton = (): void => {
       return true;
     }
     if ("move" in message) {
-      const kept = moves.then(() => move(message.move, sender)).catch(() => false);
-      moves = kept;
-      void kept.then(answer);
+      void move(message.move, sender).then(answer, () => answer(false));
       return true;
     }
     if ("download" in message) void press(message.download.src, sender);

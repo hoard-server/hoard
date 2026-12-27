@@ -318,12 +318,24 @@ const moveVideoButton = async (
   await site.waitForTimeout(500);
   const kept = JSON.stringify(await places());
   if (!/"site":"127\.0\.0\.1"/.test(kept)) return fail(`the button's place: ${kept}`);
+  // Moved by a key, and made anew for another shape before that is kept.
+  await site.keyboard.press("ArrowLeft");
+  await options.evaluate(async () => {
+    const { features } = await chrome.storage.local.get<{ features: object }>("features");
+    await chrome.storage.local.set({ features: { ...features, smallButton: false } });
+    // Long enough for the page to see it, and shorter than a move by keys waits.
+    await new Promise((done) => setTimeout(done, 150));
+    await chrome.storage.local.set({ features: { ...features, smallButton: true } });
+  });
+  await site.waitForTimeout(1000);
+  const moved = JSON.stringify(await places());
+  if (moved === kept) return fail("a move by a key was lost when the button changed its shape");
   await site.reload();
   await site.locator("hoard-video-button").waitFor({ state: "attached" });
   // In place a moment after that, once the video has its size.
   await site.waitForTimeout(500);
   const opened = context.waitForEvent("page", { timeout: 10_000 });
-  await site.mouse.click(x + 8 + 2 + 14, y);
+  await site.mouse.click(x - 15 + 8 + 2 + 14, y);
   await (await opened).close();
   await options.close();
 };
