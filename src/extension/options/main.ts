@@ -5,6 +5,7 @@ import {
   ExtensionPage,
   FeatureStore,
   HostAccess,
+  PlaceStore,
   RulesStore,
   SettingsStore,
 } from "../shared/Browser.ts";
@@ -23,6 +24,7 @@ const Main = Layer.suspend(() =>
     Layer.mergeAll(
       SettingsStore.layer,
       FeatureStore.layer,
+      PlaceStore.layer,
       RulesStore.layer,
       HostAccess.layer,
       ExtensionPage.layer,

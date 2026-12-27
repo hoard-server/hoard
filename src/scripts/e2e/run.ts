@@ -292,6 +292,42 @@ const finishByItself = async (
   await options.close();
 };
 
+/**
+ * Drags the button to another place of the video, and checks that it is kept
+ * for the site and found there after a reload. Its small shape has a known size.
+ */
+const moveVideoButton = async (
+  context: BrowserContext,
+  base: string,
+  site: Page,
+  box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): Promise<void> => {
+  const options = await context.newPage();
+  await options.goto(`${base}/options/index.html`);
+  await options.getByRole("switch", { name: "Small button" }).click();
+  await options.getByRole("switch", { name: "Small button", checked: true }).waitFor();
+  const places = () => options.evaluate(() => chrome.storage.local.get("buttonPlaces"));
+  await site.bringToFront();
+  await site.waitForTimeout(500);
+  // From the right: the edge, padding, close, gap, download, gap and half the handle.
+  await site.mouse.move(box.x + box.width - (10 + 3 + 28 + 2 + 28 + 2 + 8), box.y + 10 + 17);
+  await site.mouse.down();
+  const [x, y] = [box.x + box.width / 3, box.y + box.height / 2];
+  await site.mouse.move(x, y, { steps: 5 });
+  await site.mouse.up();
+  await site.waitForTimeout(500);
+  const kept = JSON.stringify(await places());
+  if (!/"site":"127\.0\.0\.1"/.test(kept)) return fail(`the button's place: ${kept}`);
+  await site.reload();
+  await site.locator("hoard-video-button").waitFor({ state: "attached" });
+  // In place a moment after that, once the video has its size.
+  await site.waitForTimeout(500);
+  const opened = context.waitForEvent("page", { timeout: 10_000 });
+  await site.mouse.click(x + 8 + 2 + 14, y);
+  await (await opened).close();
+  await options.close();
+};
+
 /** Turns the button on videos on, and presses it on a page's video. Returns the window it opens. */
 const pressVideoButton = async (
   context: BrowserContext,
@@ -308,12 +344,15 @@ const pressVideoButton = async (
   await site.bringToFront();
   // The page was open already: the button comes without a reload.
   await site.locator("hoard-video-button").waitFor({ state: "attached" });
+  // In place a moment after that, once the video has its size.
+  await site.waitForTimeout(500);
   const box = await site.locator("video").boundingBox();
   if (box === null) return fail("the page shows no video");
   const opened = context.waitForEvent("page", { timeout: 10_000 });
   // Its inside is closed to the page, and so to Playwright: pressed by where it is.
   await site.mouse.click(box.x + box.width - 80, box.y + 26);
   const window = await opened;
+  await moveVideoButton(context, base, site, box);
   await site.close();
   return window;
 };
@@ -1075,7 +1114,7 @@ const scenario = async (workdir: string, tools: Tools) => {
       const shown = await pressed.locator("form").innerText();
       if (!shown.includes("/watch/clip.mp4")) fail(`the video button offers: ${shown}`);
       await pressed.close();
-      step("the button on a video opens the window for that video");
+      step("the button on a video opens the window for that video, and stays where it is dragged");
     }
 
     const secret = readFileSync(join(dataDir, "secret.key"), "utf8").trim();

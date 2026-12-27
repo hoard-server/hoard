@@ -1,5 +1,7 @@
 /** This browser's own choices, mostly its automatic features, as plain types, for the service worker, which has no use for a Schema. */
 
+import type { ButtonPlace } from "./buttonPlace.ts";
+
 /** Keys that can be held while clicking, or none. */
 export const BYPASS_KEYS = ["none", "alt", "ctrl", "shift", "meta"] as const;
 
@@ -22,6 +24,10 @@ export interface Features {
   readonly smallButton: boolean;
   /** Seen all the time; otherwise only with the pointer over the video. */
   readonly buttonAlways: boolean;
+  /** Where on a video it is, on sites where it was not moved. */
+  readonly buttonPlace: ButtonPlace;
+  /** It can be dragged to another place on each site; off, it is at {@link buttonPlace} everywhere. */
+  readonly buttonMovable: boolean;
   /** Close a download's window shortly after it finished well. */
   readonly closeWhenDone: boolean;
   /** Say so with a notification when a download whose window is open finishes or fails. */
@@ -37,6 +43,8 @@ export const NO_FEATURES: Features = {
   button: false,
   smallButton: false,
   buttonAlways: true,
+  buttonPlace: "top-right",
+  buttonMovable: true,
   closeWhenDone: false,
   notify: false,
 };

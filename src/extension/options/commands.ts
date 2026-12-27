@@ -3,9 +3,15 @@ import { Effect, Option, Schema } from "effect";
 import { Command } from "effect/ui";
 
 import type { Caller } from "../../domain/Auth.ts";
-import { FeatureStore, HostAccess, RulesStore, SettingsStore } from "../shared/Browser.ts";
+import {
+  FeatureStore,
+  HostAccess,
+  PlaceStore,
+  RulesStore,
+  SettingsStore,
+} from "../shared/Browser.ts";
 import { GetConnection, GetDashboard } from "../shared/connection.ts";
-import { GetFeatures, GetRules } from "../shared/features.ts";
+import { GetFeatures, GetPlaces, GetRules } from "../shared/features.ts";
 import { HoardClient, request } from "../shared/HoardClient.ts";
 import { needsSites, NO_FEATURES } from "../shared/featureModel.ts";
 import { ALL_SITES, normalizeServer, originPattern } from "../shared/url.ts";
@@ -124,7 +130,7 @@ export class TestConnection extends Command.Service<TestConnection>()("extension
  */
 export class ResetSettings extends Command.Service<ResetSettings>()("extension/ResetSettings", {
   success: OptionsMessage,
-  invalidates: () => [GetConnection, GetDashboard, GetFeatures, GetRules],
+  invalidates: () => [GetConnection, GetDashboard, GetFeatures, GetPlaces, GetRules],
 }) {
   /** Runs over permissions and storage. */
   static readonly layer = this.toLayer(
@@ -133,6 +139,7 @@ export class ResetSettings extends Command.Service<ResetSettings>()("extension/R
       const store = yield* SettingsStore;
       const features = yield* FeatureStore;
       const rules = yield* RulesStore;
+      const places = yield* PlaceStore;
       return () =>
         Effect.gen(function* () {
           const origins = yield* access.granted;
@@ -148,6 +155,7 @@ export class ResetSettings extends Command.Service<ResetSettings>()("extension/R
           yield* features.save(NO_FEATURES);
           yield* access.removeApis(["downloads", "notifications"]);
           yield* rules.clear;
+          yield* places.clear;
           yield* store.clear;
           return OptionsMessage.SucceededReset({ text: "Settings reset to defaults." });
         }).pipe(

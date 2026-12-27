@@ -1,3 +1,4 @@
+import { BUTTON_PLACES } from "./buttonPlace.ts";
 import { SUBTITLE_FORMATS } from "./streams.ts";
 import { Schema } from "effect";
 
@@ -116,6 +117,8 @@ export const Features = Schema.Struct({
   button: Schema.Boolean,
   smallButton: Schema.Boolean,
   buttonAlways: Schema.Boolean,
+  buttonPlace: Schema.Literals(BUTTON_PLACES),
+  buttonMovable: Schema.Boolean,
   closeWhenDone: Schema.Boolean,
   notify: Schema.Boolean,
 }) satisfies Schema.Schema<FeaturesModel>;
