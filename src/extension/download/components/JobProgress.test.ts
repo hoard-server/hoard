@@ -8,7 +8,13 @@ import type { Job } from "../../../domain/Job.ts";
 import type { Features } from "../../shared/featureModel.ts";
 import { testBrowser } from "../../testing.ts";
 import { following, Removed } from "../services/watchJob.ts";
-import { AfterFinish, ControlJob, JobProgressNoDeps, ProgressMessage } from "./JobProgress.ts";
+import {
+  AfterFinish,
+  ControlJob,
+  JobProgressNoDeps,
+  ProgressEvents,
+  ProgressMessage,
+} from "./JobProgress.ts";
 
 const downloading: Job = {
   id: "j1",
@@ -40,7 +46,7 @@ const scene = Effect.fn("scene")(function* (
   polling: string | null = null,
   removed = false,
 ) {
-  const s = yield* HtmlScene.make(JobProgressNoDeps, { id: job.id, notice: null });
+  const s = yield* HtmlScene.make(JobProgressNoDeps, { id: job.id, notice: null, already: false });
   s.loaded("watch", removed ? Removed.make({ job }) : following(job, polling));
   return s;
 });
@@ -59,7 +65,7 @@ describe("JobProgress", () => {
           .toHaveAttributes({ "aria-valuenow": "25", "aria-valuemin": "0", "aria-valuemax": "100" })
           .expect(Locator.text("1.0 MiB of 4.0 MiB"))
           .toExist()
-          .expect(Locator.text("1.0 MiB/s, 3 s left"))
+          .expect(Locator.text("1.0 MiB/s"))
           .toExist()
           .expect(button("Pause"))
           .toExist()
@@ -78,6 +84,11 @@ describe("JobProgress", () => {
         const map = Locator.className("block-map");
         const parts = yield* scene({ ...downloading, pieces: "f0ff" });
         parts.expect(map).toHaveAttribute("aria-label", "3 of 4 blocks have arrived");
+        // Folded away until asked for.
+        const fold = Locator.tag("details");
+        parts.expect(fold).toHaveAttribute("open", false);
+        parts.expect(Locator.inside(fold, map)).toExist();
+        parts.expect(Locator.inside(fold, Locator.text("Blocks: 3 of 4"))).toExist();
         const unknown = yield* scene({ ...downloading, sizeBytes: null });
         unknown.expect(map).toBeAbsent();
       }),
@@ -109,21 +120,23 @@ describe("JobProgress", () => {
       }),
     ));
 
-  test("the controls are icon buttons: named and explained by their label", () =>
+  test("the controls have an icon, and Remove its name alone as a tooltip", () =>
     run(
       Effect.gen(function* () {
         const running = yield* scene(downloading);
         for (const name of ["Pause", "Remove"]) {
           running
             .expect(button(name))
-            .toHaveAttributes({ title: name, type: "button" })
+            .toHaveAttributes({ type: "button" })
             .expect(Locator.inside(button(name), Locator.tag("svg")))
             .toExist();
         }
+        running.expect(button("Pause")).toHaveText("Pause");
+        running.expect(button("Remove")).toHaveAttributes({ title: "Remove" });
         const paused = yield* scene({ ...downloading, state: "paused" });
         paused
           .expect(button("Resume"))
-          .toHaveAttributes({ title: "Resume" })
+          .toHaveText("Resume")
           .expect(Locator.inside(button("Resume"), Locator.tag("svg")))
           .toExist();
       }),
@@ -195,7 +208,11 @@ describe("JobProgress", () => {
   test("a job never seen before it was removed shows as removed, not as an error", () =>
     run(
       Effect.gen(function* () {
-        const s = yield* HtmlScene.make(JobProgressNoDeps, { id: "j1", notice: null });
+        const s = yield* HtmlScene.make(JobProgressNoDeps, {
+          id: "j1",
+          notice: null,
+          already: false,
+        });
         s.loaded("watch", Removed.make({ job: null }));
         s.expect(role("status"))
           .toHaveText("Removed")
@@ -212,11 +229,27 @@ describe("JobProgress", () => {
       }),
     ));
 
-  test("offers the dashboard as plain text in the header", () =>
+  test("offers the dashboard in the header, and no second download of its own link", () =>
     run(
       Effect.gen(function* () {
         const s = yield* scene(downloading);
-        s.expect(Locator.inside(button("Open Dashboard"), Locator.tag("svg"))).toBeAbsent();
+        s.expect(button("Dashboard")).toExist();
+        s.expect(button("Download again anyway")).toBeAbsent();
+      }),
+    ));
+
+  test("a link that was in the list can be sent again, also once that one failed", () =>
+    run(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(JobProgressNoDeps, {
+          id: downloading.id,
+          notice: null,
+          already: true,
+        });
+        s.loaded("watch", following({ ...downloading, state: "failed" }, null));
+        s.resolve(AfterFinish, ProgressMessage.CompletedAfterFinish());
+        s.click(button("Download again anyway"));
+        s.emitted(ProgressEvents.AskedAgain());
       }),
     ));
 });
@@ -268,6 +301,22 @@ describe("After a download ended", () => {
       "Download failed: big.iso",
     ]);
   });
+
+  test("a window for a link to be sent again stays open", () =>
+    run(
+      Effect.gen(function* () {
+        for (const already of [true, false]) {
+          const s = yield* HtmlScene.make(JobProgressNoDeps, {
+            id: downloading.id,
+            notice: null,
+            already,
+          });
+          s.loaded("watch", following({ ...downloading, state: "done" }, null));
+          s.expectExact(AfterFinish.make({ name: "big.iso", done: true, stay: already }));
+          s.resolve(AfterFinish, ProgressMessage.CompletedAfterFinish());
+        }
+      }),
+    ));
 
   test("it is acted on once, however often the server says so", () =>
     run(

@@ -66,6 +66,7 @@ import {
   type MediaTools,
   waitForAria2Exit,
 } from "./harness.ts";
+import { LANDSCAPE_PROGRESS } from "../../extension/shared/windowSize.ts";
 
 const FILE_BYTES = 24 * 1024 * 1024;
 const FILE_PATH = "/files/report.bin";
@@ -400,7 +401,7 @@ const findStream = async (context: BrowserContext, base: string, url: string): P
   // Nothing is to come, so there is only a while to wait.
   await site.waitForTimeout(500);
   await popup.reload();
-  await popup.getByText("None found yet").waitFor();
+  await popup.getByText("No videos yet").waitFor();
   await popup.getByRole("switch", { name: "Catch downloads automatically" }).click();
   await popup
     .getByRole("switch", { name: "Catch downloads automatically", checked: true })
@@ -409,14 +410,14 @@ const findStream = async (context: BrowserContext, base: string, url: string): P
   await visit();
   await lists("Other addresses (1)");
   await popup.getByRole("button", { name: "Clear", exact: true }).click();
-  await popup.getByText("None found yet").waitFor();
+  await popup.getByText("No videos yet").waitFor();
 
   await visit();
   await lists("Other addresses (1)");
   // The next video without a new page: what was asked for just before would be its own.
   await site.waitForTimeout(5500);
   await site.evaluate(() => history.pushState(null, "", "?next"));
-  await lists("None found yet");
+  await lists("No videos yet");
 
   await visit();
   await lists("Other addresses (1)");
@@ -426,7 +427,7 @@ const findStream = async (context: BrowserContext, base: string, url: string): P
   await popup
     .getByRole("switch", { name: "Catch downloads automatically", checked: false })
     .waitFor();
-  await lists("None found yet");
+  await lists("No videos yet");
   await capture.click();
   await popup
     .getByRole("switch", { name: "Catch downloads automatically", checked: true })
@@ -718,6 +719,8 @@ const scenario = async (workdir: string, tools: Tools) => {
       viewport: null,
       args: [
         "--headless=new",
+        // Room for the wide download window; the default screen gets the tall one.
+        "--screen-info={1920x1080}",
         `--disable-extensions-except=${extension}`,
         `--load-extension=${extension}`,
       ],
@@ -753,6 +756,17 @@ const scenario = async (workdir: string, tools: Tools) => {
     const status = (window: Page) => window.getByRole("status");
     await status(popup).filter({ hasText: "Downloading" }).waitFor();
     await titled(popup, "Hoard is Downloading…");
+    const sizeOf = (window: Page) =>
+      window.evaluate(async () => {
+        const { width, height } = await chrome.windows.getCurrent();
+        return `${width}x${height}`;
+      });
+    const lower = `${LANDSCAPE_PROGRESS.width}x${LANDSCAPE_PROGRESS.height}`;
+    for (let tries = 0; tries < 20 && (await sizeOf(popup)) !== lower; tries += 1) {
+      await Bun.sleep(100);
+    }
+    note(`window while downloading: ${await sizeOf(popup)}`);
+    if ((await sizeOf(popup)) !== lower) fail(`the window did not become ${lower}`);
     const progress = async (window: Page) =>
       (await window.locator("section p span").allTextContents()).join(" | ");
     const first = await progress(popup);
@@ -831,7 +845,8 @@ const scenario = async (workdir: string, tools: Tools) => {
     await popup.close();
 
     popup = await clickDownload(context, worker, link, `${siteUrl}/library`);
-    await popup.getByRole("button", { name: "Start download" }).click();
+    await popup.getByText("Already in your list.").waitFor();
+    await popup.getByRole("button", { name: "Download again" }).click();
     await status(popup).filter({ hasText: "Downloading" }).waitFor();
     await popup.waitForTimeout(2000);
     await popup.getByRole("button", { name: "Remove" }).click();
@@ -847,7 +862,8 @@ const scenario = async (workdir: string, tools: Tools) => {
 
     // Removed elsewhere, as from the dashboard: the window says so instead of failing.
     popup = await clickDownload(context, worker, link, `${siteUrl}/library`);
-    await popup.getByRole("button", { name: "Start download" }).click();
+    await popup.getByText("Already in your list.").waitFor();
+    await popup.getByRole("button", { name: "Download again" }).click();
     await status(popup).filter({ hasText: "Downloading" }).waitFor();
     const removedId = new URL(popup.url()).searchParams.get("job");
     if (removedId === null) fail("the window does not name its job");

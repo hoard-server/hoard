@@ -33,6 +33,7 @@ import {
 import type { PageMessage } from "./pageMessages.ts";
 import { type FoundStream, pickedFrom, type StreamPick } from "./streams.ts";
 import { isDownloadable } from "./url.ts";
+import { heightFor, type WindowStep } from "./windowSize.ts";
 
 /** A browser API call that failed. `reason` never contains cookies or keys. */
 export class BrowserError extends Schema.TaggedError<BrowserError>()("BrowserError", {
@@ -212,9 +213,16 @@ export class ActiveTab extends Context.Service<
   {
     /**
      * Hands the tab's page to the download window, as "Send page to Hoard"
-     * does. `false` when the tab holds no web page, such as a new tab.
+     * does. `false` when the tab holds no web page, such as a new tab, or no
+     * longer the page `shown`: a site may have gone on to its next video. A page
+     * named by `shown` is sent as itself, without looking for a player in it.
      */
-    readonly sendPage: Effect.Effect<boolean, BrowserError>;
+    sendPage(shown: string | null): Effect.Effect<boolean, BrowserError>;
+    /** The tab's web page; `null` when it holds none. */
+    readonly page: Effect.Effect<
+      { readonly url: string; readonly title: string } | null,
+      BrowserError
+    >;
     /** The streams and subtitles found on the tab's page. */
     readonly found: Effect.Effect<ReadonlyArray<FoundStream>, BrowserError>;
     /** Forgets them, until the page loads more. */
@@ -225,27 +233,34 @@ export class ActiveTab extends Context.Service<
 >()("extension/ActiveTab") {
   /** Implementation over `chrome.tabs`, the cookie stores and session storage. */
   static readonly layer = Layer.succeed(ActiveTab, {
-    sendPage: call(async () => {
+    sendPage: (shown) =>
+      call(async () => {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const url = tab?.url;
+        if (url === undefined || !isDownloadable(url)) return false;
+        if (shown !== null && url !== shown) return false;
+        const [storeId, partitionKey, frames] = await Promise.all([
+          storeOf(tab?.id),
+          // The page is the tab's top frame.
+          partitionOf(tab?.id, 0),
+          shown === null ? framesOf(tab?.id) : [],
+        ]);
+        await confirmInWindow({
+          kind: "page",
+          url,
+          pageUrl: url,
+          frameUrl: null,
+          storeId,
+          partitionKey,
+          title: tab?.title ?? "",
+          frames,
+        });
+        return true;
+      }),
+    page: call(async () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       const url = tab?.url;
-      if (url === undefined || !isDownloadable(url)) return false;
-      const [storeId, partitionKey, frames] = await Promise.all([
-        storeOf(tab?.id),
-        // The page is the tab's top frame.
-        partitionOf(tab?.id, 0),
-        framesOf(tab?.id),
-      ]);
-      await confirmInWindow({
-        kind: "page",
-        url,
-        pageUrl: url,
-        frameUrl: null,
-        storeId,
-        partitionKey,
-        title: tab?.title ?? "",
-        frames,
-      });
-      return true;
+      return url === undefined || !isDownloadable(url) ? null : { url, title: tab?.title ?? "" };
     }),
     found: call(async () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -398,6 +413,8 @@ export class ExtensionPage extends Context.Service<
     notify(title: string, message: string): Effect.Effect<void, BrowserError>;
     /** Makes a reload of this window show the job, and what went wrong beside it. */
     showsJob(jobId: string, notice: string | null): Effect.Effect<void>;
+    /** Gives this window the height for what it shows, unless someone resized it. */
+    fitStep(step: WindowStep): Effect.Effect<void, BrowserError>;
   }
 >()("extension/ExtensionPage") {
   /** Implementation over the running page. */
@@ -420,6 +437,14 @@ export class ExtensionPage extends Context.Service<
       Effect.sync(() => {
         const query = new URLSearchParams({ job: jobId, ...(notice === null ? {} : { notice }) });
         history.replaceState(null, "", `?${query}`);
+      }),
+    fitStep: (step) =>
+      call(async () => {
+        const { id, type, state, width = 0, height = 0 } = await chrome.windows.getCurrent();
+        // In a tab, or maximized, the size is not this page's to change.
+        if (id === undefined || type !== "popup" || state !== "normal") return;
+        const next = heightFor(step, { width, height });
+        if (next !== null) await chrome.windows.update(id, { height: next });
       }),
   }));
 }

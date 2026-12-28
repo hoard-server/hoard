@@ -31,3 +31,13 @@ export const formatEta = (
   if (minutes < 60) return `${minutes} min ${seconds % 60} s`;
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 };
+
+/** The day something was, as people say it: `today`, `yesterday`, `3 days ago` or its date. */
+export const formatDay = (at: string, now: number): string => {
+  const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+  const then = Date.parse(at);
+  // Rounded: a day the clocks change has an hour more or less.
+  const days = Math.round((midnight(now) - midnight(then)) / 86_400_000);
+  if (days < 7) return new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(-days, "day");
+  return `on ${new Date(then).toLocaleDateString("en", { day: "numeric", month: "long", year: "numeric" })}`;
+};

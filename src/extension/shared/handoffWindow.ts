@@ -7,14 +7,17 @@ import { pendingKey, streamsKey } from "./keys.ts";
 import type { PageFrame, PartitionKey, PendingDownload } from "./Settings.ts";
 import { type FoundStream, type NotedStream, offer } from "./streams.ts";
 import { isDownloadable } from "./url.ts";
+import { LANDSCAPE } from "./windowSize.ts";
 
-/** Opens the download window, always outside the page. */
+/**
+ * Opens the download window, always outside the page. On a screen too small
+ * for it, the window makes itself tall as it starts (`download/main.ts`).
+ */
 export const openWindow = (query: string) =>
   chrome.windows.create({
     url: chrome.runtime.getURL(`download/index.html${query}`),
     type: "popup",
-    width: 560,
-    height: 720,
+    ...LANDSCAPE,
   });
 
 /** The cookie store of a tab, which differs in incognito windows. */

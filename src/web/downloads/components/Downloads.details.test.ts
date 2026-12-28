@@ -8,7 +8,17 @@ import { Jobs } from "../../../server/ports/Jobs.ts";
 import { EVERY_STATE, eventually, job } from "../../testing.ts";
 import { PHONE } from "../../shell/Panel.ts";
 import { DEFAULT_DETAILS } from "../../shell/Preferences.ts";
-import { button, inRow, menuItem, more, play, role, row } from "../testing.ts";
+import {
+  button,
+  currentRoute,
+  inRow,
+  menuItem,
+  more,
+  play,
+  playApp,
+  role,
+  row,
+} from "../testing.ts";
 import { mediaWords, sizeWords } from "../views/DetailsTabs.ts";
 import { ROOMY } from "./Details.ts";
 import { panelLayout } from "./model.ts";
@@ -45,6 +55,15 @@ describe("Downloads: the details panel", () => {
         yield* page.expect(panel).toBeAbsent();
         // The button that brings it back takes the focus the panel had.
         yield* page.expect(toggle).toBeFocused();
+      }),
+    ));
+
+  test("opens at the download a link names, as the extension's Show it does", () =>
+    playApp({ jobs: EVERY_STATE, url: "/?download=done" }, (_, page) =>
+      Effect.gen(function* () {
+        yield* page.expect(row("done.pdf")).toHaveAttribute("data-selected", "");
+        yield* page.expect(says("https://files.example.com/done.iso")).toExist();
+        expect((yield* currentRoute).search).not.toHaveProperty("download");
       }),
     ));
 

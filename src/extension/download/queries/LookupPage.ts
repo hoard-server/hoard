@@ -1,5 +1,5 @@
-import { Effect, Option, Schema } from "effect";
-import { Query } from "effect/ui";
+import { Effect, Option, Schedule, Schema, Stream } from "effect";
+import { Query, UiSchema } from "effect/ui";
 
 import { Resolved } from "../../../domain/Resolve.ts";
 import {
@@ -14,10 +14,25 @@ import { ALL_SITES } from "../../shared/url.ts";
 import { siteRequest } from "../services/buildJob.ts";
 import { JobsApi } from "../services/JobsApi.ts";
 
-/** The page could not be looked up. `reason` is the server's, or the browser's, and safe to show. */
-export class PageLookupFailed extends Schema.TaggedError<PageLookupFailed>()("PageLookupFailed", {
-  reason: Schema.String,
-}) {}
+/** How far the lookup of a page is. */
+export const Lookup = UiSchema.TaggedEnum({
+  /** The server is asking the site. */
+  Asking: {},
+  /** The server runs as many lookups as it allows: this one asks again until it is let in. */
+  InLine: {},
+  Found: { resolved: Resolved },
+  /** `reason` is the server's, or the browser's, and safe to show. */
+  Failed: { reason: Schema.String },
+});
+
+/** Decoded form of {@link Lookup}. */
+export type Lookup = typeof Lookup.Type;
+
+/** What the server answers when it runs as many lookups as it allows (`LookupBusy`). */
+const BUSY = 429;
+
+/** How often a window that waits its turn asks again. */
+export const ASK_AGAIN = "2 seconds";
 
 /**
  * The cookies that may go with a page: only with "Send cookies" on and
@@ -35,14 +50,15 @@ export const pageCookies = Effect.fnUntraced(function* (pending: PendingDownload
 });
 
 /**
- * What the server's lookup says about the page waiting under an id. Never
- * stale by age: a lookup runs yt-dlp, so it runs once per window.
+ * What the server's lookup says about the page waiting under an id. A lookup
+ * runs yt-dlp, so it runs once per window: the stream stays open after its
+ * answer, as one that ended would be asked again when the window gets the focus.
  */
-export class LookupPage extends Query.Service<LookupPage>()("extension/LookupPage", {
+export class LookupPage extends Query.StreamService<LookupPage>()("extension/LookupPage", {
   args: { id: Schema.String },
-  success: Resolved,
-  error: PageLookupFailed,
-  staleTime: "Infinity",
+  success: Lookup,
+  // Nobody waits for it once the form needs no answer: it must not go on asking.
+  idleTimeToLive: "0 seconds",
 }) {
   /** Asks the server, with what reaches the page's site. */
   static readonly layer = this.toLayer(
@@ -51,20 +67,33 @@ export class LookupPage extends Query.Service<LookupPage>()("extension/LookupPag
       const page = yield* ExtensionPage;
       const downloads = yield* PendingDownloads;
       const context = yield* Effect.context<SettingsStore | HostAccess | CookieJar>();
-      return ({ id }) =>
+      /** One try; `InLine` when the server has no room for it yet. */
+      const ask = (id: string) =>
         Effect.gen(function* () {
           const pending = yield* downloads.get(id);
           if (Option.isNone(pending)) {
-            return yield* new PageLookupFailed({ reason: "This download was already sent" });
+            return Lookup.Failed({ reason: "This download was already sent" });
           }
           const cookies = yield* pageCookies(pending.value).pipe(Effect.provideContext(context));
-          return yield* api.resolve(siteRequest(pending.value, cookies, page.userAgent));
+          const resolved = yield* api.resolve(siteRequest(pending.value, cookies, page.userAgent));
+          return Lookup.Found({ resolved });
         }).pipe(
-          Effect.mapError((error) =>
-            error._tag === "PageLookupFailed"
-              ? error
-              : new PageLookupFailed({ reason: error.reason }),
+          Effect.catch((error) =>
+            Effect.succeed(
+              error._tag === "ApiError" && error.status === BUSY
+                ? Lookup.InLine()
+                : Lookup.Failed({ reason: error.reason }),
+            ),
           ),
+        );
+      return ({ id }) =>
+        Stream.succeed<Lookup>(Lookup.Asking()).pipe(
+          Stream.concat(
+            Stream.fromEffectSchedule(ask(id), Schedule.spaced(ASK_AGAIN)).pipe(
+              Stream.takeUntil((answer) => answer._tag !== "InLine"),
+            ),
+          ),
+          Stream.concat(Stream.never),
         );
     }),
   );

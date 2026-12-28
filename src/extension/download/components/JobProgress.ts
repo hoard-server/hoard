@@ -8,15 +8,15 @@ import { button } from "../../../ui/IconButton.ts";
 import { blockMap, blocksOf } from "../../../ui/BlockMap.ts";
 import { meter, percentOf } from "../../../ui/Meter.ts";
 import { Notice } from "../../../ui/Notice.ts";
-import { CARD, HINT } from "../../../ui/tokens.ts";
+import { CARD, FOCUS, HINT } from "../../../ui/tokens.ts";
 import { ExtensionPage, FeatureStore } from "../../shared/Browser.ts";
 import { OpenDashboard } from "../../shared/commands.ts";
 import { formatBytes, formatEta, formatSpeed } from "../../shared/format.ts";
 import {
+  loading,
   REMOVED_TONE,
   STATE_BADGE,
   STATE_TONE,
-  waiting,
   windowHeader,
 } from "../../shared/parts.ts";
 import { WatchJob } from "../queries/WatchJob.ts";
@@ -42,11 +42,18 @@ const Action = Schema.Literals(["pause", "resume", "remove"]);
 export const ProgressMessage = UiSchema.TaggedEnum({
   ClickedControl: { action: Action },
   ClickedOpenDashboard: {},
+  ClickedAgain: {},
   SucceededControlJob: {},
   FailedControlJob: { reason: Schema.String },
   /** The watched job ended, well or not. */
   FinishedJob: { name: Schema.String, done: Schema.Boolean },
   CompletedAfterFinish: {},
+});
+
+/** What the progress step tells its parent. */
+export const ProgressEvents = UiSchema.TaggedEnum({
+  /** Its link is to be downloaded once more, though this one is not done. */
+  AskedAgain: {},
 });
 
 /**
@@ -84,7 +91,7 @@ export class AfterFinish extends Command.Service<AfterFinish>()("extension/After
   args: {
     name: Schema.String,
     done: Schema.Boolean,
-    /** Something in the window is still to be read. */
+    /** Something in the window is still to be read or decided. */
     stay: Schema.Boolean,
   },
   success: ProgressMessage,
@@ -116,7 +123,7 @@ const controls = (h: Html.H<typeof ProgressMessage.Type>, job: Job, busy: boolea
     : h.div.class("flex flex-wrap gap-2 pt-1").children(
         job.state === "paused"
           ? button(h, {
-              kind: "icon",
+              kind: "icon-text",
               key: "resume",
               label: "Resume",
               icon: "resume",
@@ -125,7 +132,7 @@ const controls = (h: Html.H<typeof ProgressMessage.Type>, job: Job, busy: boolea
               onClick: ProgressMessage.ClickedControl({ action: "resume" }),
             })
           : button(h, {
-              kind: "icon",
+              kind: "icon-text",
               key: "pause",
               label: "Pause",
               icon: "pause",
@@ -143,7 +150,20 @@ const controls = (h: Html.H<typeof ProgressMessage.Type>, job: Job, busy: boolea
         }),
       );
 
-/** Name, state, bar and numbers of one job. */
+/** One of a job's numbers, with what it is. */
+const fact = <M>(h: Html.H<M>, name: string, value: string) =>
+  h.div
+    .key(name)
+    .class("contents @2xl:flex @2xl:gap-2")
+    .children(
+      h.dt.class("text-slate-600 dark:text-slate-400").children(name),
+      h.dd.class("font-medium tabular-nums").children(value),
+    );
+
+/**
+ * Name, state, bar and numbers of one job over the window's whole width, and
+ * its blocks folded away under them. The numbers share a row where they fit.
+ */
 const details = (
   h: Html.H<typeof ProgressMessage.Type>,
   { job, polling }: typeof Following.Type,
@@ -156,45 +176,65 @@ const details = (
   const blocks = blocksOf(job);
   const eta = moving ? formatEta(sizeBytes, doneBytes, speedBps) : null;
 
-  return h.div.class(`${CARD} mt-5 space-y-4 p-4`).children(
-    h.p
-      .class("font-mono text-[0.9375rem] leading-snug font-medium break-all")
-      .children(jobName(job)),
-    h.p
-      .class("flex items-center justify-between gap-4")
-      .children(
-        h.span
-          .class(`${STATE_BADGE} ${STATE_TONE[state]}`)
-          .attr("role", "status")
-          .children(STATE_LABEL[state]),
-        percent === null
-          ? null
-          : h.span.class("text-2xl font-semibold tabular-nums").children(`${percent}%`),
-      ),
-    meter(h, { label: "Download progress", percent, state, pieces: job.pieces }),
-    h.p
-      .class(`flex flex-wrap justify-between gap-x-4 tabular-nums ${HINT}`)
-      .children(
-        h.span.children(
-          sizeBytes === null
-            ? formatBytes(doneBytes)
-            : `${formatBytes(doneBytes)} of ${formatBytes(sizeBytes)}`,
+  return h.div.class("@container mt-4").children(
+    h.div.class(`${CARD} min-w-0 space-y-4 p-4 @2xl:p-5 @2xl:[--block-size:0.875rem]`).children(
+      h.p
+        .class("line-clamp-3 text-base leading-snug font-semibold break-words")
+        .attr("title", jobName(job))
+        .children(jobName(job)),
+      h.p
+        .class("flex items-center justify-between gap-4")
+        .children(
+          h.span
+            .class(`${STATE_BADGE} ${STATE_TONE[state]}`)
+            .attr("role", "status")
+            .children(STATE_LABEL[state]),
+          percent === null
+            ? null
+            : h.span
+                .class("text-3xl font-semibold tracking-tight tabular-nums")
+                .children(`${percent}%`),
         ),
-        moving
-          ? h.span.children(
-              eta === null ? formatSpeed(speedBps) : `${formatSpeed(speedBps)}, ${eta} left`,
-            )
-          : null,
-      ),
-    // The whole file, part by part, under the bar that sums it up.
-    blocks === null ? null : blockMap(h, blocks),
-    job.error === null ? null : Notice(h, "danger", { announce: true }).children(job.error),
-    reconnecting
-      ? h.p.class(HINT).children("Can't reach the server. Trying again…")
-      : polling === null || isFinished(state)
+      meter(h, { label: "Download progress", percent, state, pieces: job.pieces }),
+      h.dl
+        .class(
+          "grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 text-sm @2xl:flex @2xl:flex-wrap @2xl:gap-x-8",
+        )
+        .children(
+          fact(
+            h,
+            "Received",
+            sizeBytes === null
+              ? formatBytes(doneBytes)
+              : `${formatBytes(doneBytes)} of ${formatBytes(sizeBytes)}`,
+          ),
+          moving ? fact(h, "Speed", formatSpeed(speedBps)) : null,
+          eta === null ? null : fact(h, "Time left", eta),
+        ),
+      job.error === null ? null : Notice(h, "danger", { announce: true }).children(job.error),
+      reconnecting
+        ? h.p.class(HINT).children("Can't reach the server. Trying again…")
+        : polling === null || isFinished(state)
+          ? null
+          : h.p.class(HINT).children(`Updating every second. ${polling}.`),
+      controls(h, job, busy),
+      // The whole file, part by part. The browser keeps it open or closed as the numbers change.
+      blocks === null
         ? null
-        : h.p.class(HINT).children(`Updating every second. ${polling}.`),
-    controls(h, job, busy),
+        : h.details
+            .key("blocks")
+            .class("border-t border-slate-200 pt-3 text-sm dark:border-slate-700")
+            .children(
+              h.summary
+                .class(
+                  `w-fit cursor-pointer rounded-md font-medium tabular-nums pointer-coarse:py-3 ${FOCUS}`,
+                )
+                .children(
+                  `Blocks: ${blocks.filter((fill) => fill === "all").length} of ${blocks.length}`,
+                ),
+              h.div.class("mt-3").children(blockMap(h, blocks)),
+            ),
+    ),
   );
 };
 
@@ -224,6 +264,8 @@ export const JobProgressNoDeps = Html.component({
     id: Schema.String,
     /** What went wrong beside the download itself, such as a subtitle file. */
     notice: Schema.NullOr(Schema.String),
+    /** It was there before this window, which was opened to add its link again. */
+    already: Schema.Boolean,
   }),
   model: Schema.Struct({
     error: Schema.NullOr(Schema.String),
@@ -231,6 +273,7 @@ export const JobProgressNoDeps = Html.component({
     ended: Schema.NullOr(Schema.Literals(["done", "failed"])),
   }),
   message: ProgressMessage,
+  events: ProgressEvents,
   queries: {
     watch: {
       query: WatchJob,
@@ -252,12 +295,16 @@ export const JobProgressNoDeps = Html.component({
     ClickedControl: ($, { action }) =>
       $.evolve({ error: null }).run(ControlJob.make({ id: $.props.id, action })),
     ClickedOpenDashboard: ($) => $.run(OpenDashboard.make()),
+    ClickedAgain: ($) => $.emit(ProgressEvents.AskedAgain()),
     SucceededControlJob: ($) => $.model,
     FinishedJob: ($, { name, done }) => {
       const ended = done ? "done" : "failed";
       return $.model.ended === ended
         ? $.model
-        : $.evolve({ ended }).run(AfterFinish.make({ name, done, stay: $.props.notice !== null }));
+        : $.evolve({ ended }).run(
+            // A repeated link is still to be sent again, or not.
+            AfterFinish.make({ name, done, stay: $.props.notice !== null || $.props.already }),
+          );
     },
     CompletedAfterFinish: ($) => $.model,
     FailedControlJob: ($, { reason }) => $.evolve({ error: reason }),
@@ -271,10 +318,30 @@ export const JobProgressNoDeps = Html.component({
     ),
   ],
   view: (h, model) =>
-    h.section.children(
+    h.section.class("flex flex-col").children(
       windowHeader(h, "Hoard download", ProgressMessage.ClickedOpenDashboard()),
+      // Also once it ended: the link this window was opened for is still not sent.
+      h.props.already
+        ? h.div
+            .class("mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm")
+            .children(
+              h.p.children(
+                model.ended === null
+                  ? "This link is in your list already, so here is how far it is."
+                  : "This link was in your list already.",
+              ),
+              h.button
+                .class(
+                  `min-h-8 cursor-pointer rounded-md px-2 font-medium underline underline-offset-4 hover:bg-slate-900/5 pointer-coarse:min-h-11 dark:hover:bg-white/8 ${FOCUS}`,
+                )
+                .attr("type", "button")
+                .on("click", ProgressMessage.ClickedAgain())
+                .children("Download again anyway"),
+            )
+        : null,
       AsyncResult.match(h.queries.watch, {
-        onInitial: () => waiting(h, "Connecting…"),
+        onInitial: () =>
+          loading(h, { title: "Connecting to Hoard", note: "Your download has been sent" }),
         onFailure: () =>
           Notice(h, "danger", { announce: true, className: "mt-5" }).children(
             Option.match(AsyncResult.error(h.queries.watch), {

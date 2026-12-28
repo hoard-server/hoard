@@ -131,6 +131,17 @@ export const titleWithoutSite = (title: string, pageUrl: string): string => {
 };
 
 /**
+ * A page's title as a name for its video: without its site, or the count of
+ * news before it. Sites count up to `(99+)`; a longer number is a title's own,
+ * as in `(500) Days of Summer`.
+ */
+export const pageTitle = (title: string, pageUrl: string): string =>
+  titleWithoutSite(title, pageUrl).replace(/^\(\d{1,2}\+?\)\s+/, "");
+
+/** An address's site, as a person says it. */
+export const siteName = (url: string): string => parse(url)?.hostname.replace(/^www\./, "") ?? url;
+
+/**
  * A file name taken from the address, when it looks like one. Otherwise empty,
  * so the server can use the name the download itself declares.
  */

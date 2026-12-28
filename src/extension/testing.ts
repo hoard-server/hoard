@@ -105,6 +105,8 @@ export interface Setup {
   readonly pauseUnreadable?: boolean;
   /** The address of the tab the popup is over; `null` for a tab without one. */
   readonly tabUrl?: string | null;
+  /** The title of that tab. */
+  readonly tabTitle?: string;
   /** The automatic features turned on. */
   readonly features?: Partial<Features>;
   /** Chrome cannot read the features. */
@@ -137,6 +139,7 @@ export const testBrowser = ({
   pauseFails = false,
   pauseUnreadable = false,
   tabUrl = "https://www.youtube.com/watch?v=abc",
+  tabTitle = "A concert - YouTube",
   features = {},
   featuresUnreadable = false,
   rules = DEFAULT_CAPTURE_RULES,
@@ -153,6 +156,10 @@ export const testBrowser = ({
     /** Which permission calls were made, in order. */
     permissionCalls: [] as Array<"request" | "remove">,
     shown: [] as Array<string>,
+    /** The steps the window was given a height for. */
+    fitted: [] as Array<string>,
+    /** Where the tab went after the popup opened. */
+    movedTo: null as string | null,
     /** What a reload of the window would say beside the job. */
     notice: null as string | null,
     settingsOpened: 0,
@@ -303,20 +310,26 @@ export const testBrowser = ({
           state.windows.push(id);
           return true;
         }),
-      sendPage: Effect.sync(() => {
-        if (tabUrl === null) return false;
-        const id = `page-${state.windows.length + 1}`;
-        state.pending.set(id, {
-          kind: "page",
-          url: tabUrl,
-          pageUrl: tabUrl,
-          frameUrl: null,
-          storeId: "0",
-          partitionKey: null,
-        });
-        state.windows.push(id);
-        return true;
+      page: Effect.sync(() => {
+        const at = state.movedTo ?? tabUrl;
+        return at === null ? null : { url: at, title: tabTitle };
       }),
+      sendPage: (shown) =>
+        Effect.sync(() => {
+          const at = state.movedTo ?? tabUrl;
+          if (at === null || (shown !== null && at !== shown)) return false;
+          const id = `page-${state.windows.length + 1}`;
+          state.pending.set(id, {
+            kind: "page",
+            url: at,
+            pageUrl: at,
+            frameUrl: null,
+            storeId: "0",
+            partitionKey: null,
+          });
+          state.windows.push(id);
+          return true;
+        }),
     }),
     Layer.succeed(PendingDownloads, {
       get: (id) => Effect.sync(() => Option.fromNullishOr(state.pending.get(id))),
@@ -340,6 +353,7 @@ export const testBrowser = ({
       notify: (title, message) =>
         Effect.sync(() => void state.notified.push(`${title}: ${message}`)),
       close: Effect.sync(() => void (state.closed = true)),
+      fitStep: (step) => Effect.sync(() => void state.fitted.push(step)),
       showsJob: (jobId, notice) =>
         Effect.sync(() => {
           state.shown.push(jobId);

@@ -4,12 +4,20 @@ import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
-import { LookupFailed } from "../../../domain/Resolve.ts";
+import type { Job } from "../../../domain/Job.ts";
+import { LookupBusy, LookupFailed } from "../../../domain/Resolve.ts";
 import { fakeLookup, TEST_FILE, TEST_PAGE } from "../../../server/jobs/testKit.testing.ts";
 import { Jobs } from "../../../server/ports/Jobs.ts";
 import { testRuntime } from "../../../server/testing.ts";
 import { COOKIE, PAGE, type Setup, testBrowser } from "../../testing.ts";
-import { ConfirmPageMessage, ConfirmPageNoDeps, GiveBack } from "./ConfirmPage.ts";
+import {
+  AddPage,
+  ConfirmPageEvents,
+  ConfirmPageMessage,
+  ConfirmPageNoDeps,
+  GiveBack,
+} from "./ConfirmPage.ts";
+import { Lookup } from "../queries/LookupPage.ts";
 import { DownloadWindow } from "./DownloadWindow.ts";
 
 const role = HtmlLocator.role;
@@ -53,6 +61,27 @@ const sent = (runtime: ReturnType<typeof testBrowser>["runtime"]) =>
     Effect.map((jobs) => jobs[0]),
   );
 
+/** A job of the same link, under way before the window opened. */
+const OLDER: Job = {
+  id: "older",
+  url: "https://files.example.com/get?id=1",
+  engine: "aria2",
+  media: null,
+  fileName: "report.pdf",
+  state: "downloading",
+  category: "documents",
+  folder: "",
+  sizeBytes: null,
+  doneBytes: 0,
+  speedBps: 0,
+  error: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  createdBy: "laptop",
+  createdByKeyId: 1,
+  finishedAt: null,
+  queuePosition: 1,
+};
+
 describe("ConfirmPage", () => {
   test("shows the page's title, picture and length, and sends the choices made", () =>
     play({}, ({ runtime, state }, lookup) =>
@@ -74,8 +103,10 @@ describe("ConfirmPage", () => {
         yield* window.expect(role("button", { name: "Download 1080p MP4" })).toExist();
         yield* window.expect(Locator.text("1440p and above may be saved as MKV")).toExist();
         yield* window.click(radio(/^720p/));
+        yield* window.click(role("button", { name: "Subtitles None" }));
         yield* window.click(role("checkbox", { name: "English" }));
         yield* window.click(role("checkbox", { name: "German (auto-generated)" }));
+        yield* window.expect(role("button", { name: "Subtitles English, German" })).toExist();
         yield* window.expect(role("textbox", { name: "File name" })).toHaveValue("A concert");
         // Suggested from what is saved; another one can be picked.
         const category = role("combobox", { name: "Category" });
@@ -211,7 +242,7 @@ describe("ConfirmPage", () => {
             notice: null,
           });
           yield* window.click(radio(/^480p/));
-          yield* window.expect(role("group", { name: "Subtitles" })).toBeAbsent();
+          yield* window.expect(role("button", { name: /^Subtitles/ })).toBeAbsent();
           yield* window.click(download);
           yield* window.expect(status).toHaveText("Queued");
           expect((yield* sent(runtime))?.media).toEqual({ kind: "video", maxHeight: 480 });
@@ -579,6 +610,212 @@ describe("A download taken over from Chrome", () => {
       }),
     ));
 
+  test("a late answer about the same link does not take the window from what was sent", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        s.click(download);
+        s.loaded("same", { job: OLDER, at: 0 });
+        expect(s.current.emitted).toEqual([]);
+        s.resolve(AddPage, ConfirmPageMessage.SucceededAddPage({ jobId: "new", notice: null }));
+        s.emitted(ConfirmPageEvents.Added({ jobId: "new", notice: null }));
+      }),
+    ));
+
+  test("an answer after a refused send keeps the reason, and tells of the download under way", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        s.click(download);
+        s.resolve(AddPage, ConfirmPageMessage.FailedAddPage({ reason: "No answer" }));
+        s.loaded("same", { job: OLDER, at: 0 });
+        expect(s.current.emitted).toEqual([]);
+        s.expect(role("alert")).toHaveText("No answer");
+        s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
+      }),
+    ));
+
+  test("a late answer about the same link leaves the choices made alone, and says so", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        s.type(role("textbox", { name: "File name" }), "mine.pdf");
+        s.loaded("same", { job: OLDER, at: 0 });
+        expect(s.current.emitted).toEqual([]);
+        s.expect(role("textbox", { name: "File name" })).toHaveValue("mine.pdf");
+        s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
+      }),
+    ));
+
+  test("a notice about the same link stays when the last choice is taken back", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [
+            { url: "https://a.example/en.vtt", format: "vtt", frameUrl: null, partitionKey: null },
+          ],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        const file = role("checkbox", { name: /vtt/ });
+        s.click(file);
+        s.loaded("same", { job: OLDER, at: 0 });
+        s.click(file);
+        s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
+        s.expect(role("button", { name: "Download again" })).toExist();
+      }),
+    ));
+
+  test("an answer while sending is shown when the send is refused", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        s.click(download);
+        s.loaded("same", { job: OLDER, at: 0 });
+        s.resolve(AddPage, ConfirmPageMessage.FailedAddPage({ reason: "No answer" }));
+        s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
+      }),
+    ));
+
+  test("a link taken as a file stays one, and is not looked up any more", () => {
+    let asked = 0;
+    return play(
+      {
+        pending: { p1: { ...CAUGHT, caught: false } },
+        lookup: fakeLookup(() => {
+          asked += 1;
+          return Effect.fail(new LookupBusy({ limit: 1 }));
+        }),
+      },
+      () =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window.expect(Locator.attr("data-loading", "in-line")).toExist();
+          const first = asked;
+          yield* TestClock.adjust("10 seconds");
+          expect(asked).toBeGreaterThan(first);
+          yield* window.click(role("button", { name: "Download as a file" }));
+          yield* window.expect(download).toExist();
+          const before = asked;
+          yield* TestClock.adjust("1 minute");
+          expect(asked).toBe(before);
+        }),
+    );
+  });
+
+  test("a late answer about the same link leaves the file form alone", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.InLine());
+        s.keepPending("same");
+        s.click(role("button", { name: "Download as a file" }));
+        s.loaded("same", { job: OLDER, at: 0 });
+        expect(s.current.emitted).toEqual([]);
+        s.expect(role("textbox", { name: "File name" })).toHaveValue("report.pdf");
+      }),
+    ));
+
   test("can't be sent to Hoard while it goes back", () =>
     play({}, () =>
       Effect.gen(function* () {
@@ -589,13 +826,16 @@ describe("A download taken over from Chrome", () => {
           canBeFile: true,
           ending: "mp4",
           suggestedName: CAUGHT.title,
+          title: CAUGHT.title,
+          again: false,
           subtitleFiles: [],
           caught: true,
           configured: true,
           cookieAccess: true,
         });
         s.loaded("categories", []);
-        s.loaded("lookup", TEST_FILE);
+        s.loaded("same", null);
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
         s.expect(Locator.attr("data-space")).toBeAbsent();
         s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
         s.expect(Locator.attr("data-space")).toHaveText(

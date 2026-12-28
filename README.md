@@ -297,6 +297,8 @@ in memory and sends nothing to the server until you download one.
   for its stream only then. The popup lists each player's main address; the single qualities it loads
   afterwards are under **Other addresses**. Video files are listed with their size; those under 1 MB,
   mostly previews, are left out.
+- A video's page on a known site, such as YouTube, is listed as one row, **Page**, and counts as one on
+  the icon. Its qualities are looked up only when you click it.
 - Downloading one opens the usual window, named after the page, without the site's own name. Subtitles inside the stream can be
   embedded; subtitle files the page loaded separately are saved beside the video, such as
   `Film.en.vtt`, where players find them.
@@ -391,6 +393,16 @@ not stopped, as it is not sandboxed. Its folder is `PLUGINS_DIR` (`plugins` on t
 folder with the two files copied in there by hand is used from the next start.
 
 ## The download window
+
+A page is looked up first, and one that has to wait for other lookups says so and goes on by itself.
+Then the window shows what was found, with the choices beside it. On a small screen it is tall instead
+of wide, with one above the other. While it downloads, the window is lower, and **Blocks** under the bar unfolds the parts of the
+file that have arrived.
+
+A link that is in Hoard's list already is not simply downloaded twice:
+
+- Still downloading: the window shows how far it is. **Download again anyway** starts another.
+- Finished: a line says when. **Show it** opens it in the dashboard; **Download again** starts another.
 
 Two switches under **Download window** in the extension's settings, both off until you turn them on:
 

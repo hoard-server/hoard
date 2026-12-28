@@ -46,6 +46,37 @@ export const onSite = (sites: ReadonlyArray<string>, url: string): boolean => {
   );
 };
 
+/**
+ * Where the videos of a site are, for those whose other pages are lists, searches
+ * and settings. On a site that is not here, any page but its front page may be one.
+ */
+const VIDEO_PATHS: ReadonlyArray<readonly [site: string, path: RegExp]> = [
+  ["youtube.com", /^\/(?:watch$|(?:shorts|live|embed|clip)\/.)/],
+  ["youtube-nocookie.com", /^\/embed\/./],
+  ["x.com", /\/status\/\d/],
+  ["twitter.com", /\/status\/\d/],
+  ["instagram.com", /^\/(?:[^/]+\/)?(?:p|reels?|tv)\/./],
+  ["tiktok.com", /\/video\/\d/],
+  ["facebook.com", /^\/(?:watch\/?$|reel\/.|share\/.)|\/videos\/./],
+  ["reddit.com", /\/comments\/./],
+  ["vimeo.com", /\/\d+(?:\/|$)/],
+  ["dailymotion.com", /^\/video\/./],
+  ["bilibili.com", /^\/(?:video|bangumi\/play)\/./],
+  ["nicovideo.jp", /^\/watch\/./],
+  ["twitch.tv", /^\/(?!directory|settings|search|subscriptions|wallet|drops)./],
+];
+
+/**
+ * Whether a page is a video of its own on one of the sites, rather than the
+ * site's front page or a list. Only its address says so: nothing is asked.
+ */
+export const isVideoPage = (pageSites: ReadonlyArray<string>, url: string): boolean => {
+  if (!onSite(pageSites, url)) return false;
+  const path = new URL(url).pathname;
+  const known = VIDEO_PATHS.find(([site]) => onSite([site], url));
+  return known === undefined ? path !== "/" : known[1].test(path);
+};
+
 /** Whether an extension is one of the types, where `?` stands for any one character. */
 const isType = (types: ReadonlyArray<string>, extension: string): boolean =>
   types.some(

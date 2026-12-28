@@ -21,6 +21,8 @@ export const AppRoute = Route.union({
       view: DownloadsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed("all" as const))),
       /** The id of the category shown; every one when left out. */
       category: Schema.optionalKey(Schema.String),
+      /** The id of a download to open the details of, as the extension links to one. */
+      download: Schema.optionalKey(Schema.String),
       sort: Schema.optionalKey(SortKey),
       dir: SortDirection.pipe(Schema.withDecodingDefaultKey(Effect.succeed("desc" as const))),
     },

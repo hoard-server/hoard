@@ -3,8 +3,9 @@
  * notes the addresses worth offering in session storage, which Chrome keeps in
  * memory. Runs only while "Find streams" is on and the pause switch is not.
  */
+import { DEFAULT_CAPTURE_RULES, isVideoPage } from "../../domain/captureMatch.ts";
 import { forgetStreams, streamsOf } from "../shared/handoffWindow.ts";
-import { FEATURES_KEY, PAUSED_KEY, streamsKey, tabOf } from "../shared/keys.ts";
+import { FEATURES_KEY, PAUSED_KEY, RULES_KEY, streamsKey, tabOf } from "../shared/keys.ts";
 import type { PageMessage } from "../shared/pageMessages.ts";
 import type { SentHeaders } from "../shared/Settings.ts";
 import {
@@ -20,6 +21,7 @@ import {
   videoEnding,
   wholeSize,
 } from "../shared/streams.ts";
+import { type Stored } from "./stored.ts";
 
 /** Tints the number on the toolbar icon as the brand. */
 const BADGE = { background: "#047857", text: "#ffffff" } as const;
@@ -39,10 +41,18 @@ const isOn = async (): Promise<boolean> => {
   return features?.streams === true && items[PAUSED_KEY] !== true;
 };
 
+/** Counts what the popup offers for a tab: its page's own video, or what was found on it. */
 const show = async (tabId: number, found: ReadonlyArray<FoundStream>): Promise<void> => {
-  await chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE.background });
-  await chrome.action.setBadgeTextColor({ tabId, color: BADGE.text });
-  await chrome.action.setBadgeText({ tabId, text: badgeText(found) });
+  const [{ url = "" }, { [RULES_KEY]: rules = DEFAULT_CAPTURE_RULES }] = await Promise.all([
+    chrome.tabs.get(tabId),
+    chrome.storage.local.get<Stored>(RULES_KEY),
+  ]);
+  const text = badgeText(found, isVideoPage(rules.pageSites, url));
+  if (text !== "") {
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE.background });
+    await chrome.action.setBadgeTextColor({ tabId, color: BADGE.text });
+  }
+  await chrome.action.setBadgeText({ tabId, text });
 };
 
 const keep = async (tabId: number, found: ReadonlyArray<NotedStream>): Promise<void> => {
@@ -69,26 +79,39 @@ const forgetFrame = async (tabId: number, frameId: number): Promise<void> => {
   if (left.length < found.length) await keep(tabId, left);
 };
 
-/** The tab's address changed, with a new page or, as many players do for the next video, without. */
-const onUpdated = (tabId: number, { url }: chrome.tabs.OnUpdatedInfo): void => {
-  if (url === undefined) return;
+/**
+ * The tab's address changed, with a new page or, as many players do for the
+ * next video, without. A loaded page counts again too: Chrome takes the number
+ * away as a page is reloaded.
+ */
+const onUpdated = (tabId: number, { url, status }: chrome.tabs.OnUpdatedInfo): void => {
+  if (url === undefined && status !== "complete") return;
   const now = Date.now();
   enqueue(async () => {
     const found = await streamsOf(tabId);
-    const left = movedTo(found, pageOf(url), now);
-    if (left !== found) await keep(tabId, left);
+    const left = url === undefined ? found : movedTo(found, pageOf(url), now);
+    await (left === found ? show(tabId, found) : keep(tabId, left));
   });
 };
 
 /** Forgets every tab's: once nothing is caught, new pages would not clear them. */
 const forgetAll = async (): Promise<void> => {
-  const tabs = Object.keys(await chrome.storage.session.get())
+  const kept = Object.keys(await chrome.storage.session.get())
     .map(tabOf)
     .filter((tabId) => tabId !== null);
-  for (const tabId of tabs) {
-    await forget(tabId);
+  for (const tabId of kept) await forget(tabId);
+  // A page that is a video has a number, and nothing kept.
+  for (const { id: tabId } of await chrome.tabs.query({})) {
+    if (tabId === undefined) continue;
     // The tab may be gone already.
     await chrome.action.setBadgeText({ tabId, text: "" }).catch(() => undefined);
+  }
+};
+
+/** Counts for the tabs that are open already, once finding is turned on. */
+const showAll = async (): Promise<void> => {
+  for (const { id } of await chrome.tabs.query({ discarded: false })) {
+    if (id !== undefined) await show(id, await streamsOf(id)).catch(() => undefined);
   }
 };
 
@@ -197,18 +220,30 @@ const follow = async (): Promise<void> => {
  */
 export const findStreams = (): void => {
   listen();
-  void follow();
+  const count = async (): Promise<void> => {
+    if (await isOn()) enqueue(showAll);
+  };
+  // Tabs loaded before the extension was, too.
+  void follow().then(count);
   chrome.storage.local.onChanged.addListener((changes) => {
-    if (FEATURES_KEY in changes || PAUSED_KEY in changes) void follow();
+    const turned = FEATURES_KEY in changes || PAUSED_KEY in changes;
+    // The rules name the sites whose pages count as a video.
+    if (!turned && !(RULES_KEY in changes)) return;
+    void (turned ? follow() : Promise.resolve()).then(count);
   });
   chrome.runtime.onMessage.addListener((message: PageMessage, sender, answer) => {
     // The extension's own pages only: a script in a page has a tab and a web address.
     if (!("clearStreams" in message) || sender.origin !== location.origin) return false;
     enqueue(() =>
-      forgetStreams(message.clearStreams).then(
-        () => answer(true),
-        () => answer(false),
-      ),
+      forgetStreams(message.clearStreams)
+        // A page that is a video still counts, but nothing does while paused.
+        .then(async () => {
+          if (await isOn()) await show(message.clearStreams, []);
+        })
+        .then(
+          () => answer(true),
+          () => answer(false),
+        ),
     );
     return true;
   });

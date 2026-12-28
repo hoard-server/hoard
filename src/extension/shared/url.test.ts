@@ -9,6 +9,7 @@ import {
   pickTarget,
   referrerFor,
   suggestFileName,
+  pageTitle,
   titleWithoutSite,
 } from "./url.ts";
 
@@ -130,6 +131,13 @@ describe("dashboardUrl", () => {
     expect(dashboardUrl("hoard.local")).toBeNull();
     expect(dashboardUrl("javascript:alert(1)")).toBeNull();
   });
+});
+
+test("a count of news goes from a page's title, and a number of its own stays", () => {
+  const on = (title: string) => pageTitle(title, "https://www.youtube.com/watch?v=abc");
+  expect(on("(3) A concert - YouTube")).toBe("A concert");
+  expect(on("(99+) A concert - YouTube")).toBe("A concert");
+  expect(on("(500) Days of Summer - YouTube")).toBe("(500) Days of Summer");
 });
 
 describe("titleWithoutSite", () => {

@@ -659,6 +659,9 @@ reviews:
         between leaves subtitles out; the window says so, and that is accepted too.
         Changing one job's category moves only that job's file, not its subtitles. Saving
         another server in the settings between the two requests is not guarded against.
+        A link whose address is under way already shows that download, by the owner's choice:
+        it is named, its buttons are its own, nothing is removed without a click, and
+        "Download again anyway" goes back to the choices.
     - path: "src/extension/shared/videoTarget.ts"
       instructions: >-
         A pressed video whose address was noted as an HLS or DASH stream is handed over as that

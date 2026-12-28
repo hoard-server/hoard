@@ -1,7 +1,8 @@
 import type { Html } from "effect/ui/html";
 
 import type { JobState } from "../../domain/Job.ts";
-import { button } from "../../ui/IconButton.ts";
+import { icon } from "../../ui/icons.ts";
+import { FOCUS } from "../../ui/tokens.ts";
 import type { ConnectionPill } from "./connection.ts";
 
 /**
@@ -21,11 +22,57 @@ export const spinner = <M>(h: Html.H<M>) =>
     )
     .attr("aria-hidden", "true");
 
-/** A message with a spinner, for something loading. */
+/** A message with a spinner, for something small loading in a page. */
 export const waiting = <M>(h: Html.H<M>, text: string) =>
   h.p
     .class("mt-6 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400")
     .children(spinner(h), text);
+
+/** How wide and tall the field of blocks of {@link loading} is. */
+const FIELD = { columns: 9, rows: 5 };
+
+/** What {@link loading} says. */
+export interface Loading {
+  /** What is going on, such as `Looking up a.example`. */
+  readonly title: string;
+  /** What it is about, such as the page's title. */
+  readonly about?: string | undefined;
+  /** What to expect. */
+  readonly note: string;
+  /** Nothing is happening to this one yet: the blocks only breathe. */
+  readonly inLine?: boolean;
+}
+
+/**
+ * A wait that fills the window: the download's own blocks, filling in a wave,
+ * and what is going on in words. Its motion is in `styles.css`.
+ */
+export const loading = <M>(h: Html.H<M>, { title, about, note, inLine = false }: Loading) =>
+  h.div
+    .class(
+      "grid min-h-64 flex-1 place-content-center justify-items-center gap-1.5 pb-7 text-center",
+    )
+    .attr("data-loading", inLine ? "in-line" : "busy")
+    .children(
+      h.div
+        .class("loading-field")
+        .attr("aria-hidden", "true")
+        .children(
+          Array.from({ length: FIELD.columns * FIELD.rows }, (_, at) => {
+            const column = at % FIELD.columns;
+            const row = Math.floor(at / FIELD.columns);
+            return h.span.key(String(at)).style({
+              "--wave": String(column + row),
+              "--aside": String(Math.abs(column - (FIELD.columns - 1) / 2)),
+            });
+          }),
+        ),
+      h.p.class("text-lg font-semibold tracking-tight").attr("role", "status").children(title),
+      about === undefined || about === ""
+        ? null
+        : h.p.class("max-w-[46ch] truncate").attr("title", about).children(about),
+      h.p.class("mt-1.5 text-sm text-slate-600 dark:text-slate-400").children(note),
+    );
 
 /** Dot and tint of a job's state, so a list can be scanned by colour as well as by word. */
 export const STATE_TONE: Readonly<Record<JobState, string>> = {
@@ -68,15 +115,53 @@ export const pill = <M>(h: Html.H<M>, { text, tone }: ConnectionPill) =>
     )
     .children(text);
 
-/**
- * The window's header: the mark, the step's title, and a way to the
- * dashboard. "Open Dashboard" goes somewhere else, so it is plain text.
- */
+/** Colours of the dashboard's button, by how the server is doing. */
+const DASHBOARD_TONE: Readonly<Record<ConnectionPill["tone"], string>> = {
+  success:
+    "border-emerald-300 bg-emerald-100 text-emerald-800 before:bg-emerald-600 not-aria-disabled:hover:bg-emerald-200 dark:border-emerald-700 dark:bg-emerald-900 dark:text-emerald-200 dark:before:bg-emerald-400 dark:not-aria-disabled:hover:bg-emerald-800",
+  danger:
+    "border-red-300 bg-red-100 text-red-800 before:bg-red-600 not-aria-disabled:hover:bg-red-200 dark:border-red-900 dark:bg-red-950 dark:text-red-200 dark:before:bg-red-400 dark:not-aria-disabled:hover:bg-red-900",
+  warning:
+    "border-amber-300 bg-amber-100 text-amber-900 before:bg-amber-600 not-aria-disabled:hover:bg-amber-200 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:before:bg-amber-400 dark:not-aria-disabled:hover:bg-amber-900",
+  neutral:
+    "border-slate-300 bg-slate-100 text-slate-700 before:bg-slate-400 not-aria-disabled:hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:before:bg-slate-500 dark:not-aria-disabled:hover:bg-slate-700",
+};
+
+/** What {@link dashboardButton} draws. */
+export interface DashboardButton<M> {
+  readonly text: string;
+  readonly tone: ConnectionPill["tone"];
+  readonly onClick: M;
+  /** Its name, when `text` says how the server is rather than where the button leads. */
+  readonly name?: string | undefined;
+  /** There is no dashboard to open; still focusable, so the hint that says why is read. */
+  readonly off?: boolean;
+  readonly describedBy?: string | undefined;
+}
+
+/** The small button to the dashboard, with a dot for how the server is doing. */
+export const dashboardButton = <M>(h: Html.H<M>, options: DashboardButton<M>) => {
+  const { text, tone, off = false } = options;
+  const element = h.button
+    .class(
+      `inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[0.8125rem] font-semibold whitespace-nowrap tabular-nums transition-colors select-none before:size-2 before:shrink-0 before:rounded-full before:content-[''] aria-disabled:cursor-not-allowed aria-disabled:opacity-60 pointer-coarse:min-h-11 forced-colors:before:bg-[CanvasText] ${FOCUS} ${DASHBOARD_TONE[tone]}`,
+    )
+    .attrs({
+      type: "button",
+      "aria-label": options.name,
+      "aria-disabled": off ? "true" : undefined,
+      "aria-describedby": options.describedBy,
+    })
+    .children(text, off ? null : icon(h, "external", { size: "size-3.5" }));
+  return off ? element : element.on("click", options.onClick);
+};
+
+/** The window's header: the mark, the step's title, and a way to the dashboard. */
 export const windowHeader = <M>(h: Html.H<M>, title: string, openDashboard: M) =>
   h.header
     .class("flex items-center gap-3")
     .children(
       brandMark(h),
       h.h1.class("min-w-0 flex-1 text-lg font-semibold tracking-tight").children(title),
-      button(h, { kind: "text", label: "Open Dashboard", onClick: openDashboard }),
+      dashboardButton(h, { text: "Dashboard", tone: "success", onClick: openDashboard }),
     );
