@@ -16,6 +16,8 @@ import {
   role,
   textOfNode,
 } from "../testing.ts";
+import { DEFAULT_LIST } from "../listLayout.ts";
+import { INITIAL, withList } from "./model.ts";
 import { COLUMN_DRAG } from "./TableHead.ts";
 
 const view = button("View");
@@ -172,4 +174,10 @@ describe("Downloads: the columns' heads", () => {
         yield* page.expect(said("Speed, column 1 of 7.")).toExist();
       }),
     ));
+});
+
+test("the list follows what this browser keeps, not an older page that Back brings back", () => {
+  const kept = { ...DEFAULT_LIST, rows: "small" } as const;
+  expect(withList({ model: INITIAL, props: { list: kept } }).list).toBe(kept);
+  expect(withList({ model: INITIAL, props: {} })).toBe(INITIAL);
 });

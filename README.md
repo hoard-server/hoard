@@ -123,8 +123,8 @@ There is no cancelled state any more: Remove takes a job off the list, and the `
 is gone. Jobs cancelled with an earlier release are deleted when the database migrates (their
 partial files were deleted when they were cancelled).
 
-In the dashboard, Remove is in each row's menu and in With selected; Clear list… removes every
-job the view shows. Each asks first, with "Also delete the file(s) from the server" unticked,
+In the dashboard, Remove is in each row's menu and in With selected; Clear list… removes what is
+finished or failed in the view, and the rest too if you tick its box. Each asks first, with "Also delete the file(s) from the server" unticked,
 and the report afterwards counts what happened to the files.
 
 File handling works as in other download managers. Two downloads never share a file name: when
@@ -250,6 +250,17 @@ its place and size. On a phone they are a dialog. The tabs:
 **Clear list…** takes what is finished or failed out of the list. What waits, runs or is paused stays,
 unless you tick the box that stops and removes it too. Finished files stay on the server unless you
 tick the box that deletes them.
+
+**View** has what the list looks like:
+
+- **Sort by** and **Group by**: status, date added, category or site.
+- **Rows**: small, medium or large.
+- **Columns**: tick those to show, and drag one by its handle, or use its arrows, to move it. Besides
+  the usual ones there are Downloaded, Finished, Site, Category and Downloaded by (aria2 or yt-dlp).
+  "Finished" is empty for what finished before Hoard kept it.
+
+In the head of the list, drag a column to move it, or the line between two to resize them. The
+browser keeps all of this. A phone shows cards, which it does not change.
 
 Ctrl+F (Cmd+F on a Mac) goes to the search field. Pressed again there, it opens the browser's own find.
 

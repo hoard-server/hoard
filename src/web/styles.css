@@ -781,6 +781,17 @@
       0 2px 6px -2px rgb(15 23 42 / 0.12);
   }
 
+  /* Without anchors the card stays over the end of the details, which keep that room free. */
+  @supports not (inset-block-end: anchor(--details top)) {
+    .shell[data-speed="open"] [data-side="bottom"] > .details-body {
+      padding-inline-end: 16.5rem;
+    }
+
+    .shell[data-speed="open"] [data-side="right"] > .details-body {
+      padding-block-end: 13.5rem;
+    }
+  }
+
   /* Clear of the details: above them, or beside them. */
   @supports (inset-block-end: anchor(--details top)) {
     .shell:has(.details-panel[data-side="bottom"]) .speed-float {
