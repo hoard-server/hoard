@@ -222,8 +222,10 @@ export const findStreams = (): void => {
   listen();
   void follow();
   chrome.storage.local.onChanged.addListener((changes) => {
-    if (!(FEATURES_KEY in changes || PAUSED_KEY in changes)) return;
-    void follow().then(async () => {
+    const turned = FEATURES_KEY in changes || PAUSED_KEY in changes;
+    // The rules name the sites whose pages count as a video.
+    if (!turned && !(RULES_KEY in changes)) return;
+    void (turned ? follow() : Promise.resolve()).then(async () => {
       if (await isOn()) enqueue(showAll);
     });
   });
