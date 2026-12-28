@@ -181,6 +181,33 @@ describe("aria2 downloads", () => {
     });
   });
 
+  test("asks again under its own name when the site refuses the browser's", async () => {
+    const { start, file } = setup();
+    const job = await download(start(), url("/file/strict.mp4?size=3000000&nobrowser=1"), {
+      referer: "http://a.test/page",
+      userAgent: "Mozilla/5.0 (test; rv:1)",
+      cookies: [cookie("a.test", "sid", "letmein")],
+    });
+
+    expect(job).toMatchObject({ state: "done", error: null });
+    expect(Bun.hash(file("strict.mp4"))).toBe(Bun.hash(content(3_000_000)));
+    const [first, ...later] = fixture.seen.map(({ headers }) => headers);
+    expect(first?.["user-agent"]).toBe("Mozilla/5.0 (test; rv:1)");
+    expect(later.length).toBeGreaterThan(0);
+    for (const headers of later) {
+      expect(headers["user-agent"]).toStartWith("aria2/");
+      expect(headers.referer).toBe("http://a.test/");
+      expect(headers.cookie).toContain("sid=letmein");
+    }
+  });
+
+  test("a site that refuses both names is asked twice, and the job fails", async () => {
+    const job = await download(setup().start(), url("/status/403"), { userAgent: "Mozilla/5.0" });
+
+    expect(job).toMatchObject({ state: "failed", error: "The server answered with an error" });
+    expect(fixture.seen).toHaveLength(2);
+  });
+
   test("copies a large file intact over several connections", async () => {
     const size = 64 * 1024 * 1024;
     const { start, file } = setup();

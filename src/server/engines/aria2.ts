@@ -122,6 +122,8 @@ interface Outcome {
   readonly signalled: boolean;
   /** The partial file is useless: the server can only send the whole file. */
   readonly cannotResume: boolean;
+  /** The site answered 403. */
+  readonly forbidden: boolean;
 }
 
 /** A running aria2 process. */
@@ -224,7 +226,10 @@ const launch = (
   kill = () => child.kill("SIGTERM");
   if (session.refusal() !== null) kill();
 
+  let forbidden = false;
   const report = (line: string) => {
+    // How aria2 words an answer it cannot use.
+    if (/\bstatus=403\b/.test(line)) forbidden = true;
     const progress = parseReadout(line);
     if (!progress) return;
     const name = out ?? shownFileName(staging);
@@ -246,7 +251,7 @@ const launch = (
     const status = await child.exited;
     const refusal = session.refusal();
     if (status === 0 && refusal === null) {
-      return { failure: null, signalled: false, cannotResume: false };
+      return { failure: null, signalled: false, cannotResume: false, forbidden: false };
     }
     return {
       failure:
@@ -256,6 +261,7 @@ const launch = (
         `aria2 failed with status ${status}`,
       signalled: refusal === null && (status === EXIT_UNFINISHED || child.signalCode !== null),
       cannotResume: refusal === null && status === EXIT_CANNOT_RESUME,
+      forbidden: refusal === null && forbidden,
     };
   })();
 
@@ -335,16 +341,25 @@ const make = (options: Aria2Options, proxy: GuardProxy): DownloadEngine["Service
       (queue) =>
         Effect.gen(function* () {
           // A pause cannot fall between the last byte and the note about it.
-          const run = Effect.uninterruptibleMask((restore) =>
-            restore(attempt(request, (progress) => Queue.offerUnsafe(queue, progress))),
-          );
-          let outcome = yield* run;
+          const run = (asked: EngineRequest) =>
+            Effect.uninterruptibleMask((restore) =>
+              restore(attempt(asked, (progress) => Queue.offerUnsafe(queue, progress))),
+            );
+          let asked = request;
+          let outcome = yield* run(asked);
+          // Some sites refuse a program that gives a browser's name but does not
+          // connect as that browser does, and accept it under its own name.
+          if (outcome.forbidden && !outcome.signalled && request.userAgent !== null) {
+            note("info", "The site refused the request; trying again without the browser's name");
+            asked = { ...request, userAgent: null };
+            outcome = yield* run(asked);
+          }
           if (outcome.cannotResume) {
             note("warning", "The server can't continue a partial file, so it starts over");
             yield* Effect.sync(() =>
               clearStaging(stagingDirectory(request.directory, request.jobId)),
             );
-            outcome = yield* run;
+            outcome = yield* run(asked);
           }
           if (outcome.failure === null) return yield* Queue.end(queue);
           // The server may be shutting down too: let it interrupt first, which

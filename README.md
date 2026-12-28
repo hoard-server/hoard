@@ -236,6 +236,9 @@ the speed of each connection. The progress bar shows which parts of a file have 
 refuses so many connections still sends the file over those it accepts, though more slowly. With a
 speed limit set, a stream comes one piece at a time.
 
+Some sites answer 403 to a program that gives the browser's name but does not connect as that browser
+does. A file is then asked for once more under aria2's own name.
+
 ## Streams on a page
 
 In the extension's settings, **Find streams** lists the videos a page plays: HLS (`.m3u8`) and
