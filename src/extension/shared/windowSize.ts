@@ -23,8 +23,11 @@ export const sizeFor = (room: number): typeof LANDSCAPE | typeof PORTRAIT =>
 /** What a window is showing: the choices, or the download that came of them. */
 export type WindowStep = "choose" | "follow";
 
-/** How far a window may be from the size it was given and still count as having it. */
-const NEAR = 16;
+/**
+ * How far a window may be from the size it was given and still count as having
+ * it: a scaled screen rounds. More than that is someone's own choice.
+ */
+const NEAR = 2;
 
 /**
  * The height for a step, or `null` to leave the window alone: it is a tall one,

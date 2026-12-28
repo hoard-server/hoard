@@ -407,6 +407,23 @@ describe("DownloadWindow", () => {
         }),
     ));
 
+  test("a link can be sent as a file while the server is too busy to look it up", () => {
+    const lookup = fakeLookup(() => Effect.fail(new LookupBusy({ limit: 2 })));
+    return play({ runtime: testRuntime(undefined, undefined, lookup.layer) }, ({ state }) =>
+      Effect.gen(function* () {
+        const window = yield* HtmlPlay.make(DownloadWindow, {
+          pendingId: "p1",
+          jobId: null,
+          notice: null,
+        });
+        yield* window.click(role("button", { name: "Download as a file" }));
+        yield* window.click(role("button", { name: "Start download" }));
+        yield* window.expect(status).toHaveText("Queued");
+        expect(state.pending.size).toBe(0);
+      }),
+    );
+  });
+
   test("a window waits its turn while the server looks other pages up", () => {
     let busy = true;
     const lookup = fakeLookup(() =>
@@ -421,6 +438,7 @@ describe("DownloadWindow", () => {
         });
         yield* window.expect(status).toHaveText("Waiting for its turn");
         yield* window.expect(role("alert")).toBeAbsent();
+        yield* window.expect(role("button", { name: "Download as a file" })).toExist();
         yield* TestClock.adjust("2 seconds");
         yield* window.expect(status).toHaveText("Waiting for its turn");
         busy = false;

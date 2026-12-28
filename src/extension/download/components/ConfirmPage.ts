@@ -547,6 +547,15 @@ export const ConfirmPageNoDeps = Html.component({
     const same = Option.getOrNull(AsyncResult.value(h.queries.same));
     // The window follows one still under way, unless it is wanted twice or came from Chrome.
     const before = same !== null && (isFinished(same.job.state) || props.caught) ? same : null;
+    /** For a link that needs no lookup to be saved. */
+    const asFile = props.canBeFile
+      ? button(h, {
+          kind: "text",
+          key: "as-file",
+          label: "Download as a file",
+          onClick: ConfirmPageMessage.ClickedAsFile(),
+        })
+      : null;
     const wait = (inLine: boolean) =>
       h.div
         .key(inLine ? "in-line" : "asking")
@@ -567,6 +576,10 @@ export const ConfirmPageNoDeps = Html.component({
                   note: "This can take up to a minute",
                 },
           ),
+          // A server too busy to look it up can still take it.
+          inLine && asFile !== null
+            ? h.div.class("mb-3 flex justify-center").children(asFile)
+            : null,
           // Chrome can have it back without waiting for the answer.
           props.caught
             ? h.div
@@ -592,13 +605,7 @@ export const ConfirmPageNoDeps = Html.component({
             busy: h.isRunning(RetryLookup),
             onClick: ConfirmPageMessage.ClickedRetry(),
           }),
-          props.canBeFile
-            ? button(h, {
-                kind: "text",
-                label: "Download as a file",
-                onClick: ConfirmPageMessage.ClickedAsFile(),
-              })
-            : null,
+          asFile,
           giveBack(h, props.caught, givingBack),
           button(h, {
             kind: "text",

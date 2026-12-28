@@ -302,6 +302,22 @@ describe("After a download ended", () => {
     ]);
   });
 
+  test("a window for a link to be sent again stays open", () =>
+    run(
+      Effect.gen(function* () {
+        for (const already of [true, false]) {
+          const s = yield* HtmlScene.make(JobProgressNoDeps, {
+            id: downloading.id,
+            notice: null,
+            already,
+          });
+          s.loaded("watch", following({ ...downloading, state: "done" }, null));
+          s.expectExact(AfterFinish.make({ name: "big.iso", done: true, stay: already }));
+          s.resolve(AfterFinish, ProgressMessage.CompletedAfterFinish());
+        }
+      }),
+    ));
+
   test("it is acted on once, however often the server says so", () =>
     run(
       Effect.gen(function* () {

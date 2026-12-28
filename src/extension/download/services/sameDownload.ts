@@ -11,9 +11,9 @@ const youtubeId = (address: string): string | null => {
   if (url === null) return null;
   if (host === "youtu.be") return url.pathname.slice(1) || null;
   if (host !== "youtube.com") return null;
-  const id =
-    url.searchParams.get("v") ?? /^\/(?:shorts|live|embed)\/([^/]+)/.exec(url.pathname)?.[1];
-  return id === undefined || NOT_A_VIDEO.includes(id) ? null : id;
+  const id = /^\/(?:shorts|live|embed)\/([^/]+)/.exec(url.pathname)?.[1];
+  if (id !== undefined) return NOT_A_VIDEO.includes(id) ? null : id;
+  return url.searchParams.get("v");
 };
 
 /**
@@ -34,7 +34,8 @@ const keyOf = (address: string): string => {
  * ended, and the newest of those. `null` when there is none.
  */
 export const sameDownload = (jobs: ReadonlyArray<Job>, url: string): Job | null => {
-  const key = keyOf(url);
+  // The extension sends an address without its fragment, so the list has it that way.
+  const key = keyOf(url.replace(/#.*$/s, ""));
   if (key === "") return null;
   const same = jobs
     .filter((job) => keyOf(job.url) === key)

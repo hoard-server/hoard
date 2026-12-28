@@ -38,6 +38,8 @@ test("a YouTube video is the same one by each of its addresses", () => {
   const list = [job("l", "https://www.youtube.com/embed/videoseries?list=PL1")];
   expect(sameDownload(list, "https://www.youtube.com/embed/videoseries?list=PL2")).toBeNull();
   expect(sameDownload(list, list[0]?.url ?? "")?.id).toBe("l");
+  const both = [job("b", "https://www.youtube.com/embed/videoseries?list=PL1&v=abc")];
+  expect(sameDownload(both, "https://www.youtube.com/embed/videoseries?list=PL2&v=abc")).toBeNull();
 });
 
 test("elsewhere the whole address counts, but its #section", () => {
@@ -49,6 +51,9 @@ test("elsewhere the whole address counts, but its #section", () => {
   expect(sameDownload(day, "https://a.example/export?time=2026-01-02")).toBeNull();
   const route = [job("c", "https://a.example/#/files/1")];
   expect(sameDownload(route, "https://a.example/#/files/2")).toBeNull();
+  // Sent from here, the list has it without its route.
+  const sent = [job("d", "https://a.example/")];
+  expect(sameDownload(sent, "https://a.example/#/files/1")?.id).toBe("d");
 });
 
 test("one under way comes before those that ended, and else the newest", () => {

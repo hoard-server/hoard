@@ -91,7 +91,7 @@ export class AfterFinish extends Command.Service<AfterFinish>()("extension/After
   args: {
     name: Schema.String,
     done: Schema.Boolean,
-    /** Something in the window is still to be read. */
+    /** Something in the window is still to be read or decided. */
     stay: Schema.Boolean,
   },
   success: ProgressMessage,
@@ -301,7 +301,10 @@ export const JobProgressNoDeps = Html.component({
       const ended = done ? "done" : "failed";
       return $.model.ended === ended
         ? $.model
-        : $.evolve({ ended }).run(AfterFinish.make({ name, done, stay: $.props.notice !== null }));
+        : $.evolve({ ended }).run(
+            // A repeated link is still to be sent again, or not.
+            AfterFinish.make({ name, done, stay: $.props.notice !== null || $.props.already }),
+          );
     },
     CompletedAfterFinish: ($) => $.model,
     FailedControlJob: ($, { reason }) => $.evolve({ error: reason }),
