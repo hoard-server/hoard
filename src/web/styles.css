@@ -1095,8 +1095,8 @@
 
   /* How high the rows are. */
   .jobs[data-rows="small"] {
-    /* The controls keep their size, over the row's own padding. */
-    & tbody :is(.c-actions > div, .check-target) {
+    /* The buttons keep their size, over the row's own padding. */
+    & tbody .c-actions > div {
       margin-block: -0.5rem;
     }
 
