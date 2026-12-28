@@ -11,11 +11,12 @@ import { Notice } from "../../../ui/Notice.ts";
 import type { DownloadsRoute } from "../../routes.ts";
 import { formatClock, formatSpeed } from "../../shared/format.ts";
 import { statusBar } from "../../shell/Panel.ts";
-import type { H, Model } from "../components/model.ts";
+import { type H, layoutOf, type Model } from "../components/model.ts";
 import { formatLimit } from "../../settings/speedLimit.ts";
+import { arrange, type JobGroup } from "../groups.ts";
 import { countRunning, isShown, shownInfo, type ViewInfo } from "../list.ts";
 import { shownIn } from "../selection.ts";
-import { sortJobs, sortOf } from "../sort.ts";
+import { sortOf } from "../sort.ts";
 import { emptyState, jobTable, skeletonTable } from "./Table.ts";
 
 /** What the list draws from. */
@@ -26,6 +27,9 @@ export interface ListFacts {
   readonly failure: Option.Option<string> | null;
   readonly all: ReadonlyArray<Job>;
   readonly inThisView: ReadonlyArray<Job>;
+  /** The rows as they are drawn, top to bottom, under their headings. */
+  readonly groups: ReadonlyArray<JobGroup>;
+  /** The same rows without the headings. */
   readonly shown: ReadonlyArray<Job>;
   /** `null` until they have loaded. */
   readonly categories: ReadonlyArray<Category> | null;
@@ -40,13 +44,18 @@ export interface ListFacts {
 export const listFacts = (
   result: AsyncResult.AsyncResult<ReadonlyArray<Job>, ApiError>,
   route: DownloadsRoute,
-  query: string,
+  model: Pick<Model, "query" | "now" | "compact" | "list">,
   /** `null` until they have loaded. */
   categories: ReadonlyArray<Category> | null,
 ): ListFacts => {
-  const { sort, dir } = sortOf(route.search);
   const jobs = AsyncResult.value(result);
   const all = Option.getOrElse(jobs, () => []);
+  const groups = arrange(shownIn(all, route.search, model.query), {
+    ...sortOf(route.search),
+    group: layoutOf(model).group,
+    now: model.now,
+    categories,
+  });
   return {
     jobs,
     failure: AsyncResult.isFailure(result)
@@ -54,7 +63,8 @@ export const listFacts = (
       : null,
     all,
     inThisView: all.filter((job) => isShown(route.search, job)),
-    shown: sortJobs(shownIn(all, route.search, query), sort, dir),
+    groups,
+    shown: groups.flatMap((group) => group.jobs),
     categories,
     info: shownInfo(route.search, categories),
     updatedAt: AsyncResult.isSuccess(result)

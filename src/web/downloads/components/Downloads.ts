@@ -46,6 +46,7 @@ import {
   summarize,
   totalSpeed,
 } from "../list.ts";
+import { DEFAULT_LIST, ListLayout } from "../listLayout.ts";
 import { LIST_SHORTCUTS, listKey } from "../listKeys.ts";
 import { ListJobs } from "../queries/ListJobs.ts";
 import {
@@ -61,7 +62,7 @@ import {
   toggleRow,
 } from "../selection.ts";
 import { JobsApi } from "../services/JobsApi.ts";
-import { nextSort, sortAnnouncement, sortJobs, sortOf, sortSearch } from "../sort.ts";
+import { nextSort, sortAnnouncement, sortKeysOf, sortOf, sortSearch } from "../sort.ts";
 import { banners } from "../views/Banners.ts";
 import { type BulkFacts, clearListButton, selectionBar } from "../views/BulkActions.ts";
 import { categoryDialog } from "../views/CategoryDialog.ts";
@@ -81,9 +82,11 @@ import {
   INITIAL,
   Model,
   panelLayout,
+  withList,
   pointerMenuId,
   restoreDownloads,
 } from "./model.ts";
+import { ViewOptions } from "./ViewOptions.ts";
 
 export { DownloadsEvents, DownloadsMessage, restoreDownloads } from "./model.ts";
 export { TRACKING_ENDED } from "../views/Banners.ts";
@@ -137,13 +140,13 @@ const moveJob = (jobs: ReadonlyArray<Job>, id: string, before: string | null | u
 /** The rows as they are shown, top to bottom. */
 const displayed = ($: {
   readonly model: Model;
-  readonly props: { readonly route: DownloadsRoute };
-  readonly queries: { readonly jobs: Parameters<typeof shownNow>[0] };
-}): ReadonlyArray<Job> => {
-  const { route } = $.props;
-  const { sort, dir } = sortOf(route.search);
-  return sortJobs(shownNow($.queries.jobs, route, $.model.query), sort, dir);
-};
+  readonly props: { readonly list?: ListLayout | undefined; readonly route: DownloadsRoute };
+  readonly queries: {
+    readonly jobs: Parameters<typeof listFacts>[0];
+    readonly categories: Parameters<typeof categoriesOf>[0];
+  };
+}): ReadonlyArray<Job> =>
+  listFacts($.queries.jobs, $.props.route, withList($), categoriesOf($.queries.categories)).shown;
 
 /** Says the sign-in is gone when a query finds it so. */
 const lostSession = (result: AsyncResult.AsyncResult<unknown, ApiError>) =>
@@ -159,6 +162,8 @@ const DownloadsDef = Html.component({
     speedInStatus: Schema.optional(Schema.Boolean),
     /** The details panel as this browser keeps it; without it the page keeps its own. */
     details: Schema.optional(DetailsLayout),
+    /** The columns, rows and groups as this browser keeps them; without it the page keeps its own. */
+    list: Schema.optional(ListLayout),
   }),
   model: Model,
   message: DownloadsMessage,
@@ -179,6 +184,14 @@ const layOutDetails = (layout: DetailsLayout) =>
     $.evolve({ details: () => layout }).emit(DownloadsEvents.ChangedDetails({ layout })),
   );
 
+/** Lays the list out, and tells the page's parent, which keeps it for the next visit. */
+const layOutList = (list: ListLayout, announcement: string) =>
+  DownloadsDef.update(($) =>
+    $.evolve({ list: () => list, announcement }).emit(
+      DownloadsEvents.ChangedList({ layout: list }),
+    ),
+  );
+
 /** Shows a download's details: a phone's dialog, or the panel, with its row selected and in sight. */
 const showDetails = (id: string) =>
   DownloadsDef.update(($) => {
@@ -196,7 +209,11 @@ const showDetails = (id: string) =>
 
 /** The downloads page, without its Layers, for tests. */
 export const DownloadsNoDeps = DownloadsDef.make({
-  init: ($) => ({ ...INITIAL, details: $.props.details ?? DEFAULT_DETAILS }),
+  init: ($) => ({
+    ...INITIAL,
+    details: $.props.details ?? DEFAULT_DETAILS,
+    list: $.props.list ?? DEFAULT_LIST,
+  }),
   update: {
     ClickedAdd: ($) => $.evolve({ addOpen: true }),
     PressedAdd: ($) => $.evolve({ addOpen: true }),
@@ -506,6 +523,9 @@ export const DownloadsNoDeps = DownloadsDef.make({
       $.combine(layOutDetails({ ...panelLayout($), open: !panelLayout($).open })),
     ChangedDetailsLayout: ($, { layout }) => $.combine(layOutDetails(layout)),
     FocusedDetailsToggle: ($) => $.model,
+    ChangedListLayout: ($, { layout, announcement }) => $.combine(layOutList(layout, announcement)),
+    ChangedColumns: ($, { columns, announcement }) =>
+      $.combine(layOutList({ ...withList($).list, columns }, announcement)),
     ClickedCategory: ($, { id }) => {
       const job = jobsOf($.queries.jobs).find((one) => one.id === id);
       return job === undefined
@@ -579,7 +599,8 @@ export const DownloadsNoDeps = DownloadsDef.make({
   head: ($) => [
     Head.title(shownInfo($.props.route.search, categoriesOf($.queries.categories)).title),
   ],
-  view: (h, model) => {
+  view: (h, kept) => {
+    const model = withList({ model: kept, props: h.props });
     const route = h.props.route;
     const panelShown = panelLayout({ model, props: h.props });
     // None until the keys have loaded, so no job is marked as from a deleted key meanwhile.
@@ -592,7 +613,7 @@ export const DownloadsNoDeps = DownloadsDef.make({
       AsyncResult.value(h.queries.settings),
       (settings) => settings.sortIntoFolders,
     );
-    const facts = listFacts(h.queries.jobs, route, model.query, categories);
+    const facts = listFacts(h.queries.jobs, route, model, categories);
     const { jobs, info, shown } = facts;
     const ticked = tickedOf(shown, model.selected);
     const bulk: BulkFacts = { shown, ticked, pending: model.batch !== null };
@@ -643,6 +664,21 @@ export const DownloadsNoDeps = DownloadsDef.make({
               .class("text-sm font-medium text-slate-600 tabular-nums dark:text-slate-300")
               .children(`${ticked.length} selected`),
         compactSort(h, model, route),
+        model.compact
+          ? null
+          : ViewOptions(h, {
+              key: "view",
+              props: {
+                layout: model.list,
+                ...sortOf(route.search),
+                sorts: sortKeysOf(route.search.view),
+              },
+              onEmit: {
+                ChoseSort: ({ key, dir }) => DownloadsMessage.ChoseSort({ key, dir }),
+                ChangedLayout: ({ layout, announcement }) =>
+                  DownloadsMessage.ChangedListLayout({ layout, announcement }),
+              },
+            }),
         model.compact
           ? null
           : button(h, {

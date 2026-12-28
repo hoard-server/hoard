@@ -7,6 +7,7 @@ import {
   BAR_MENUS,
   DownloadsMessage,
   type H,
+  layoutOf,
   type Model,
   pointerMenuId,
 } from "../components/model.ts";
@@ -50,6 +51,6 @@ export const listMenu = (
     heading,
     items: several
       ? selectedItems(ticked, pending)
-      : rowItems(first, queuePlace(first, waitingIds(all), route)),
+      : rowItems(first, queuePlace(first, waitingIds(all), route, layoutOf(model).group)),
   });
 };

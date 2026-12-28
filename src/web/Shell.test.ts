@@ -493,6 +493,20 @@ describe("Shell: the speed card", () => {
       }),
     ));
 
+  test("the columns, rows and groups of the list are kept for the next visit", () =>
+    run({ jobs: EVERY_STATE }, (server) =>
+      Effect.gen(function* () {
+        const page = yield* mountShell(DEFAULT_PREFS);
+        yield* page.click(button("View"));
+        yield* page.click(role("radio", { name: "Small" }));
+        yield* page.click(role("checkbox", { name: "Site" }));
+        const kept = server.state.prefs.at(-1);
+        expect(kept?.list.rows).toBe("small");
+        expect(kept?.list.columns.find(({ key }) => key === "site")?.shown).toBe(true);
+        expect({ ...kept, list: DEFAULT_PREFS.list }).toEqual(DEFAULT_PREFS);
+      }),
+    ));
+
   test("the details panel's place and size are kept for the next visit", () =>
     run({ jobs: EVERY_STATE }, (server) =>
       Effect.gen(function* () {

@@ -144,6 +144,7 @@ export const generalTab = (h: H, job: Job, category: string | null, source: stri
         fact(h, "Downloaded by", ENGINE_LABEL[job.engine]),
         fact(h, "Takes", job.media === null ? null : mediaWords(job.media)),
         fact(h, "Added", source === null ? added : `${added}, ${source}`),
+        fact(h, "Finished", job.finishedAt === null ? null : formatDateTime(job.finishedAt)),
         h.div
           .key("address")
           .class("col-span-full min-w-0")

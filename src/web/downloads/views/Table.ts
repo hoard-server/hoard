@@ -1,6 +1,6 @@
 /**
- * The downloads table: a real `<table>` with a sticky head, sortable columns
- * and a tick box per row, and the states around it: loading, empty, no match.
+ * The downloads table: a real `<table>` whose rows may be in groups, and the
+ * states around it: loading, empty, no match.
  */
 import type { Option } from "effect";
 
@@ -9,82 +9,24 @@ import type { Job } from "../../../domain/Job.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { icon, type IconName } from "../../../ui/icons.ts";
 import type { DownloadsRoute } from "../../routes.ts";
-import { DownloadsMessage, type H, type Model } from "../components/model.ts";
+import { DownloadsMessage, type H, layoutOf, type Model } from "../components/model.ts";
+import { TableHead } from "../components/TableHead.ts";
+import { categoryName, keepsQueueOrder } from "../groups.ts";
 import { sourceLabel } from "../list.ts";
-import { type SortKey, sortOf } from "../sort.ts";
+import {
+  COLUMN_INFO,
+  DEFAULT_LIST,
+  type GroupBy,
+  hasOwnColumns,
+  hasOwnWidths,
+  remOf,
+  shownColumns,
+  widthOf,
+} from "../listLayout.ts";
+import { sortOf } from "../sort.ts";
 import { queueOf } from "../../../domain/queue.ts";
 import type { ListFacts } from "./ListBody.ts";
 import { jobRow, type QueuePlace, skeletonRow } from "./Row.ts";
-
-/** A column of the table. `sort` makes its head a button. */
-interface Column {
-  readonly key: string;
-  readonly label: string;
-  readonly sort?: SortKey;
-  /** Read by screen readers only; the head shows nothing. */
-  readonly hidden?: boolean;
-}
-
-/** The Unfinished view's first column: each waiting download's number, and its handle. */
-const QUEUE_COLUMN: Column = { key: "queue", label: "Queue", sort: "queue" };
-
-const COLUMNS: ReadonlyArray<Column> = [
-  { key: "tile", label: "Type", hidden: true },
-  { key: "name", label: "Name", sort: "name" },
-  { key: "size", label: "Size", sort: "size" },
-  { key: "status", label: "Status", sort: "status" },
-  { key: "progress", label: "Progress" },
-  { key: "speed", label: "Speed" },
-  { key: "eta", label: "Time left" },
-  { key: "added", label: "Added", sort: "added" },
-  { key: "actions", label: "Actions", hidden: true },
-];
-
-/** The head of a sortable column: a button, with `aria-sort` on the cell while it sorts. */
-const sortableHead = (h: H, column: Column & { readonly sort: SortKey }, route: DownloadsRoute) => {
-  const { sort, dir } = sortOf(route.search);
-  const active = sort === column.sort;
-  const glyph: IconName = !active ? "sortable" : dir === "asc" ? "sortAscending" : "sortDescending";
-  return h.th
-    .key(column.key)
-    .class(`c-${column.key}`)
-    .attrs({
-      scope: "col",
-      "aria-sort": active ? (dir === "asc" ? "ascending" : "descending") : undefined,
-    })
-    .children(
-      h.button
-        .class("sort-button")
-        .attrs({ type: "button", "aria-description": "Sortable" })
-        .on("click", DownloadsMessage.ClickedSort({ key: column.sort }))
-        .children(
-          column.label,
-          h.span
-            .class(active ? "sort-icon is-active" : "sort-icon")
-            .children(icon(h, glyph, { size: "size-3.5" })),
-        ),
-    );
-};
-
-/** The tick box that selects every shown row: checked, unchecked or mixed. */
-const selectAll = (h: H, shown: ReadonlyArray<Job>, selected: ReadonlySet<string>) => {
-  const ticked = shown.filter((job) => selected.has(job.id)).length;
-  const all = shown.length > 0 && ticked === shown.length;
-  const mixed = ticked > 0 && !all;
-  return h.input
-    .class("check")
-    .attrs({
-      type: "checkbox",
-      "aria-label": "Select all shown downloads",
-      // The property is the live state; the attribute lets tests and styles see it too.
-      "data-mixed": mixed ? "" : undefined,
-    })
-    .checked(all)
-    .prop("indeterminate", mixed)
-    .on("change", () =>
-      DownloadsMessage.ToggledAll({ ids: shown.map((job) => job.id), checked: !all }),
-    );
-};
 
 /** The ids of all that wait, in the queue's order; not only those a search shows. */
 export const waitingIds = (all: ReadonlyArray<Job>): ReadonlyArray<string> =>
@@ -95,6 +37,7 @@ export const queuePlace = (
   job: Job,
   waiting: ReturnType<typeof waitingIds>,
   route: DownloadsRoute,
+  group: GroupBy,
   dragging: Model["dragging"] = null,
 ): QueuePlace | null => {
   if (job.state !== "queued") return null;
@@ -104,7 +47,7 @@ export const queuePlace = (
     place: at + 1,
     of: waiting.length,
     // Up and down mean something only while the rows are in the queue's order.
-    ordered: sortOf(route.search).sort === "queue",
+    ordered: sortOf(route.search).sort === "queue" && keepsQueueOrder(group),
     dragged: dragging?.id === job.id,
     // A drop puts the dragged one after this from above, before it from below.
     drop:
@@ -116,10 +59,16 @@ export const queuePlace = (
   };
 };
 
-/** The table and its rows. */
+/** The room of what a table always has: the tick box, the tile and the buttons, and the name's least. */
+const FIXED_ROOM = 184 + 224;
+
+/** The Unfinished view's first column. */
+const QUEUE_ROOM = 88;
+
+/** The table and its rows, under their groups' headings. */
 export const jobTable = (
   h: H,
-  { shown, all, info, categories }: Pick<ListFacts, "shown" | "all" | "info" | "categories">,
+  { groups, shown, all, info, categories }: ListFacts,
   model: Model,
   route: DownloadsRoute,
   /** The API keys; none until they have loaded. */
@@ -130,51 +79,100 @@ export const jobTable = (
   const waiting = waitingIds(all);
   const captionId = h.id("jobs-caption");
   const unfinished = route.search.view === "unfinished";
-  const columns = unfinished ? [QUEUE_COLUMN, ...COLUMNS] : COLUMNS;
+  const layout = layoutOf(model);
+  const columns = shownColumns(layout.columns);
+  const shownKeys = columns.map(({ key }) => key);
+  const { sort, dir } = sortOf(route.search);
+  const ticked = shown.filter((job) => selected.has(job.id)).length;
+  const own = hasOwnColumns(layout.columns);
+  const room =
+    columns.reduce((sum, column) => sum + widthOf(column), FIXED_ROOM) +
+    (unfinished ? QUEUE_ROOM : 0);
+  const checkless = model.compact && !model.selecting;
+  // The tick box, the tile and the name, which no width hides: a heading over more columns
+  // than show would add empty ones to the table.
+  const lead = unfinished ? 4 : 3;
+
+  const row = (job: Job) =>
+    jobRow(h, job, {
+      source: sourceLabel(job, keys),
+      category: categories?.find(({ id }) => id === job.category) ?? null,
+      categoryName: categoryName(job.category, categories),
+      columns: shownKeys,
+      now: model.now,
+      selected: selected.has(job.id),
+      busy: busy(job.id),
+      menuOpen: model.menuFor === job.id,
+      highlighted: model.highlight === job.id,
+      checkless,
+      holdable: model.compact,
+      pressing: model.pressing?.id === job.id,
+      queue: queuePlace(job, waiting, route, layout.group, model.dragging),
+      queueColumn: unfinished,
+    });
+
   return h.table
-    .class("data-table jobs", model.compact && !model.selecting && "is-checkless")
-    .attr("aria-labelledby", captionId)
+    .class("data-table jobs", checkless && "is-checkless")
+    .attrs({
+      "aria-labelledby": captionId,
+      "data-rows": layout.rows,
+      // Chosen columns stay on a narrow window, and the list scrolls sideways.
+      "data-own": own ? "" : undefined,
+      "data-sized": hasOwnWidths(layout.columns) ? "" : undefined,
+    })
+    .style({
+      "--room": remOf(room),
+      // What each column that may step aside gives back.
+      ...Object.fromEntries(
+        columns
+          .filter(({ key }) => ["eta", "added", "speed", "size"].includes(key))
+          .map((column) => [`--${column.key}-room`, remOf(widthOf(column))]),
+      ),
+    })
     .children(
-      h.caption.class("sr-only").attr("id", captionId).children(info.title),
-      // The sort buttons keep their own keys.
-      h.thead
-        .on("keydown", () => undefined)
-        .children(
-          h.tr.children(
-            h.th
-              .key("check")
-              .class("c-check")
-              .attr("scope", "col")
-              .children(h.label.class("check-target").children(selectAll(h, shown, selected))),
-            columns.map((column) =>
-              column.sort === undefined
-                ? h.th
-                    .key(column.key)
-                    .class(`c-${column.key}`)
-                    .attr("scope", "col")
+      h.caption.key("caption").class("sr-only").attr("id", captionId).children(info.title),
+      TableHead(h, {
+        key: "head",
+        props: {
+          columns: layout.columns,
+          sort,
+          dir,
+          ticked: ticked === 0 ? "none" : ticked === shown.length ? "all" : "some",
+          queue: unfinished,
+        },
+        onEmit: {
+          Sorted: ({ key }) => DownloadsMessage.ClickedSort({ key }),
+          ToggledAll: () =>
+            DownloadsMessage.ToggledAll({
+              ids: shown.map((job) => job.id),
+              checked: ticked < shown.length,
+            }),
+          ChangedColumns: ({ columns: changed, announcement }) =>
+            DownloadsMessage.ChangedColumns({ columns: changed, announcement }),
+        },
+      }),
+      groups.map(({ key, title, jobs }) =>
+        h.tbody.key(`group:${key}`).children(
+          title === null
+            ? null
+            : h.tr
+                .key("heading")
+                .class("group-row")
+                .children(
+                  h.th
+                    .key("title")
+                    .attrs({ scope: "rowgroup", colspan: `${lead}` })
                     .children(
-                      column.hidden ? h.span.class("sr-only").children(column.label) : column.label,
-                    )
-                : sortableHead(h, { ...column, sort: column.sort }, route),
-            ),
-          ),
-        ),
-      h.tbody.children(
-        shown.map((job) =>
-          jobRow(h, job, {
-            source: sourceLabel(job, keys),
-            category: categories?.find(({ id }) => id === job.category) ?? null,
-            now: model.now,
-            selected: selected.has(job.id),
-            busy: busy(job.id),
-            menuOpen: model.menuFor === job.id,
-            highlighted: model.highlight === job.id,
-            checkless: model.compact && !model.selecting,
-            holdable: model.compact,
-            pressing: model.pressing?.id === job.id,
-            queue: queuePlace(job, waiting, route, model.dragging),
-            queueColumn: unfinished,
-          }),
+                      h.span.children(
+                        title,
+                        h.span.class("group-count").children(` ${jobs.length}`),
+                      ),
+                    ),
+                  [...shownKeys, "actions"].map((column) =>
+                    h.td.key(column).class(`c-${column}`).attr("aria-hidden", "true"),
+                  ),
+                ),
+          jobs.map(row),
         ),
       ),
     );
@@ -188,13 +186,18 @@ export const skeletonTable = (h: H) =>
     .children(
       h.thead.children(
         h.tr.children(
-          h.th.class("c-check"),
-          COLUMNS.map((column) =>
-            h.th
+          h.th.key("check").class("c-check"),
+          h.th.key("tile").class("c-tile"),
+          h.th.key("name").class("c-name").children("Name"),
+          shownColumns(DEFAULT_LIST.columns).map((column) => {
+            const { label, short, end } = COLUMN_INFO[column.key];
+            return h.th
               .key(column.key)
-              .class(`c-${column.key}`)
-              .children(column.hidden ? "" : column.label),
-          ),
+              .class(`c-${column.key}`, end && "is-end")
+              .style({ width: remOf(widthOf(column)) })
+              .children(short ?? label);
+          }),
+          h.th.key("actions").class("c-actions"),
         ),
       ),
       h.tbody.children(Array.from({ length: 8 }, (_, index) => skeletonRow(h, index))),

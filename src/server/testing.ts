@@ -481,6 +481,7 @@ const fakeJobs = Layer.sync(Jobs, () => {
           error: null,
           createdAt: new Date().toISOString(),
           ...creator,
+          finishedAt: null,
           queuePosition: lastPlace([...jobs.values()]),
         };
         jobs.set(job.id, job);

@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
 
-import type { Job, JobState } from "../../domain/Job.ts";
+import type { Job, JobEngine, JobState } from "../../domain/Job.ts";
 import { HINT } from "../../ui/tokens.ts";
 
 /**
@@ -43,6 +43,13 @@ export const STATE_LABEL: Readonly<Record<JobState, string>> = {
   done: "Done",
   failed: "Failed",
   paused: "Paused",
+};
+
+/** What downloads a job, for a column of the list. */
+export const ENGINE_NAME: Readonly<Record<JobEngine, string>> = {
+  aria2: "aria2",
+  ytdlp: "yt-dlp",
+  auto: "Not chosen yet",
 };
 
 /** Tint of a state, so a list can be scanned by colour as well as by word. */

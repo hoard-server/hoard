@@ -1039,42 +1039,340 @@
     & .c-name {
       inline-size: auto;
     }
-    & .c-size {
-      inline-size: 6rem;
+    /* The columns between have their widths from the page, which lets them be resized. */
+    & .is-end {
       text-align: end;
-      font-variant-numeric: tabular-nums;
-    }
-    & thead .c-size {
-      text-align: end;
-    }
-    & .c-status {
-      inline-size: 8.5rem;
-    }
-    & .c-progress {
-      inline-size: 11rem;
-    }
-    & :is(.c-speed, .c-eta) {
-      inline-size: 6rem;
       white-space: nowrap;
-      text-align: end;
       font-variant-numeric: tabular-nums;
+    }
+    & tbody :is(.c-size, .c-downloaded, .c-percent, .c-speed, .c-eta, .c-site, .c-category) {
       color: light-dark(#334155, #cbd5e1);
     }
-    & thead :is(.c-speed, .c-eta, .c-added) {
-      text-align: end;
-    }
-    & .c-added {
-      inline-size: 6rem;
-      text-align: end;
-      white-space: nowrap;
+    & tbody :is(.c-added, .c-finished, .c-engine) {
       color: light-dark(#475569, #94a3b8);
+    }
+    & tbody :is(.c-status, .c-speed, .c-eta, .c-finished) {
+      overflow: hidden;
+    }
+    /* A cell for the cards of a column the table does not have. */
+    & .card-only {
+      display: none;
     }
     & .c-actions {
       inline-size: 5rem;
     }
-    & tbody .c-size {
-      color: light-dark(#334155, #cbd5e1);
+  }
+
+  /*
+   * Other columns than the usual ones: none steps aside, the name keeps some
+   * room, and what does not fit scrolls sideways while the name stays. With
+   * the usual ones in other widths, those that stepped aside need no room.
+   */
+  .jobs:is([data-own], [data-sized]) {
+    min-inline-size: calc(
+      var(--room) - var(--no-eta, 0rem) - var(--no-added, 0rem) - var(--no-speed, 0rem) -
+        var(--no-size, 0rem)
+    );
+
+    & .c-name {
+      position: sticky;
+      inset-inline-start: 0;
+      background: linear-gradient(var(--tint, transparent) 0 0), var(--surface);
     }
+
+    & thead .c-name {
+      z-index: 2;
+    }
+
+    & tbody tr {
+      @media (hover: hover) {
+        &:hover {
+          --tint: var(--row-hover);
+        }
+      }
+
+      &[data-selected] {
+        --tint: var(--row-selected);
+      }
+    }
+  }
+
+  /* How high the rows are. */
+  .jobs[data-rows="small"] {
+    /* The buttons keep their size, over the row's own padding. */
+    & tbody .c-actions > div {
+      margin-block: -0.5rem;
+    }
+
+    & tbody td {
+      block-size: 2.25rem;
+      padding-block: 0.125rem;
+    }
+
+    & .meta {
+      display: none;
+    }
+
+    & .job-name {
+      font-size: 0.875rem;
+    }
+
+    & .file-tile {
+      inline-size: 1.5rem;
+      block-size: 1.5rem;
+      border-radius: 0.375rem;
+
+      & > svg {
+        inline-size: 0.875rem;
+        block-size: 0.875rem;
+      }
+    }
+  }
+
+  .jobs[data-rows="large"] {
+    & tbody td {
+      block-size: 4.75rem;
+    }
+
+    & .job-name {
+      font-size: 1rem;
+    }
+
+    & .file-tile {
+      inline-size: 2.5rem;
+      block-size: 2.5rem;
+    }
+  }
+
+  /* The heading of a group of rows. */
+  .data-table tbody tr.group-row {
+    background: none;
+
+    & > * {
+      block-size: 2.25rem;
+      padding-block: 0.5rem 0.25rem;
+      background: light-dark(rgb(15 23 42 / 0.03), rgb(255 255 255 / 0.03));
+    }
+
+    /* It stays while the columns scroll sideways, over what goes under it. */
+    & > th {
+      position: sticky;
+      inset-inline-start: 0;
+      background:
+        linear-gradient(light-dark(rgb(15 23 42 / 0.03), rgb(255 255 255 / 0.03)) 0 0),
+        var(--surface);
+      font-size: 0.8125rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+  }
+
+  .group-count {
+    font-weight: 400;
+    color: light-dark(#64748b, #94a3b8);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A column's head: dragged by its label, resized by the edge at its start. */
+  .column-label[draggable="true"] {
+    user-select: none;
+  }
+
+  .jobs thead th[data-dragged] {
+    color: light-dark(#94a3b8, #64748b);
+  }
+
+  .jobs thead th[data-drop]::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inline-size: 2px;
+    background: light-dark(#059669, #34d399);
+  }
+
+  .jobs thead th[data-drop="before"]::after {
+    inset-inline-start: 0;
+  }
+
+  .jobs thead th[data-drop="after"]::after {
+    inset-inline-end: 0;
+  }
+
+  .column-edge {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: -0.3125rem;
+    z-index: 1;
+    inline-size: 0.625rem;
+    cursor: col-resize;
+    /* A finger drags it, rather than scrolling the list. */
+    touch-action: none;
+    user-select: none;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0.625rem 0;
+      inline-size: 1px;
+      margin-inline: auto;
+      background: transparent;
+    }
+
+    .jobs thead:hover &::after {
+      background: var(--hairline);
+    }
+
+    .jobs thead &:hover::after,
+    .jobs thead &:focus-visible::after,
+    .jobs thead &[data-dragging]::after {
+      inset-block: 0.25rem;
+      inline-size: 3px;
+      border-radius: 1rem;
+      background: light-dark(#059669, #34d399);
+    }
+
+    &:focus-visible {
+      outline: none;
+    }
+
+    @media (forced-colors: active) {
+      &:focus-visible {
+        outline: 2px solid Highlight;
+      }
+    }
+  }
+
+  /* The View panel: fields, then the columns. */
+  .menu.view-panel {
+    inline-size: min(20rem, 100vw - 1rem);
+    max-block-size: min(42rem, 100dvh - 1rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.875rem;
+  }
+
+  .view-fields {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .view-select {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 2.25rem;
+    padding-inline: 0.5rem;
+    border: 1px solid light-dark(#64748b, #94a3b8);
+    border-radius: 0.5rem;
+    background: light-dark(#fff, #020617);
+    font-size: 0.875rem;
+  }
+
+  .view-rows {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    margin-block-start: 0.75rem;
+
+    & > legend {
+      float: inline-start;
+    }
+  }
+
+  .view-sizes {
+    display: flex;
+    gap: 0.125rem;
+    padding: 0.125rem;
+    border-radius: 0.5rem;
+    background: light-dark(#f1f5f9, #1e293b);
+  }
+
+  .view-size {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-block-size: 2rem;
+    border-radius: 0.375rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: light-dark(#475569, #cbd5e1);
+
+    &:has(:checked) {
+      background: var(--surface);
+      color: light-dark(#0f172a, #f8fafc);
+      box-shadow: 0 1px 2px rgb(15 23 42 / 0.2);
+    }
+
+    &:has(:focus-visible) {
+      outline: 2px solid light-dark(#059669, #34d399);
+      outline-offset: 1px;
+    }
+
+    @media (forced-colors: active) {
+      &:has(:checked) {
+        outline: 2px solid Highlight;
+      }
+    }
+  }
+
+  .view-columns-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-block-start: 0.5rem;
+    padding-block-start: 0.375rem;
+    border-block-start: 1px solid var(--hairline);
+  }
+
+  .view-column {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-block-size: 2.25rem;
+    border-radius: 0.375rem;
+
+    &:hover {
+      background: var(--row-hover);
+    }
+
+    &[data-dragged] {
+      opacity: 0.45;
+    }
+
+    &[data-drop="before"] {
+      box-shadow: 0 -2px 0 light-dark(#059669, #34d399);
+    }
+
+    &[data-drop="after"] {
+      box-shadow: 0 2px 0 light-dark(#059669, #34d399);
+    }
+  }
+
+  /* With a mouse the arrows are small, so that the columns fit without scrolling. */
+  @media (pointer: fine) {
+    .view-column .view-step {
+      inline-size: 1.875rem !important;
+      block-size: 1.875rem !important;
+      min-inline-size: 0 !important;
+      min-block-size: 0 !important;
+    }
+
+    .view-column,
+    .view-check {
+      min-block-size: 2rem !important;
+    }
+  }
+
+  .view-check {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-inline-size: 0;
+    min-block-size: 2.25rem;
+    font-size: 0.875rem;
   }
 
   .keys {
@@ -1310,8 +1608,8 @@
     }
   }
 
-  /* In the table the speed and time left have their own columns. */
-  .progress-rate {
+  /* The table has columns for the numbers; the cards show them with the bar. */
+  .progress-numbers {
     display: none;
   }
 
@@ -1565,13 +1863,39 @@
     }
   }
 
+  .data-table tbody tr.group-row {
+    display: block;
+    padding: 0;
+
+    & > td {
+      display: none;
+    }
+
+    & > th {
+      padding: 0.625rem 1rem 0.375rem !important;
+    }
+  }
+
+  .jobs:is([data-own], [data-sized]) {
+    min-inline-size: 0;
+
+    & .c-name {
+      position: static;
+      background: none;
+    }
+  }
+
+  .jobs .meta {
+    display: block !important;
+  }
+
   /*
    * A card, in rows: the tile, the name and its meta line, with the actions
    * at the end; the bar across the card with its numbers under it; then the
    * state, with when it was added on the right. A job that is over has no
    * bar: its state, size and date share one row.
    */
-  .jobs tbody tr {
+  .jobs tbody tr:not(.group-row) {
     grid-template-columns: auto 2.25rem minmax(0, 1fr) auto auto;
     grid-template-areas:
       "check tile name name actions"
@@ -1641,6 +1965,7 @@
     }
     & .c-size {
       grid-area: size;
+      white-space: nowrap;
       font-size: 0.8125rem;
       color: light-dark(#64748b, #94a3b8);
 
@@ -1650,11 +1975,10 @@
     }
     & .c-added {
       grid-area: added;
-      display: block !important;
       font-size: 0.8125rem;
       text-align: end !important;
     }
-    & :is(.c-speed, .c-eta) {
+    & .table-only {
       display: none !important;
     }
 
@@ -1673,11 +1997,11 @@
       }
     }
     & .progress-numbers {
+      display: flex;
       justify-content: flex-start;
       gap: 0.625rem;
     }
     & .progress-rate {
-      display: inline !important;
       margin-inline-start: auto;
       white-space: nowrap;
     }
@@ -1757,33 +2081,43 @@
  * Columns that step aside as the list narrows, least needed first, so the
  * name keeps its room and nothing scrolls sideways.
  */
-@container list (width < 72rem) {
-  .jobs .c-eta {
-    display: none;
+@container list (47.5rem <= width < 72rem) {
+  .jobs:not([data-own]) {
+    --no-eta: var(--eta-room);
+
+    & .c-eta {
+      display: none;
+    }
   }
 }
 
-@container list (width < 64rem) {
-  .jobs .c-added {
-    display: none;
+@container list (47.5rem <= width < 64rem) {
+  .jobs:not([data-own]) {
+    --no-added: var(--added-room);
+
+    & .c-added {
+      display: none;
+    }
   }
 }
 
-@container list (width < 57rem) {
-  .jobs .c-speed {
-    display: none;
-  }
+@container list (47.5rem <= width < 57rem) {
+  .jobs:not([data-own]) {
+    --no-speed: var(--speed-room);
 
-  .jobs .c-progress {
-    inline-size: 10rem;
+    & .c-speed {
+      display: none;
+    }
   }
+}
 
-  .jobs .c-status {
-    inline-size: 8rem;
-  }
+@container list (47.5rem <= width < 52rem) {
+  .jobs:not([data-own]) {
+    --no-size: var(--size-room);
 
-  .jobs .c-size {
-    inline-size: 5.5rem;
+    & .c-size {
+      display: none;
+    }
   }
 }
 

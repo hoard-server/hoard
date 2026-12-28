@@ -251,6 +251,20 @@ its place and size. On a phone they are a dialog. The tabs:
 unless you tick the box that stops and removes it too. Finished files stay on the server unless you
 tick the box that deletes them.
 
+**View** has what the list looks like:
+
+- **Sort by**: name, size, downloaded, status, percentage, date added or finished, site, category or
+  what downloaded it. The arrow beside it turns the order around.
+- **Group by**: status, date added, category or site.
+- **Rows**: small, medium or large.
+- **Columns**: tick those to show, and drag one by its handle, or use its arrows, to move it. Besides
+  the usual ones there are Downloaded, Finished, Site, Category and Downloaded by (aria2 or yt-dlp).
+  "Finished" is empty for what finished before Hoard kept it.
+
+In the head of the list, drag a column to move it, or the line between two to resize them. The
+browser keeps the columns, rows and groups; how it is sorted is in the page's address, so a bookmark
+keeps it. A phone shows cards, which only sorting changes.
+
 Ctrl+F (Cmd+F on a Mac) goes to the search field. Pressed again there, it opens the browser's own find.
 
 | Key in the list     | What it does                                      |

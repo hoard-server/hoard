@@ -1,10 +1,12 @@
 /**
  * The person's choices for this browser: the colour scheme, the sidebar (a
- * narrow rail, folded sections), the speed card and the details panel. Kept in `localStorage`, so
+ * narrow rail, folded sections), the speed card, the details panel and how the list looks. Kept in `localStorage`, so
  * they outlive a sign-out, and in a service, so tests need no browser.
  */
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { Command } from "effect/ui";
+
+import { completeColumns, DEFAULT_LIST, ListLayout } from "../downloads/listLayout.ts";
 
 /** `system` follows the operating system; the others pin one scheme. */
 export const Theme = Schema.Literals(["system", "light", "dark"]);
@@ -52,6 +54,8 @@ export const Prefs = Schema.Struct({
   speedOpen: Schema.NullOr(Schema.Boolean),
   /** The details panel of the downloads page. */
   details: DetailsLayout,
+  /** The columns, rows and groups of the downloads list. */
+  list: ListLayout,
 });
 
 /** Decoded form of {@link Prefs}. */
@@ -65,6 +69,7 @@ export const DEFAULT_PREFS: Prefs = {
   showSpeed: true,
   speedOpen: null,
   details: DEFAULT_DETAILS,
+  list: DEFAULT_LIST,
 };
 
 /** The `localStorage` keys. The theme key is read by the inline script in `index.html` too. */
@@ -75,6 +80,7 @@ export const STORAGE_KEYS = {
   showSpeed: "hoard:speed",
   speedOpen: "hoard:speed-card",
   details: "hoard:details",
+  list: "hoard:list",
 } as const;
 
 /** The parts of `localStorage` used here, so a test can pass a map. */
@@ -96,6 +102,12 @@ const DetailsJson = Schema.fromJsonString(DetailsLayout);
 const decodeDetails = Schema.decodeUnknownOption(DetailsJson);
 const encodeDetails = Schema.encodeSync(DetailsJson);
 const DEFAULT_DETAILS_JSON = encodeDetails(DEFAULT_DETAILS);
+
+/** How the list looks as stored: a JSON object. */
+const ListJson = Schema.fromJsonString(ListLayout);
+const decodeList = Schema.decodeUnknownOption(ListJson);
+const encodeList = Schema.encodeSync(ListJson);
+const DEFAULT_LIST_JSON = encodeList(DEFAULT_LIST);
 
 /**
  * A storage that never throws. Reaching `localStorage` itself can throw (a
@@ -150,6 +162,10 @@ export const readPrefs = (storage: KeyValues | undefined): Prefs => {
         decodeDetails(storage.getItem(STORAGE_KEYS.details)),
         () => DEFAULT_DETAILS,
       ),
+      list: Option.match(decodeList(storage.getItem(STORAGE_KEYS.list)), {
+        onNone: () => DEFAULT_LIST,
+        onSome: (list) => ({ ...list, columns: completeColumns(list.columns) }),
+      }),
     };
   } catch {
     return DEFAULT_PREFS;
@@ -158,7 +174,7 @@ export const readPrefs = (storage: KeyValues | undefined): Prefs => {
 
 /**
  * Stores the choices. A default (`system`, an open sidebar, no folded section, a
- * speed card shown and never opened or closed, details as they come) removes its entry rather than pin a value.
+ * speed card shown and never opened or closed, details and a list as they come) removes its entry rather than pin a value.
  */
 export const writePrefs = (storage: KeyValues, prefs: Prefs): void => {
   if (prefs.theme === "system") storage.removeItem(STORAGE_KEYS.theme);
@@ -174,6 +190,9 @@ export const writePrefs = (storage: KeyValues, prefs: Prefs): void => {
   const details = encodeDetails(prefs.details);
   if (details === DEFAULT_DETAILS_JSON) storage.removeItem(STORAGE_KEYS.details);
   else storage.setItem(STORAGE_KEYS.details, details);
+  const list = encodeList(prefs.list);
+  if (list === DEFAULT_LIST_JSON) storage.removeItem(STORAGE_KEYS.list);
+  else storage.setItem(STORAGE_KEYS.list, list);
 };
 
 /**
