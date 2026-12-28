@@ -4,12 +4,19 @@ import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
+import type { Job } from "../../../domain/Job.ts";
 import { LookupFailed } from "../../../domain/Resolve.ts";
 import { fakeLookup, TEST_FILE, TEST_PAGE } from "../../../server/jobs/testKit.testing.ts";
 import { Jobs } from "../../../server/ports/Jobs.ts";
 import { testRuntime } from "../../../server/testing.ts";
 import { COOKIE, PAGE, type Setup, testBrowser } from "../../testing.ts";
-import { ConfirmPageMessage, ConfirmPageNoDeps, GiveBack } from "./ConfirmPage.ts";
+import {
+  AddPage,
+  ConfirmPageEvents,
+  ConfirmPageMessage,
+  ConfirmPageNoDeps,
+  GiveBack,
+} from "./ConfirmPage.ts";
 import { Lookup } from "../queries/LookupPage.ts";
 import { DownloadWindow } from "./DownloadWindow.ts";
 
@@ -53,6 +60,27 @@ const sent = (runtime: ReturnType<typeof testBrowser>["runtime"]) =>
   Effect.promise(() => runtime.runPromise(Jobs.use((jobs) => jobs.list))).pipe(
     Effect.map((jobs) => jobs[0]),
   );
+
+/** A job of the same link, under way before the window opened. */
+const OLDER: Job = {
+  id: "older",
+  url: "https://files.example.com/get?id=1",
+  engine: "aria2",
+  media: null,
+  fileName: "report.pdf",
+  state: "downloading",
+  category: "documents",
+  folder: "",
+  sizeBytes: null,
+  doneBytes: 0,
+  speedBps: 0,
+  error: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  createdBy: "laptop",
+  createdByKeyId: 1,
+  finishedAt: null,
+  queuePosition: 1,
+};
 
 describe("ConfirmPage", () => {
   test("shows the page's title, picture and length, and sends the choices made", () =>
@@ -579,6 +607,35 @@ describe("A download taken over from Chrome", () => {
         expect(state.savedInBrowser).toEqual([CAUGHT.url]);
         expect(state.pending.size).toBe(0);
         expect(state.closed).toBe(true);
+      }),
+    ));
+
+  test("a late answer about the same link does not take the window from what was sent", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        s.click(download);
+        s.loaded("same", { job: OLDER, at: 0 });
+        expect(s.current.emitted).toEqual([]);
+        s.resolve(AddPage, ConfirmPageMessage.SucceededAddPage({ jobId: "new", notice: null }));
+        s.emitted(ConfirmPageEvents.Added({ jobId: "new", notice: null }));
       }),
     ));
 

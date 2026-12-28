@@ -389,6 +389,24 @@ describe("DownloadWindow", () => {
       }),
     ));
 
+  test("a download taken over from Chrome can still go back when the link is being downloaded", () =>
+    play(
+      { runtime: sameLink("downloading"), pending: { p1: { ...PENDING, caught: true } } },
+      ({ state }) =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window
+            .expect(Locator.attr("data-same"))
+            .toHaveText(/Already in your list\. It is not finished yet\./);
+          yield* window.click(role("button", { name: "Let Chrome download it" }));
+          expect(state.savedInBrowser).toEqual([PENDING.url]);
+        }),
+    ));
+
   test("a window waits its turn while the server looks other pages up", () => {
     let busy = true;
     const lookup = fakeLookup(() =>

@@ -158,6 +158,8 @@ export const testBrowser = ({
     shown: [] as Array<string>,
     /** The steps the window was given a height for. */
     fitted: [] as Array<string>,
+    /** Where the tab went after the popup opened. */
+    movedTo: null as string | null,
     /** What a reload of the window would say beside the job. */
     notice: null as string | null,
     settingsOpened: 0,
@@ -308,21 +310,26 @@ export const testBrowser = ({
           state.windows.push(id);
           return true;
         }),
-      page: Effect.sync(() => (tabUrl === null ? null : { url: tabUrl, title: tabTitle })),
-      sendPage: Effect.sync(() => {
-        if (tabUrl === null) return false;
-        const id = `page-${state.windows.length + 1}`;
-        state.pending.set(id, {
-          kind: "page",
-          url: tabUrl,
-          pageUrl: tabUrl,
-          frameUrl: null,
-          storeId: "0",
-          partitionKey: null,
-        });
-        state.windows.push(id);
-        return true;
+      page: Effect.sync(() => {
+        const at = state.movedTo ?? tabUrl;
+        return at === null ? null : { url: at, title: tabTitle };
       }),
+      sendPage: (shown) =>
+        Effect.sync(() => {
+          const at = state.movedTo ?? tabUrl;
+          if (at === null || (shown !== null && at !== shown)) return false;
+          const id = `page-${state.windows.length + 1}`;
+          state.pending.set(id, {
+            kind: "page",
+            url: at,
+            pageUrl: at,
+            frameUrl: null,
+            storeId: "0",
+            partitionKey: null,
+          });
+          state.windows.push(id);
+          return true;
+        }),
     }),
     Layer.succeed(PendingDownloads, {
       get: (id) => Effect.sync(() => Option.fromNullishOr(state.pending.get(id))),

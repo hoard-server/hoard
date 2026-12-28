@@ -40,6 +40,11 @@ test("elsewhere the whole address counts, but its #section", () => {
   const jobs = [job("a", "https://a.example/get?id=1")];
   expect(sameDownload(jobs, "https://a.example/get?id=1#top")?.id).toBe("a");
   expect(sameDownload(jobs, "https://a.example/get?id=2")).toBeNull();
+  // A time may name another file; only a video's page has a position in it.
+  const day = [job("b", "https://a.example/export?time=2026-01-01")];
+  expect(sameDownload(day, "https://a.example/export?time=2026-01-02")).toBeNull();
+  const route = [job("c", "https://a.example/#/files/1")];
+  expect(sameDownload(route, "https://a.example/#/files/2")).toBeNull();
 });
 
 test("one under way comes before those that ended, and else the newest", () => {

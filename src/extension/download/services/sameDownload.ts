@@ -1,6 +1,5 @@
 /** Whether a link is in the server's list already. */
 import { isFinished, type Job } from "../../../domain/Job.ts";
-import { pageOf } from "../../shared/streams.ts";
 
 /** A YouTube video's id, which its several kinds of address share. */
 const youtubeId = (address: string): string | null => {
@@ -14,10 +13,17 @@ const youtubeId = (address: string): string | null => {
   );
 };
 
-/** What tells two downloads' addresses apart: not the position in a video, nor a `#section`. */
+/**
+ * What tells two downloads' addresses apart. Any field of the query may name
+ * another file, so all of them count; a `#section` does not, a `#/route` does.
+ */
 const keyOf = (address: string): string => {
   const id = youtubeId(address);
-  return id === null ? pageOf(address) : `youtube ${id}`;
+  if (id !== null) return `youtube ${id}`;
+  const url = URL.parse(address);
+  if (url === null) return "";
+  if (!/^#[/!]/.test(url.hash)) url.hash = "";
+  return url.href;
 };
 
 /**

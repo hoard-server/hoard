@@ -222,6 +222,8 @@ const ConfirmPageModel = Schema.Struct({
   /** Subtitle files whose tick was changed; see {@link isTicked}. */
   toggledFiles: Schema.Array(Schema.String),
   error: Schema.NullOr(Schema.String),
+  /** The form was sent: this window follows that download, and no other. */
+  sent: Schema.Boolean,
 });
 
 type Model = typeof ConfirmPageModel.Type;
@@ -313,8 +315,9 @@ const subtitleFilesChoice = (
 /** The line above the choices when the same link was downloaded before. */
 const sameNotice = (h: Html.H<Message>, { job, at }: Same) => {
   const when = job.finishedAt === null ? "" : ` ${formatDay(job.finishedAt, at)}`;
-  const facts =
-    job.state === "failed"
+  const facts = !isFinished(job.state)
+    ? "It is not finished yet."
+    : job.state === "failed"
       ? `It failed${when}.`
       : `Finished${when}${job.sizeBytes === null ? "" : `, ${formatBytes(job.sizeBytes)}`}.`;
   return Notice(h, "warning", { className: "mt-4" }).children(
@@ -490,6 +493,7 @@ export const ConfirmPageNoDeps = Html.component({
     asFile: false,
     toggledFiles: [],
     error: null,
+    sent: false,
   }),
   update: {
     ChoseKind: ($, { kind }) => $.evolve({ kind: () => kind }),
@@ -508,7 +512,7 @@ export const ConfirmPageNoDeps = Html.component({
     ClickedAsFile: ($) => $.evolve({ asFile: true }),
     ClickedRetry: ($) => $.run(RetryLookup.make()),
     SubmittedForm: ($, { engine, fileName, category, media, subtitleFiles }) =>
-      $.evolve({ error: () => null }).run(
+      $.evolve({ error: () => null, sent: true }).run(
         AddPage.make({
           pendingId: $.props.pendingId,
           fileName,
@@ -525,8 +529,11 @@ export const ConfirmPageNoDeps = Html.component({
     SucceededGiveBack: ($) => $.model,
     FailedGiveBack: ($, { reason }) => $.evolve({ error: () => reason }),
     ClickedOpenSettings: ($) => $.run(OpenSettings.make()),
+    // One taken over from Chrome is not left for another: it may still go back.
     FoundRunning: ($, { jobId }) =>
-      $.props.again ? $.model : $.emit(ConfirmPageEvents.FoundRunning({ jobId })),
+      $.props.again || $.props.caught || $.model.sent
+        ? $.model
+        : $.emit(ConfirmPageEvents.FoundRunning({ jobId })),
     ClickedShowSame: ($, { jobId }) => $.run(OpenDashboard.make({ download: jobId })),
     SucceededAddPage: ($, { jobId, notice }) => $.emit(ConfirmPageEvents.Added({ jobId, notice })),
     FailedAddPage: ($, { reason }) => $.evolve({ error: () => reason }),
@@ -538,8 +545,8 @@ export const ConfirmPageNoDeps = Html.component({
     const categories = Option.getOrNull(AsyncResult.value(h.queries.categories));
     const freeBytes = Option.getOrNull(AsyncResult.value(h.queries.disk))?.freeBytes ?? null;
     const same = Option.getOrNull(AsyncResult.value(h.queries.same));
-    // The window follows one still under way, unless it is wanted twice.
-    const before = same !== null && isFinished(same.job.state) ? same : null;
+    // The window follows one still under way, unless it is wanted twice or came from Chrome.
+    const before = same !== null && (isFinished(same.job.state) || props.caught) ? same : null;
     const wait = (inLine: boolean) =>
       h.div
         .key(inLine ? "in-line" : "asking")

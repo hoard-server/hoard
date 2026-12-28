@@ -5,8 +5,12 @@ import { isVideoPage } from "../../../domain/captureMatch.ts";
 import { ActiveTab, RulesStore } from "../../shared/Browser.ts";
 import { pageTitle, siteName } from "../../shared/url.ts";
 
-/** A page that is a video of its own. */
-export const VideoPage = Schema.Struct({ title: Schema.String, site: Schema.String });
+/** A page that is a video of its own. `url` is the page as it was when shown. */
+export const VideoPage = Schema.Struct({
+  url: Schema.String,
+  title: Schema.String,
+  site: Schema.String,
+});
 
 /** Decoded form of {@link VideoPage}. */
 export type VideoPage = typeof VideoPage.Type;
@@ -33,7 +37,7 @@ export class GetVideoPage extends Query.Service<GetVideoPage>()("extension/GetVi
           const { pageSites } = yield* rules.load;
           if (!isVideoPage(pageSites, page.url)) return null;
           const site = siteName(page.url);
-          return { title: pageTitle(page.title, page.url) || site, site };
+          return { url: page.url, title: pageTitle(page.title, page.url) || site, site };
         }).pipe(Effect.orElseSucceed(() => null));
     }),
   );

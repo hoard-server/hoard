@@ -220,21 +220,26 @@ const follow = async (): Promise<void> => {
  */
 export const findStreams = (): void => {
   listen();
-  void follow();
+  const count = async (): Promise<void> => {
+    if (await isOn()) enqueue(showAll);
+  };
+  // Tabs loaded before the extension was, too.
+  void follow().then(count);
   chrome.storage.local.onChanged.addListener((changes) => {
     const turned = FEATURES_KEY in changes || PAUSED_KEY in changes;
     // The rules name the sites whose pages count as a video.
     if (!turned && !(RULES_KEY in changes)) return;
-    void (turned ? follow() : Promise.resolve()).then(async () => {
-      if (await isOn()) enqueue(showAll);
-    });
+    void (turned ? follow() : Promise.resolve()).then(count);
   });
   chrome.runtime.onMessage.addListener((message: PageMessage, sender, answer) => {
     // The extension's own pages only: a script in a page has a tab and a web address.
     if (!("clearStreams" in message) || sender.origin !== location.origin) return false;
     enqueue(() =>
       forgetStreams(message.clearStreams)
-        .then(() => show(message.clearStreams, []))
+        // A page that is a video still counts, but nothing does while paused.
+        .then(async () => {
+          if (await isOn()) await show(message.clearStreams, []);
+        })
         .then(
           () => answer(true),
           () => answer(false),

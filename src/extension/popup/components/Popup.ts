@@ -34,7 +34,8 @@ const PICKED = {
 export const PopupMessage = UiSchema.TaggedEnum({
   ClickedOpenDashboard: {},
   ClickedOpenSettings: {},
-  ClickedSendPage: {},
+  /** `shown` is the page a row named; `null` for whatever page the tab is on. */
+  ClickedSendPage: { shown: Schema.NullOr(Schema.String) },
   SentPage: {},
   ClickedStream: PICKED,
   ClickedClear: {},
@@ -48,20 +49,25 @@ export const PopupMessage = UiSchema.TaggedEnum({
  * what to take. Sent by hand, so the pause switch does not apply.
  */
 export class SendThisPage extends Command.Service<SendThisPage>()("extension/SendThisPage", {
+  args: { shown: Schema.NullOr(Schema.String) },
   success: PopupMessage,
+  invalidates: () => [GetVideoPage],
 }) {
   /** Runs over {@link ActiveTab}. */
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const tab = yield* ActiveTab;
-      return () =>
-        tab.sendPage.pipe(
+      return ({ shown }) =>
+        tab.sendPage(shown).pipe(
           Effect.match({
             onSuccess: (sent) =>
               sent
                 ? PopupMessage.SentPage()
                 : PopupMessage.FailedSendPage({
-                    reason: "This tab has no web page to send. Open the page, then try again.",
+                    reason:
+                      shown === null
+                        ? "This tab has no web page to send. Open the page, then try again."
+                        : "This tab has moved on to another page. Pick from the list again.",
                   }),
             onFailure: ({ reason }) => PopupMessage.FailedSendPage({ reason }),
           }),
@@ -273,7 +279,7 @@ const foundCard = (
                       name: page.title,
                       from: page.site,
                       off,
-                      onClick: PopupMessage.ClickedSendPage(),
+                      onClick: PopupMessage.ClickedSendPage({ shown: page.url }),
                     }),
                   ]),
               ...streams.map((stream) => streamRow(h, stream, off)),
@@ -319,7 +325,8 @@ export const PopupNoDeps = Html.component({
 }).make({
   init: () => ({ sendError: null }),
   update: {
-    ClickedSendPage: ($) => $.evolve({ sendError: () => null }).run(SendThisPage.make()),
+    ClickedSendPage: ($, { shown }) =>
+      $.evolve({ sendError: () => null }).run(SendThisPage.make({ shown })),
     ClickedClear: ($) => $.evolve({ sendError: null }).run(ClearStreams.make()),
     CompletedClear: ($) => $.model,
     ClickedStream: ($, { url, frameId, documentId }) =>
@@ -430,7 +437,7 @@ export const PopupNoDeps = Html.component({
           busy: h.isRunning(SendThisPage),
           softDisabled: off,
           attrs: { "aria-describedby": dashboard === null ? hintId : undefined },
-          onClick: PopupMessage.ClickedSendPage(),
+          onClick: PopupMessage.ClickedSendPage({ shown: null }),
         }),
         wrong === null
           ? null

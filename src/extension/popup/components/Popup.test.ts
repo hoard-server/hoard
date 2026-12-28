@@ -335,6 +335,21 @@ describe("Popup", () => {
       }),
     ));
 
+  test("a row does not send the next video once the tab has moved on", () =>
+    play({ tabTitle: "A concert - YouTube" }, ({ state }) =>
+      Effect.gen(function* () {
+        const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
+        yield* popup.expect(role("button", { name: "Download A concert" })).toExist();
+        state.movedTo = "https://www.youtube.com/watch?v=next";
+        yield* popup.click(role("button", { name: "Download A concert" }));
+        yield* popup.expect(Locator.text("moved on to another page")).toExist();
+        expect(state.windows).toEqual([]);
+        // The list shows the page it is on now, which can be sent.
+        yield* popup.click(role("button", { name: "Download A concert" }));
+        expect(state.pending.get("page-1")).toMatchObject({ url: state.movedTo });
+      }),
+    ));
+
   test("a video site's front page is no video", () =>
     play({ tabUrl: "https://www.youtube.com/", tabTitle: "YouTube" }, () =>
       Effect.gen(function* () {

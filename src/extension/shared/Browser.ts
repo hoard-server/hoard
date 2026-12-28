@@ -31,7 +31,7 @@ import {
   type Settings,
 } from "./Settings.ts";
 import type { PageMessage } from "./pageMessages.ts";
-import { type FoundStream, pickedFrom, type StreamPick } from "./streams.ts";
+import { pageOf, type FoundStream, pickedFrom, type StreamPick } from "./streams.ts";
 import { isDownloadable } from "./url.ts";
 import { heightFor, type WindowStep } from "./windowSize.ts";
 
@@ -213,9 +213,10 @@ export class ActiveTab extends Context.Service<
   {
     /**
      * Hands the tab's page to the download window, as "Send page to Hoard"
-     * does. `false` when the tab holds no web page, such as a new tab.
+     * does. `false` when the tab holds no web page, such as a new tab, or no
+     * longer the page `shown`: a site may have gone on to its next video.
      */
-    readonly sendPage: Effect.Effect<boolean, BrowserError>;
+    sendPage(shown: string | null): Effect.Effect<boolean, BrowserError>;
     /** The tab's web page; `null` when it holds none. */
     readonly page: Effect.Effect<
       { readonly url: string; readonly title: string } | null,
@@ -231,28 +232,30 @@ export class ActiveTab extends Context.Service<
 >()("extension/ActiveTab") {
   /** Implementation over `chrome.tabs`, the cookie stores and session storage. */
   static readonly layer = Layer.succeed(ActiveTab, {
-    sendPage: call(async () => {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      const url = tab?.url;
-      if (url === undefined || !isDownloadable(url)) return false;
-      const [storeId, partitionKey, frames] = await Promise.all([
-        storeOf(tab?.id),
-        // The page is the tab's top frame.
-        partitionOf(tab?.id, 0),
-        framesOf(tab?.id),
-      ]);
-      await confirmInWindow({
-        kind: "page",
-        url,
-        pageUrl: url,
-        frameUrl: null,
-        storeId,
-        partitionKey,
-        title: tab?.title ?? "",
-        frames,
-      });
-      return true;
-    }),
+    sendPage: (shown) =>
+      call(async () => {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const url = tab?.url;
+        if (url === undefined || !isDownloadable(url)) return false;
+        if (shown !== null && pageOf(url) !== pageOf(shown)) return false;
+        const [storeId, partitionKey, frames] = await Promise.all([
+          storeOf(tab?.id),
+          // The page is the tab's top frame.
+          partitionOf(tab?.id, 0),
+          framesOf(tab?.id),
+        ]);
+        await confirmInWindow({
+          kind: "page",
+          url,
+          pageUrl: url,
+          frameUrl: null,
+          storeId,
+          partitionKey,
+          title: tab?.title ?? "",
+          frames,
+        });
+        return true;
+      }),
     page: call(async () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       const url = tab?.url;
