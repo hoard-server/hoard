@@ -1,6 +1,9 @@
 /** Whether a link is in the server's list already. */
 import { isFinished, type Job } from "../../../domain/Job.ts";
 
+/** Embedded players that name a list or a channel elsewhere in the address, not a video. */
+const NOT_A_VIDEO: ReadonlyArray<string> = ["videoseries", "live_stream"];
+
 /** A YouTube video's id, which its several kinds of address share. */
 const youtubeId = (address: string): string | null => {
   const url = URL.parse(address);
@@ -8,9 +11,9 @@ const youtubeId = (address: string): string | null => {
   if (url === null) return null;
   if (host === "youtu.be") return url.pathname.slice(1) || null;
   if (host !== "youtube.com") return null;
-  return (
-    url.searchParams.get("v") ?? /^\/(?:shorts|live|embed)\/([^/]+)/.exec(url.pathname)?.[1] ?? null
-  );
+  const id =
+    url.searchParams.get("v") ?? /^\/(?:shorts|live|embed)\/([^/]+)/.exec(url.pathname)?.[1];
+  return id === undefined || NOT_A_VIDEO.includes(id) ? null : id;
 };
 
 /**

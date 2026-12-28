@@ -8,7 +8,13 @@ import type { Job } from "../../../domain/Job.ts";
 import type { Features } from "../../shared/featureModel.ts";
 import { testBrowser } from "../../testing.ts";
 import { following, Removed } from "../services/watchJob.ts";
-import { AfterFinish, ControlJob, JobProgressNoDeps, ProgressMessage } from "./JobProgress.ts";
+import {
+  AfterFinish,
+  ControlJob,
+  JobProgressNoDeps,
+  ProgressEvents,
+  ProgressMessage,
+} from "./JobProgress.ts";
 
 const downloading: Job = {
   id: "j1",
@@ -229,6 +235,21 @@ describe("JobProgress", () => {
         const s = yield* scene(downloading);
         s.expect(button("Dashboard")).toExist();
         s.expect(button("Download again anyway")).toBeAbsent();
+      }),
+    ));
+
+  test("a link that was in the list can be sent again, also once that one failed", () =>
+    run(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(JobProgressNoDeps, {
+          id: downloading.id,
+          notice: null,
+          already: true,
+        });
+        s.loaded("watch", following({ ...downloading, state: "failed" }, null));
+        s.resolve(AfterFinish, ProgressMessage.CompletedAfterFinish());
+        s.click(button("Download again anyway"));
+        s.emitted(ProgressEvents.AskedAgain());
       }),
     ));
 });

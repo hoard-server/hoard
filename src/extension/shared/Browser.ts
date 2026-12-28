@@ -214,7 +214,8 @@ export class ActiveTab extends Context.Service<
     /**
      * Hands the tab's page to the download window, as "Send page to Hoard"
      * does. `false` when the tab holds no web page, such as a new tab, or no
-     * longer the page `shown`: a site may have gone on to its next video.
+     * longer the page `shown`: a site may have gone on to its next video. A page
+     * named by `shown` is sent as itself, without looking for a player in it.
      */
     sendPage(shown: string | null): Effect.Effect<boolean, BrowserError>;
     /** The tab's web page; `null` when it holds none. */
@@ -242,7 +243,7 @@ export class ActiveTab extends Context.Service<
           storeOf(tab?.id),
           // The page is the tab's top frame.
           partitionOf(tab?.id, 0),
-          framesOf(tab?.id),
+          shown === null ? framesOf(tab?.id) : [],
         ]);
         await confirmInWindow({
           kind: "page",

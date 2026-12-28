@@ -34,6 +34,10 @@ test("a YouTube video is the same one by each of its addresses", () => {
   }
   expect(sameDownload(jobs, "https://www.youtube.com/watch?v=abd")).toBeNull();
   expect(sameDownload(jobs, "https://www.youtube.com/")).toBeNull();
+  // Two lists' players share a path, and differ in the query.
+  const list = [job("l", "https://www.youtube.com/embed/videoseries?list=PL1")];
+  expect(sameDownload(list, "https://www.youtube.com/embed/videoseries?list=PL2")).toBeNull();
+  expect(sameDownload(list, list[0]?.url ?? "")?.id).toBe("l");
 });
 
 test("elsewhere the whole address counts, but its #section", () => {

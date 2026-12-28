@@ -639,6 +639,34 @@ describe("A download taken over from Chrome", () => {
       }),
     ));
 
+  test("an answer after a refused send still shows the download under way", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        s.click(download);
+        s.resolve(AddPage, ConfirmPageMessage.FailedAddPage({ reason: "No answer" }));
+        s.loaded("same", { job: OLDER, at: 0 });
+        s.emitted(ConfirmPageEvents.FoundRunning({ jobId: OLDER.id }));
+      }),
+    ));
+
   test("can't be sent to Hoard while it goes back", () =>
     play({}, () =>
       Effect.gen(function* () {

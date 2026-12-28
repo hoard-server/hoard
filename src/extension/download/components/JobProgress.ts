@@ -317,11 +317,16 @@ export const JobProgressNoDeps = Html.component({
   view: (h, model) =>
     h.section.class("flex flex-col").children(
       windowHeader(h, "Hoard download", ProgressMessage.ClickedOpenDashboard()),
-      h.props.already && model.ended === null
+      // Also once it ended: the link this window was opened for is still not sent.
+      h.props.already
         ? h.div
             .class("mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm")
             .children(
-              h.p.children("This link is in your list already, so here is how far it is."),
+              h.p.children(
+                model.ended === null
+                  ? "This link is in your list already, so here is how far it is."
+                  : "This link was in your list already.",
+              ),
               h.button
                 .class(
                   `min-h-8 cursor-pointer rounded-md px-2 font-medium underline underline-offset-4 hover:bg-slate-900/5 pointer-coarse:min-h-11 dark:hover:bg-white/8 ${FOCUS}`,

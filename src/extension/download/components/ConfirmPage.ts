@@ -536,7 +536,7 @@ export const ConfirmPageNoDeps = Html.component({
         : $.emit(ConfirmPageEvents.FoundRunning({ jobId })),
     ClickedShowSame: ($, { jobId }) => $.run(OpenDashboard.make({ download: jobId })),
     SucceededAddPage: ($, { jobId, notice }) => $.emit(ConfirmPageEvents.Added({ jobId, notice })),
-    FailedAddPage: ($, { reason }) => $.evolve({ error: () => reason }),
+    FailedAddPage: ($, { reason }) => $.evolve({ error: () => reason, sent: false }),
   },
   view: (h, model) => {
     const { props } = h;
