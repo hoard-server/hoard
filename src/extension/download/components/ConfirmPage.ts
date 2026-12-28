@@ -249,14 +249,31 @@ const Props = Schema.Struct({
   cookieAccess: Schema.Boolean,
 });
 
+/** Endings for the types of video that are not saved as `.mp4`. */
+const VIDEO_ENDINGS = new Map([
+  ["video/webm", "webm"],
+  ["video/x-matroska", "mkv"],
+  ["video/quicktime", "mov"],
+  ["video/mp2t", "ts"],
+  ["video/ogg", "ogv"],
+]);
+
+/** The ending for a video whose address has none; `null` when the answer is something else, such as a page. */
+const videoEnding = (contentType: string | null): string | null => {
+  const type = contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (type !== "" && type !== "application/octet-stream" && !type.startsWith("video/")) return null;
+  return VIDEO_ENDINGS.get(type) ?? "mp4";
+};
+
 /**
  * A stream has no name of its own, or a meaningless one such as `master`: its
- * page's title is better. A file keeps its ending.
+ * page's title is better. A file keeps its ending, or gets its type's.
  */
 const namedAfterPage = (found: Resolved, title: string): Resolved => {
   if (title === "") return found;
   if (found.engine === "ytdlp") return { ...found, title, suggestedName: title };
-  const extension = extensionOf(found.suggestedName);
+  const extension =
+    extensionOf(found.suggestedName) ?? videoEnding(found.file?.contentType ?? null);
   return extension === null ? found : { ...found, title, suggestedName: `${title}.${extension}` };
 };
 

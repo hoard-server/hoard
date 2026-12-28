@@ -11,7 +11,9 @@
  *
  * Opening a menu from the keyboard moves focus to its first item in every
  * browser; opening it with the pointer leaves focus on the trigger. A menu
- * without a trigger says `data-enter`, and is entered either way.
+ * without a trigger says `data-enter`, and is entered either way. A menu that is
+ * removed while open, with the row it was for, gives focus back to where it was,
+ * or to the scrolling list around that.
  */
 
 /** Items a group moves between: its own enabled controls, not those of a nested group. */
@@ -139,6 +141,27 @@ export const installFocusgroupFallback = (document: Document): (() => void) => {
     keyboard = false;
   };
 
+  /** Watches for the open menu to be removed, which fires no event and drops the focus. */
+  let removal: MutationObserver | null = null;
+  const onBeforeToggle = (event: Event) => {
+    const popover = event.target;
+    if (!(popover instanceof HTMLElement) || !(event instanceof ToggleEvent)) return;
+    if (popover.querySelector('[focusgroup~="menu"]') === null) return;
+    removal?.disconnect();
+    removal = null;
+    if (event.newState !== "open") return;
+    const before = document.activeElement;
+    const around = before?.closest('[role="region"][tabindex]');
+    removal = new MutationObserver((_, observer) => {
+      if (popover.isConnected) return;
+      observer.disconnect();
+      if (document.activeElement !== document.body) return;
+      const back = before?.isConnected === true ? before : around;
+      if (back instanceof HTMLElement) back.focus({ preventScroll: true });
+    });
+    removal.observe(document, { subtree: true, childList: true });
+  };
+
   // `toggle` does not bubble, so this listens in the capture phase.
   const onToggle = (event: Event) => {
     const popover = event.target;
@@ -189,10 +212,13 @@ export const installFocusgroupFallback = (document: Document): (() => void) => {
 
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("beforetoggle", onBeforeToggle, true);
   document.addEventListener("toggle", onToggle, true);
   document.addEventListener("focusin", onFocusIn, true);
   return () => {
     observer?.disconnect();
+    removal?.disconnect();
+    document.removeEventListener("beforetoggle", onBeforeToggle, true);
     document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("pointerdown", onPointerDown, true);
     document.removeEventListener("toggle", onToggle, true);

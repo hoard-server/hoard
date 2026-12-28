@@ -440,6 +440,36 @@ describe("ConfirmPage", () => {
       ),
     );
 
+  test.each([
+    ["video/webm", "A film… Episode 3.webm"],
+    ["application/octet-stream", "A film… Episode 3.mp4"],
+    ["text/html; charset=utf-8", "play"],
+  ])("a video without an ending in its address gets its type's: %s", (contentType, name) =>
+    play(
+      {
+        pending: { p1: { ...FILM, url: "https://cdn.example/play?id=1" } },
+        lookup: fakeLookup(() =>
+          Effect.succeed({
+            ...TEST_FILE,
+            suggestedName: "play",
+            file: { host: "cdn.example", sizeBytes: null, contentType, resumable: null },
+          }),
+        ),
+      },
+      ({ runtime }) =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window.click(download);
+          yield* window.expect(status).toHaveText("Queued");
+          expect((yield* both(runtime)).map(({ fileName }) => fileName)).toContain(name);
+        }),
+    ),
+  );
+
   test("a video file and its subtitle are two downloads, named after the page", () =>
     play(
       {

@@ -655,3 +655,9 @@ reviews:
         A video file and its subtitles are separate jobs by the owner's choice. A name that is
         taken gets a counter, for each job on its own, so a subtitle can end up beside a video
         numbered otherwise. That is accepted: the owner wants file handling kept simple.
+        The window makes the video's job first and then each subtitle's, so closing it in
+        between leaves subtitles out; the window says so, and that is accepted too.
+    - path: "src/extension/shared/videoTarget.ts"
+      instructions: >-
+        A pressed video whose address was noted as an HLS or DASH stream is handed over as that
+        stream, with no "Download as a file": a playlist saved as a file plays nothing.
