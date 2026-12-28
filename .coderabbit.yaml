@@ -639,3 +639,14 @@ reviews:
       instructions: >-
         Already checked: isFinished is true only for done, failed and cancelled, so a paused
         job keeps its Resume and Cancel buttons; only a finished job shows no controls.
+    - path: "src/extension/shared/{streams,handoffWindow}.ts"
+      instructions: >-
+        Already checked: a "video" entry is only an answer Chrome reports as webRequest type
+        "media", which is what a <video> element loads itself. Segments of HLS and DASH are
+        fetched by a script (type "xmlhttprequest"), so they are never offered as whole files.
+    - path: "src/server/engines/{aria2,pieceMap}.ts"
+      instructions: >-
+        The second try after a 403, without the browser's user agent, settled: it keeps the
+        partial file, since every resume on such a site takes that path and would otherwise start
+        over. A partial file is continued as in any resume; the owner wants no integrity checks.
+        The piece map is for display only.

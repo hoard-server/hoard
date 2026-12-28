@@ -171,7 +171,8 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
   PressedRemove: {},
   /** A right click on a row, or the menu key, once its place is known. */
   OpenedPointerMenu: { id: Schema.String, x: Schema.Finite, y: Schema.Finite },
-  PressedMenuKey: {},
+  /** The menu key, on the control of row `id`, or in the list for what is selected. */
+  PressedMenuKey: { id: Schema.NullOr(Schema.String) },
   ScrolledToRow: {},
   ClickedSort: { key: SortKey },
   /** The card layout's sort control: a column, or a direction, chosen from its menu. */

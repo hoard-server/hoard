@@ -75,10 +75,11 @@ export const pieceMap = (control: Uint8Array): string | null => {
     }
     return filled
       .map((bytes) => {
-        // Half a byte of room, as the cells' edges are fractions.
-        if (bytes >= cell - 0.5) return PIECE_FULL;
+        if (bytes === 0) return 0;
+        // A little room, as the cells' edges are fractions, of a byte in a tiny file.
+        if (bytes >= cell - Math.min(0.5, cell / 2)) return PIECE_FULL;
         const level = Math.floor((bytes / cell) * PIECE_FULL);
-        return bytes === 0 ? 0 : Math.max(1, Math.min(PIECE_FULL - 1, level));
+        return Math.max(1, Math.min(PIECE_FULL - 1, level));
       })
       .map((level) => level.toString(16))
       .join("");

@@ -86,16 +86,18 @@ const selectAll = (h: H, shown: ReadonlyArray<Job>, selected: ReadonlySet<string
     );
 };
 
+/** The ids of all that wait, in the queue's order; not only those a search shows. */
+export const waitingIds = (all: ReadonlyArray<Job>): ReadonlyArray<string> =>
+  queueOf(all).map(({ id }) => id);
+
 /** A waiting job's place in the queue, as the rows and the right-click menu show it. */
 export const queuePlace = (
   job: Job,
-  all: ReadonlyArray<Job>,
+  waiting: ReturnType<typeof waitingIds>,
   route: DownloadsRoute,
   dragging: Model["dragging"] = null,
 ): QueuePlace | null => {
   if (job.state !== "queued") return null;
-  // Numbered among all that wait, not only those a search shows.
-  const waiting = queueOf(all).map(({ id }) => id);
   const at = waiting.indexOf(job.id);
   const dragged = dragging === null ? -1 : waiting.indexOf(dragging.id);
   return {
@@ -125,6 +127,7 @@ export const jobTable = (
   busy: (id: string) => boolean,
 ) => {
   const selected = new Set(model.selected);
+  const waiting = waitingIds(all);
   const captionId = h.id("jobs-caption");
   const unfinished = route.search.view === "unfinished";
   const columns = unfinished ? [QUEUE_COLUMN, ...COLUMNS] : COLUMNS;
@@ -169,7 +172,7 @@ export const jobTable = (
             checkless: model.compact && !model.selecting,
             holdable: model.compact,
             pressing: model.pressing?.id === job.id,
-            queue: queuePlace(job, all, route, model.dragging),
+            queue: queuePlace(job, waiting, route, model.dragging),
             queueColumn: unfinished,
           }),
         ),

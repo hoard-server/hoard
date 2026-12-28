@@ -348,7 +348,8 @@ const make = (options: Aria2Options, proxy: GuardProxy): DownloadEngine["Service
           let asked = request;
           let outcome = yield* run(asked);
           // Some sites refuse a program that gives a browser's name but does not
-          // connect as that browser does, and accept it under its own name.
+          // connect as that browser does, and accept it under its own name. What has
+          // arrived stays: every resume of a job on such a site comes through here.
           if (outcome.forbidden && !outcome.signalled && request.userAgent !== null) {
             note("info", "The site refused the request; trying again without the browser's name");
             asked = { ...request, userAgent: null };

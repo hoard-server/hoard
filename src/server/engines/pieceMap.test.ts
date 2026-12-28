@@ -75,6 +75,11 @@ describe("pieceMap", () => {
     expect(pieceMap(control(total, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))?.[0]).toBe("f");
   });
 
+  test("a file smaller than its cells is empty until it has arrived", () => {
+    expect(pieceMap(control(100, []))).toBe("0".repeat(PIECE_CELLS));
+    expect(pieceMap(control(100, [0]))).toBe("f".repeat(PIECE_CELLS));
+  });
+
   test("is nothing for a file cut short, of another version or of unknown size", () => {
     const whole = control(100 * MB, [0], [{ index: 5, blocks: 3 }]);
     for (const length of [0, 5, 20, 36, whole.length - 1]) {

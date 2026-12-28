@@ -47,6 +47,20 @@ describe("Downloads: selecting by click", () => {
 });
 
 describe("Downloads: keys", () => {
+  test("a range started with nothing selected grows from where it started", () =>
+    play({ jobs: EVERY_STATE }, (_, page) =>
+      Effect.gen(function* () {
+        yield* eventually(page.expect(jobRows).toHaveCount(5));
+        const ids = order(page);
+        yield* page.fire(Locator.attr("data-id", ids[1]), "click", { shift: true });
+        yield* page.expect(selected).toHaveCount(1);
+        yield* page.fire(Locator.attr("data-id", ids[3]), "click", { shift: true });
+        yield* page.expect(selected).toHaveCount(3);
+        yield* page.keydown(list, "ArrowDown", { shift: true });
+        yield* page.expect(selected).toHaveCount(4);
+      }),
+    ));
+
   test("arrows move the selection, Shift grows it, Escape clears it", () =>
     play({ jobs: EVERY_STATE }, (_, page) =>
       Effect.gen(function* () {

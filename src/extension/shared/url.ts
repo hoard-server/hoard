@@ -104,6 +104,9 @@ export const cleanText = (text: string): string =>
   // eslint-disable-next-line no-control-regex
   text.replace(/[\x00-\x1f]/g, "");
 
+/** Parts of an address that belong to a country's endings, such as `co.uk`, not to a site. */
+const SHARED_ENDING = /^(?:ac|co|com|edu|gov|net|org)$/;
+
 /** Letters and digits alone, to compare a site's name with its host. */
 const bare = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
@@ -114,8 +117,9 @@ const bare = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]
  */
 export const titleWithoutSite = (title: string, pageUrl: string): string => {
   const host = parse(pageUrl)?.hostname.replace(/^www\./, "") ?? "";
-  // Without the last part, the `com` of an address.
-  const names = new Set([host, ...host.split(".").slice(0, -1)].map(bare));
+  // Without the last part, the `com` of an address, or the `co` of `co.uk`.
+  const labels = host.split(".").slice(0, -1);
+  const names = new Set([host, ...labels.filter((label) => !SHARED_ENDING.test(label))].map(bare));
   const isSite = (part: string | undefined) => {
     const name = bare(part ?? "");
     return name !== "" && names.has(name);

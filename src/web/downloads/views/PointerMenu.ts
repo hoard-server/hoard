@@ -7,7 +7,7 @@ import { DownloadsMessage, type H, type Model, pointerMenuId } from "../componen
 import { plural } from "../list.ts";
 import { type BulkFacts, selectedItems } from "./BulkActions.ts";
 import { rowItems } from "./Row.ts";
-import { queuePlace } from "./Table.ts";
+import { queuePlace, waitingIds } from "./Table.ts";
 
 /** The right-click menu of the selected rows: one row's own menu, or the actions on several. */
 export const listMenu = (
@@ -32,6 +32,6 @@ export const listMenu = (
     heading,
     items: several
       ? selectedItems(ticked, pending)
-      : rowItems(first, queuePlace(first, all, route)),
+      : rowItems(first, queuePlace(first, waitingIds(all), route)),
   });
 };

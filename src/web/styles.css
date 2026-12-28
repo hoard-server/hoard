@@ -1048,7 +1048,8 @@
   }
 
   .menu.menu-at-pointer {
-    inset: min(var(--pointer-y), 100dvh - 22rem) auto auto min(var(--pointer-x), 100vw - 16rem);
+    inset: clamp(0px, var(--pointer-y), max(0px, 100dvh - 22rem)) auto auto
+      clamp(0px, var(--pointer-x), max(0px, 100vw - 16rem));
     margin: 0;
 
     @supports (position-area: block-end) {

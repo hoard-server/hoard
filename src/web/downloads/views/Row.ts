@@ -250,8 +250,14 @@ export const jobRow = (h: H, job: Job, context: RowContext) => {
         .on("dblclick", DownloadsMessage.ClickedDetails({ id: job.id }))
         .on(
           "contextmenu",
-          ({ button: pressed }) =>
-            pressed === 2 ? DownloadsMessage.OpenedContextMenu() : undefined,
+          ({ button: pressed, ctrl, pointerType }) =>
+            pressed === 2
+              ? DownloadsMessage.OpenedContextMenu()
+              : // The menu key on the row's tick box or a button; a finger or a Mac's Ctrl click
+                // keeps the browser's menu.
+                ctrl || pointerType === "touch"
+                ? undefined
+                : DownloadsMessage.PressedMenuKey({ id: job.id }),
           { preventDefault: true },
         )
         .on("pointerup", ({ button: pressed, x, y }) =>

@@ -74,13 +74,17 @@ export const movedCursor = (
   return ids[next] ?? null;
 };
 
-/** The shown `ids` from `anchor` to `id`, whichever comes first; `id` alone without an anchor. */
+/** Where a range starts: at `anchor`, or at `id` when that row is not shown any more. */
+export const anchorIn = (ids: ReadonlyArray<string>, anchor: string | null, id: string): string =>
+  anchor !== null && ids.includes(anchor) ? anchor : id;
+
+/** The shown `ids` from `anchor` to `id`, whichever comes first; `id` alone when either is not there. */
 export const rangeTo = (
   ids: ReadonlyArray<string>,
-  anchor: string | null,
+  anchor: string,
   id: string,
 ): ReadonlyArray<string> => {
-  const from = anchor === null ? -1 : ids.indexOf(anchor);
+  const from = ids.indexOf(anchor);
   const to = ids.indexOf(id);
   return from === -1 || to === -1 ? [id] : ids.slice(Math.min(from, to), Math.max(from, to) + 1);
 };

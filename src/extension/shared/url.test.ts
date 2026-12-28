@@ -147,6 +147,8 @@ describe("titleWithoutSite", () => {
     expect(on("Spider-MyFilms")).toBe("Spider-MyFilms");
     expect(on("MyFilms")).toBe("MyFilms");
     expect(on("A film | ???")).toBe("A film | ???");
+    expect(on("Smith | Co", "myfilms.co.uk")).toBe("Smith | Co");
+    expect(on("Smith | MyFilms", "myfilms.co.uk")).toBe("Smith");
     expect(titleWithoutSite("A film | MyFilms", "")).toBe("A film | MyFilms");
   });
 });

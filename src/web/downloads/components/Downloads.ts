@@ -47,6 +47,7 @@ import { LIST_SHORTCUTS, listKey } from "../listKeys.ts";
 import { GetJobLog } from "../queries/GetJobLog.ts";
 import { ListJobs } from "../queries/ListJobs.ts";
 import {
+  anchorIn,
   drifted,
   held,
   jobsOf,
@@ -318,7 +319,8 @@ export const DownloadsNoDeps = Html.component({
       const { selected, anchor } = $.model;
       if (range) {
         const ids = displayed($).map((job) => job.id);
-        return $.evolve({ selected: () => rangeTo(ids, anchor, id), cursor: id });
+        const from = anchorIn(ids, anchor, id);
+        return $.evolve({ selected: () => rangeTo(ids, from, id), cursor: id, anchor: from });
       }
       return $.evolve({
         selected: () => (add ? toggleRow(selected, id, !selected.includes(id)) : [id]),
@@ -332,11 +334,12 @@ export const DownloadsNoDeps = Html.component({
       const id = movedCursor(ids, $.model.cursor, to);
       const job = jobs.find((one) => one.id === id);
       if (id === null || job === undefined) return $.model;
-      const selected = extend ? rangeTo(ids, $.model.anchor, id) : [id];
+      const from = extend ? anchorIn(ids, $.model.anchor, id) : id;
+      const selected = rangeTo(ids, from, id);
       return $.evolve({
         selected: () => selected,
         cursor: id,
-        anchor: (anchor) => (extend && anchor !== null ? anchor : id),
+        anchor: from,
         announcement: extend
           ? `${selected.length} selected, up to ${jobName(job)}.`
           : `${jobName(job)}, selected.`,
@@ -383,7 +386,8 @@ export const DownloadsNoDeps = Html.component({
         menuFor: pointerMenuId(count),
       });
     },
-    PressedMenuKey: ($) => {
+    PressedMenuKey: ($, { id: on }) => {
+      if (on !== null) return $.run(menuAtRow(on));
       const ticked = tickedOf(displayed($), $.model.selected);
       const job = ticked.find(({ id }) => id === $.model.cursor) ?? ticked[0];
       return job === undefined ? $.model : $.run(menuAtRow(job.id));
@@ -572,7 +576,7 @@ export const DownloadsNoDeps = Html.component({
           "contextmenu",
           ({ button }) =>
             keyed && button !== 2 && ticked.length > 0
-              ? DownloadsMessage.PressedMenuKey()
+              ? DownloadsMessage.PressedMenuKey({ id: null })
               : undefined,
           { preventDefault: true },
         )
