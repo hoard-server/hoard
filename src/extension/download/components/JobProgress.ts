@@ -154,15 +154,15 @@ const controls = (h: Html.H<typeof ProgressMessage.Type>, job: Job, busy: boolea
 const fact = <M>(h: Html.H<M>, name: string, value: string) =>
   h.div
     .key(name)
-    .class("contents")
+    .class("contents @2xl:flex @2xl:gap-2")
     .children(
       h.dt.class("text-slate-600 dark:text-slate-400").children(name),
       h.dd.class("font-medium tabular-nums").children(value),
     );
 
 /**
- * Name, state, bar and numbers of one job, and its blocks: beside them in a
- * wide window, under them in a narrow one.
+ * Name, state, bar and numbers of one job over the window's whole width, and
+ * its blocks folded away under them. The numbers share a row where they fit.
  */
 const details = (
   h: Html.H<typeof ProgressMessage.Type>,
@@ -177,56 +177,64 @@ const details = (
   const eta = moving ? formatEta(sizeBytes, doneBytes, speedBps) : null;
 
   return h.div.class("@container mt-4").children(
-    h.div
-      .class(
-        `${CARD} grid items-start gap-x-7 gap-y-4 p-4 @2xl:grid-cols-2 @2xl:p-5 @2xl:[--block-size:0.875rem]`,
-      )
-      .children(
-        h.div
-          .class("min-w-0 space-y-4")
-          .children(
-            h.p
-              .class("line-clamp-3 text-base leading-snug font-semibold break-words")
-              .attr("title", jobName(job))
-              .children(jobName(job)),
-            h.p
-              .class("flex items-center justify-between gap-4")
-              .children(
-                h.span
-                  .class(`${STATE_BADGE} ${STATE_TONE[state]}`)
-                  .attr("role", "status")
-                  .children(STATE_LABEL[state]),
-                percent === null
-                  ? null
-                  : h.span
-                      .class("text-3xl font-semibold tracking-tight tabular-nums")
-                      .children(`${percent}%`),
-              ),
-            meter(h, { label: "Download progress", percent, state, pieces: job.pieces }),
-            h.dl
-              .class("grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 text-sm")
-              .children(
-                fact(
-                  h,
-                  "Received",
-                  sizeBytes === null
-                    ? formatBytes(doneBytes)
-                    : `${formatBytes(doneBytes)} of ${formatBytes(sizeBytes)}`,
-                ),
-                moving ? fact(h, "Speed", formatSpeed(speedBps)) : null,
-                eta === null ? null : fact(h, "Time left", eta),
-              ),
-            job.error === null ? null : Notice(h, "danger", { announce: true }).children(job.error),
-            reconnecting
-              ? h.p.class(HINT).children("Can't reach the server. Trying again…")
-              : polling === null || isFinished(state)
-                ? null
-                : h.p.class(HINT).children(`Updating every second. ${polling}.`),
-            controls(h, job, busy),
+    h.div.class(`${CARD} min-w-0 space-y-4 p-4 @2xl:p-5 @2xl:[--block-size:0.875rem]`).children(
+      h.p
+        .class("line-clamp-3 text-base leading-snug font-semibold break-words")
+        .attr("title", jobName(job))
+        .children(jobName(job)),
+      h.p
+        .class("flex items-center justify-between gap-4")
+        .children(
+          h.span
+            .class(`${STATE_BADGE} ${STATE_TONE[state]}`)
+            .attr("role", "status")
+            .children(STATE_LABEL[state]),
+          percent === null
+            ? null
+            : h.span
+                .class("text-3xl font-semibold tracking-tight tabular-nums")
+                .children(`${percent}%`),
+        ),
+      meter(h, { label: "Download progress", percent, state, pieces: job.pieces }),
+      h.dl
+        .class(
+          "grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 text-sm @2xl:flex @2xl:flex-wrap @2xl:gap-x-8",
+        )
+        .children(
+          fact(
+            h,
+            "Received",
+            sizeBytes === null
+              ? formatBytes(doneBytes)
+              : `${formatBytes(doneBytes)} of ${formatBytes(sizeBytes)}`,
           ),
-        // The whole file, part by part, beside the bar that sums it up.
-        blocks === null ? null : blockMap(h, blocks),
-      ),
+          moving ? fact(h, "Speed", formatSpeed(speedBps)) : null,
+          eta === null ? null : fact(h, "Time left", eta),
+        ),
+      job.error === null ? null : Notice(h, "danger", { announce: true }).children(job.error),
+      reconnecting
+        ? h.p.class(HINT).children("Can't reach the server. Trying again…")
+        : polling === null || isFinished(state)
+          ? null
+          : h.p.class(HINT).children(`Updating every second. ${polling}.`),
+      controls(h, job, busy),
+      // The whole file, part by part. The browser keeps it open or closed as the numbers change.
+      blocks === null
+        ? null
+        : h.details
+            .key("blocks")
+            .class("border-t border-slate-200 pt-3 text-sm dark:border-slate-700")
+            .children(
+              h.summary
+                .class(
+                  `w-fit cursor-pointer rounded-md font-medium tabular-nums pointer-coarse:py-3 ${FOCUS}`,
+                )
+                .children(
+                  `Blocks: ${blocks.filter((fill) => fill === "all").length} of ${blocks.length}`,
+                ),
+              h.div.class("mt-3").children(blockMap(h, blocks)),
+            ),
+    ),
   );
 };
 

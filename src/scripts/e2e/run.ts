@@ -66,6 +66,7 @@ import {
   type MediaTools,
   waitForAria2Exit,
 } from "./harness.ts";
+import { LANDSCAPE_PROGRESS } from "../../extension/shared/windowSize.ts";
 
 const FILE_BYTES = 24 * 1024 * 1024;
 const FILE_PATH = "/files/report.bin";
@@ -718,6 +719,8 @@ const scenario = async (workdir: string, tools: Tools) => {
       viewport: null,
       args: [
         "--headless=new",
+        // Room for the wide download window; the default screen gets the tall one.
+        "--screen-info={1920x1080}",
         `--disable-extensions-except=${extension}`,
         `--load-extension=${extension}`,
       ],
@@ -753,6 +756,17 @@ const scenario = async (workdir: string, tools: Tools) => {
     const status = (window: Page) => window.getByRole("status");
     await status(popup).filter({ hasText: "Downloading" }).waitFor();
     await titled(popup, "Hoard is Downloading…");
+    const sizeOf = (window: Page) =>
+      window.evaluate(async () => {
+        const { width, height } = await chrome.windows.getCurrent();
+        return `${width}x${height}`;
+      });
+    const lower = `${LANDSCAPE_PROGRESS.width}x${LANDSCAPE_PROGRESS.height}`;
+    for (let tries = 0; tries < 20 && (await sizeOf(popup)) !== lower; tries += 1) {
+      await Bun.sleep(100);
+    }
+    note(`window while downloading: ${await sizeOf(popup)}`);
+    if ((await sizeOf(popup)) !== lower) fail(`the window did not become ${lower}`);
     const progress = async (window: Page) =>
       (await window.locator("section p span").allTextContents()).join(" | ");
     const first = await progress(popup);

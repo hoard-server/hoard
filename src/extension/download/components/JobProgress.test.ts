@@ -78,6 +78,11 @@ describe("JobProgress", () => {
         const map = Locator.className("block-map");
         const parts = yield* scene({ ...downloading, pieces: "f0ff" });
         parts.expect(map).toHaveAttribute("aria-label", "3 of 4 blocks have arrived");
+        // Folded away until asked for.
+        const fold = Locator.tag("details");
+        parts.expect(fold).toHaveAttribute("open", false);
+        parts.expect(Locator.inside(fold, map)).toExist();
+        parts.expect(Locator.inside(fold, Locator.text("Blocks: 3 of 4"))).toExist();
         const unknown = yield* scene({ ...downloading, sizeBytes: null });
         unknown.expect(map).toBeAbsent();
       }),

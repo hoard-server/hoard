@@ -33,6 +33,7 @@ import {
 import type { PageMessage } from "./pageMessages.ts";
 import { type FoundStream, pickedFrom, type StreamPick } from "./streams.ts";
 import { isDownloadable } from "./url.ts";
+import { heightFor, type WindowStep } from "./windowSize.ts";
 
 /** A browser API call that failed. `reason` never contains cookies or keys. */
 export class BrowserError extends Schema.TaggedError<BrowserError>()("BrowserError", {
@@ -408,6 +409,8 @@ export class ExtensionPage extends Context.Service<
     notify(title: string, message: string): Effect.Effect<void, BrowserError>;
     /** Makes a reload of this window show the job, and what went wrong beside it. */
     showsJob(jobId: string, notice: string | null): Effect.Effect<void>;
+    /** Gives this window the height for what it shows, unless someone resized it. */
+    fitStep(step: WindowStep): Effect.Effect<void, BrowserError>;
   }
 >()("extension/ExtensionPage") {
   /** Implementation over the running page. */
@@ -430,6 +433,14 @@ export class ExtensionPage extends Context.Service<
       Effect.sync(() => {
         const query = new URLSearchParams({ job: jobId, ...(notice === null ? {} : { notice }) });
         history.replaceState(null, "", `?${query}`);
+      }),
+    fitStep: (step) =>
+      call(async () => {
+        const { id, type, state, width = 0, height = 0 } = await chrome.windows.getCurrent();
+        // In a tab, or maximized, the size is not this page's to change.
+        if (id === undefined || type !== "popup" || state !== "normal") return;
+        const next = heightFor(step, { width, height });
+        if (next !== null) await chrome.windows.update(id, { height: next });
       }),
   }));
 }

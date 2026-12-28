@@ -396,7 +396,8 @@ folder with the two files copied in there by hand is used from the next start.
 
 A page is looked up first, and one that has to wait for other lookups says so and goes on by itself.
 Then the window shows what was found, with the choices beside it. On a small screen it is tall instead
-of wide, with one above the other.
+of wide, with one above the other. While it downloads, the window is lower, and **Blocks** under the bar unfolds the parts of the
+file that have arrived.
 
 A link that is in Hoard's list already is not simply downloaded twice:
 

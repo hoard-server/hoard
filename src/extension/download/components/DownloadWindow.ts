@@ -1,8 +1,9 @@
-import { Schema } from "effect";
-import { Component, Head, UiSchema } from "effect/ui";
+import { Effect, Layer, Schema } from "effect";
+import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { HINT } from "../../../ui/tokens.ts";
+import { ExtensionPage } from "../../shared/Browser.ts";
 import { OpenDashboard } from "../../shared/commands.ts";
 import { windowHeader } from "../../shared/parts.ts";
 import { CONFIRM_TITLE } from "../titles.ts";
@@ -17,6 +18,7 @@ export const WindowMessage = UiSchema.TaggedEnum({
   /** It is to be downloaded once more all the same. */
   AskedAgain: {},
   CompletedFocusStep: {},
+  CompletedFitWindow: {},
   ClickedOpenDashboard: {},
 });
 
@@ -25,6 +27,21 @@ const Step = Html.ref("Step", "main");
 
 /** Moves the focus to the step that replaced the one it was in. */
 const focusStep = HtmlCommand.focus(Step, () => WindowMessage.CompletedFocusStep());
+
+/** Makes the window lower to follow a download, and higher again to choose. */
+export class FitWindow extends Command.Service<FitWindow>()("extension/FitWindow", {
+  args: { step: Schema.Literals(["choose", "follow"]) },
+  success: WindowMessage,
+}) {
+  /** Runs over {@link ExtensionPage}. A window Chrome will not resize works as it is. */
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const page = yield* ExtensionPage;
+      return ({ step }) =>
+        page.fitStep(step).pipe(Effect.ignore, Effect.as(WindowMessage.CompletedFitWindow()));
+    }),
+  );
+}
 
 /** Which step a window shows is read from its address. */
 export const windowProps = (search: string) => {
@@ -67,11 +84,19 @@ export const DownloadWindow = Html.component({
     }),
     update: {
       AddedDownload: ($, { jobId, notice }) =>
-        $.evolve({ jobId, notice, already: false }).run(focusStep),
-      FoundRunning: ($, { jobId }) => $.evolve({ jobId, already: true }).run(focusStep),
+        $.evolve({ jobId, notice, already: false })
+          .run(focusStep)
+          .run(FitWindow.make({ step: "follow" })),
+      FoundRunning: ($, { jobId }) =>
+        $.evolve({ jobId, already: true })
+          .run(focusStep)
+          .run(FitWindow.make({ step: "follow" })),
       AskedAgain: ($) =>
-        $.evolve({ jobId: null, notice: null, already: false, again: true }).run(focusStep),
+        $.evolve({ jobId: null, notice: null, already: false, again: true })
+          .run(focusStep)
+          .run(FitWindow.make({ step: "choose" })),
       CompletedFocusStep: ($) => $.model,
+      CompletedFitWindow: ($) => $.model,
       ClickedOpenDashboard: ($) => $.run(OpenDashboard.make()),
     },
     head: () => [Head.title(CONFIRM_TITLE)],
@@ -107,4 +132,4 @@ export const DownloadWindow = Html.component({
         );
     },
   })
-  .pipe(Component.provide(OpenDashboard.layer));
+  .pipe(Component.provide(Layer.mergeAll(OpenDashboard.layer, FitWindow.layer)));

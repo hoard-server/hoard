@@ -156,6 +156,8 @@ export const testBrowser = ({
     /** Which permission calls were made, in order. */
     permissionCalls: [] as Array<"request" | "remove">,
     shown: [] as Array<string>,
+    /** The steps the window was given a height for. */
+    fitted: [] as Array<string>,
     /** What a reload of the window would say beside the job. */
     notice: null as string | null,
     settingsOpened: 0,
@@ -344,6 +346,7 @@ export const testBrowser = ({
       notify: (title, message) =>
         Effect.sync(() => void state.notified.push(`${title}: ${message}`)),
       close: Effect.sync(() => void (state.closed = true)),
+      fitStep: (step) => Effect.sync(() => void state.fitted.push(step)),
       showsJob: (jobId, notice) =>
         Effect.sync(() => {
           state.shown.push(jobId);

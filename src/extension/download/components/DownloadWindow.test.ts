@@ -382,6 +382,8 @@ describe("DownloadWindow", () => {
         yield* window.click(role("button", { name: "Download again anyway" }));
         yield* window.expect(name).toExist();
         yield* window.expect(Locator.attr("data-same")).toBeAbsent();
+        // Lower for the progress, and back for the choices.
+        expect(state.fitted).toEqual(["follow", "choose"]);
         // Nothing was sent, and what waits is still there.
         expect(state.pending.size).toBe(1);
       }),
