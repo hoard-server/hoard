@@ -102,6 +102,7 @@ describe("preferences", () => {
     const narrow = [{ key: "size", shown: true, width: 1 }];
     for (const stored of [
       "small",
+      JSON.stringify({ ...list, columns: [{ key: "size", shown: true, width: 100.7 }] }),
       '{"rows":"small"}',
       JSON.stringify({ ...list, columns: narrow }),
     ]) {

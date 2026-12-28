@@ -34,7 +34,7 @@ export const Column = Schema.Struct({
   key: ColumnKey,
   shown: Schema.Boolean,
   width: Schema.NullOr(
-    Schema.Finite.check(Schema.isBetween({ minimum: COLUMN_WIDTH.min, maximum: COLUMN_WIDTH.max })),
+    Schema.Int.check(Schema.isBetween({ minimum: COLUMN_WIDTH.min, maximum: COLUMN_WIDTH.max })),
   ),
 });
 
