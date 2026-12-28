@@ -37,6 +37,8 @@ export interface FoundStream {
   readonly format?: SubtitleFormat;
   /** A video file's size, when its answer said. */
   readonly bytes?: number;
+  /** What a video file's name ends in, as {@link videoEnding} told it. */
+  readonly ending?: string;
 }
 
 /** What tells a found address from the same one that another frame asked for. */
@@ -124,6 +126,37 @@ export const isVideoFile = (
   return (
     /^(?:|(?:application|binary)\/octet-stream)$/.test(type) && VIDEO_FILE.test(address.pathname)
   );
+};
+
+/** Endings for the types of video that are not saved as `.mp4`. */
+const VIDEO_ENDINGS: ReadonlyMap<string, string> = new Map([
+  ["video/webm", "webm"],
+  ["video/x-matroska", "mkv"],
+  ["video/matroska", "mkv"],
+  ["video/quicktime", "mov"],
+  ["video/mp2t", "ts"],
+  ["video/mpeg", "mpg"],
+  ["video/ogg", "ogv"],
+  ["video/3gpp", "3gp"],
+  ["video/x-m4v", "m4v"],
+  ["video/x-msvideo", "avi"],
+  ["video/x-ms-wmv", "wmv"],
+  ["video/x-flv", "flv"],
+]);
+
+/**
+ * The ending for a video whose address has none; `null` when the answer is
+ * something else, such as a page.
+ *
+ * @param unnamed - The ending when the answer names no type.
+ */
+export const videoEnding = (
+  contentType: string | null | undefined,
+  unnamed = "mp4",
+): string | null => {
+  const type = contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (/^(?:|(?:application|binary)\/octet-stream)$/.test(type)) return unnamed;
+  return type.startsWith("video/") ? (VIDEO_ENDINGS.get(type) ?? "mp4") : null;
 };
 
 /** A file's whole size: a player mostly asks for a part, whose answer names both. */
@@ -308,6 +341,24 @@ export const subtitleLabel = (url: string): string => {
   return [own || "subtitles", language].filter(Boolean).join(".");
 };
 
+/** Bytes of a video's name its subtitles keep room behind: the server cuts names at 200. */
+const PAIRED_BYTES = 150;
+
+/**
+ * A video's name when subtitle files go with it: short enough that the server
+ * cuts neither, which would leave them named differently. Its ending stays.
+ */
+export const pairedName = (videoName: string): string => {
+  const name = videoName.trim();
+  const stem = withoutMediaExtension(name);
+  const bytes = new TextEncoder().encode(stem);
+  if (bytes.length <= PAIRED_BYTES) return name;
+  let end = PAIRED_BYTES;
+  // Not inside a character: those bytes after its first start with 10.
+  while (((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return new TextDecoder().decode(bytes.subarray(0, end)).trimEnd() + name.slice(stem.length);
+};
+
 /**
  * The name a separate subtitle file is saved under, beside its video: the
  * video's name, then the subtitle's own unless it is only a hash, such as
@@ -315,8 +366,7 @@ export const subtitleLabel = (url: string): string => {
  */
 export const subtitleFileName = (videoName: string, { url, format }: SubtitleFile): string => {
   const { own, language } = subtitleParts(url);
-  // Room for the video's name in the 255 a file name may have.
-  const video = withoutMediaExtension(videoName.trim()).slice(0, 180) || "Video";
+  const video = withoutMediaExtension(pairedName(videoName)) || "Video";
   return [video, MEANINGLESS.test(own) ? "" : own || "subtitles", language, format]
     .filter(Boolean)
     .join(".");

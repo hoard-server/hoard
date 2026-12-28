@@ -529,7 +529,7 @@ describe("ConfirmPage", () => {
   test("one without a file name in its address is named after the page too", () =>
     play(
       {
-        pending: { p1: { ...FILM, url: "https://cdn.example/play?id=1" } },
+        pending: { p1: { ...FILM, url: "https://cdn.example/play?id=1", ending: "webm" } },
         lookup: fakeLookup(() =>
           Effect.fail(new LookupFailed({ kind: "failed", reason: "It was too slow" })),
         ),
@@ -545,7 +545,7 @@ describe("ConfirmPage", () => {
           yield* window.click(download);
           yield* window.expect(status).toHaveText("Queued");
           const names = (yield* both(runtime)).map(({ fileName }) => fileName);
-          expect(names).toContain("A film… Episode 3.mp4");
+          expect(names).toContain("A film… Episode 3.webm");
         }),
     ));
 });
@@ -587,6 +587,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          ending: "mp4",
           suggestedName: CAUGHT.title,
           subtitleFiles: [],
           caught: true,

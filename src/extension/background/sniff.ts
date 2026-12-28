@@ -17,6 +17,7 @@ import {
   pageOf,
   isVideoFile,
   subtitleFormat,
+  videoEnding,
   wholeSize,
 } from "../shared/streams.ts";
 
@@ -152,6 +153,7 @@ const onHeaders = (details: chrome.webRequest.OnHeadersReceivedDetails): undefin
   const origin = initiator === undefined || initiator === "null" ? null : initiator;
   const more = {
     ...(kind === "subtitle" ? { format: subtitleFormat(url, contentType) } : {}),
+    ...(kind === "video" ? { ending: videoEnding(contentType) ?? "mp4" } : {}),
     ...(kind === "video" && size !== null ? { bytes: size } : {}),
   };
   const now = Date.now();

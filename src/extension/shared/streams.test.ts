@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { sanitizeFileName } from "../../server/jobs/fileName.ts";
 import {
   addFound,
   badgeText,
@@ -10,9 +11,11 @@ import {
   movedTo,
   offer,
   pageOf,
+  pairedName,
   pickedFrom,
   subtitleFileName,
   subtitleFormat,
+  videoEnding,
   wholeSize,
 } from "./streams.ts";
 
@@ -191,6 +194,29 @@ test("a picked address is its own document's, not another frame's", () => {
   // The frame shows another document by now, or is gone.
   expect(pickedFrom([first], second)).toBeUndefined();
   expect(pickedFrom([{ ...second, documentId: "z" }], second)).toBeUndefined();
+});
+
+test("a video's ending comes from its type, when it is one", () => {
+  expect(videoEnding("video/webm; codecs=vp9")).toBe("webm");
+  expect(videoEnding("video/mpeg")).toBe("mpg");
+  expect(videoEnding("video/3gpp")).toBe("3gp");
+  expect(videoEnding("video/something-new")).toBe("mp4");
+  expect(videoEnding(undefined)).toBe("mp4");
+  expect(videoEnding("application/octet-stream", "webm")).toBe("webm");
+  expect(videoEnding("text/html")).toBeNull();
+});
+
+test("a long name is cut the same for a video and its subtitles, within the server's limit", () => {
+  const title = "長い題名".repeat(30);
+  const video = pairedName(`${title}.mp4`);
+  const subtitle = subtitleFileName(video, { url: "https://a.test/s/en.vtt", format: "vtt" });
+  expect(video).toBe(`${title.slice(0, 50)}.mp4`);
+  expect(subtitle).toBe(`${title.slice(0, 50)}.en.vtt`);
+  // Neither is cut again, and a name that fits is left alone.
+  expect(sanitizeFileName(video)).toBe(video);
+  expect(sanitizeFileName(subtitle)).toBe(subtitle);
+  expect(pairedName(`${"é".repeat(80)}.mkv`)).toBe(`${"é".repeat(75)}.mkv`);
+  expect(pairedName(" A film.mp4 ")).toBe("A film.mp4");
 });
 
 describe("subtitleFileName", () => {

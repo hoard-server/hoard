@@ -657,6 +657,7 @@ reviews:
         numbered otherwise. That is accepted: the owner wants file handling kept simple.
         The window makes the video's job first and then each subtitle's, so closing it in
         between leaves subtitles out; the window says so, and that is accepted too.
+        Changing one job's category moves only that job's file, not its subtitles.
     - path: "src/extension/shared/videoTarget.ts"
       instructions: >-
         A pressed video whose address was noted as an HLS or DASH stream is handed over as that

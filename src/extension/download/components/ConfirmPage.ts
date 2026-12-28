@@ -37,7 +37,7 @@ import {
 import { OpenSettings } from "../../shared/commands.ts";
 import { waiting } from "../../shared/parts.ts";
 import { type PendingDownload, PendingKind, SubtitleFile } from "../../shared/Settings.ts";
-import { subtitleLabel } from "../../shared/streams.ts";
+import { pairedName, subtitleLabel, videoEnding } from "../../shared/streams.ts";
 import { suggestFileName } from "../../shared/url.ts";
 import { GetDiskSpace } from "../queries/GetDiskSpace.ts";
 import { ListCategories } from "../queries/ListCategories.ts";
@@ -239,6 +239,8 @@ const Props = Schema.Struct({
   kind: PendingKind,
   /** A link or a video file may be downloaded as it is when it cannot be looked up; nothing else may. */
   canBeFile: Schema.Boolean,
+  /** What a video file's name ends in, when nothing else says. */
+  ending: Schema.String,
   /** The name in the address, for a link that cannot be looked up; a stream's page's title. */
   suggestedName: Schema.String,
   /** The separate subtitle files the page loaded with a stream. */
@@ -249,31 +251,15 @@ const Props = Schema.Struct({
   cookieAccess: Schema.Boolean,
 });
 
-/** Endings for the types of video that are not saved as `.mp4`. */
-const VIDEO_ENDINGS = new Map([
-  ["video/webm", "webm"],
-  ["video/x-matroska", "mkv"],
-  ["video/quicktime", "mov"],
-  ["video/mp2t", "ts"],
-  ["video/ogg", "ogv"],
-]);
-
-/** The ending for a video whose address has none; `null` when the answer is something else, such as a page. */
-const videoEnding = (contentType: string | null): string | null => {
-  const type = contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (type !== "" && type !== "application/octet-stream" && !type.startsWith("video/")) return null;
-  return VIDEO_ENDINGS.get(type) ?? "mp4";
-};
-
 /**
  * A stream has no name of its own, or a meaningless one such as `master`: its
  * page's title is better. A file keeps its ending, or gets its type's.
  */
-const namedAfterPage = (found: Resolved, title: string): Resolved => {
+const namedAfterPage = (found: Resolved, title: string, ending: string): Resolved => {
   if (title === "") return found;
   if (found.engine === "ytdlp") return { ...found, title, suggestedName: title };
   const extension =
-    extensionOf(found.suggestedName) ?? videoEnding(found.file?.contentType ?? null);
+    extensionOf(found.suggestedName) ?? videoEnding(found.file?.contentType, ending);
   return extension === null ? found : { ...found, title, suggestedName: `${title}.${extension}` };
 };
 
@@ -334,7 +320,8 @@ const form = (
   /** Chrome is taking it back, so it must not be sent as well. */
   givingBack: boolean,
 ) => {
-  const resolved = props.kind === "stream" ? namedAfterPage(found, props.suggestedName) : found;
+  const resolved =
+    props.kind === "stream" ? namedAfterPage(found, props.suggestedName, props.ending) : found;
   const media = mediaOf(model, resolved, props.url);
   // Only sound taken out of a video has no use for them.
   const files = resolved.engine === "aria2" || media.kind === "video" ? props.subtitleFiles : [];
@@ -349,7 +336,9 @@ const form = (
         engine: resolved.engine,
         // Left empty, the video would be named later, and its subtitle files could not follow.
         fileName:
-          chosenFiles.length > 0 && fileName.trim() === "" ? suggestedNameOf(resolved) : fileName,
+          chosenFiles.length > 0
+            ? pairedName(fileName.trim() === "" ? suggestedNameOf(resolved) : fileName)
+            : fileName,
         category: sentCategory(model, categories, clues),
         media: resolved.engine === "ytdlp" ? media : null,
         subtitleFiles: chosenFiles,
@@ -530,7 +519,7 @@ export const ConfirmPageNoDeps = Html.component({
             // A video needs a name with an ending: its page's title follows, and its subtitles.
             unknownFile(
               props.kind === "stream"
-                ? suggestFileName(props.url) || "video.mp4"
+                ? suggestFileName(props.url) || `video.${props.ending}`
                 : props.suggestedName,
             ),
             categories,
