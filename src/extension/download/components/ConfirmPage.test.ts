@@ -5,7 +5,7 @@ import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import type { Job } from "../../../domain/Job.ts";
-import { LookupFailed } from "../../../domain/Resolve.ts";
+import { LookupBusy, LookupFailed } from "../../../domain/Resolve.ts";
 import { fakeLookup, TEST_FILE, TEST_PAGE } from "../../../server/jobs/testKit.testing.ts";
 import { Jobs } from "../../../server/ports/Jobs.ts";
 import { testRuntime } from "../../../server/testing.ts";
@@ -693,6 +693,120 @@ describe("A download taken over from Chrome", () => {
         expect(s.current.emitted).toEqual([]);
         s.expect(role("textbox", { name: "File name" })).toHaveValue("mine.pdf");
         s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
+      }),
+    ));
+
+  test("a notice about the same link stays when the last choice is taken back", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [
+            { url: "https://a.example/en.vtt", format: "vtt", frameUrl: null, partitionKey: null },
+          ],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        const file = role("checkbox", { name: /vtt/ });
+        s.click(file);
+        s.loaded("same", { job: OLDER, at: 0 });
+        s.click(file);
+        s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
+        s.expect(role("button", { name: "Download again" })).toExist();
+      }),
+    ));
+
+  test("an answer while sending is shown when the send is refused", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        s.click(download);
+        s.loaded("same", { job: OLDER, at: 0 });
+        s.resolve(AddPage, ConfirmPageMessage.FailedAddPage({ reason: "No answer" }));
+        s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
+      }),
+    ));
+
+  test("a link taken as a file stays one, and is not looked up any more", () => {
+    let asked = 0;
+    return play(
+      {
+        pending: { p1: { ...CAUGHT, caught: false } },
+        lookup: fakeLookup(() => {
+          asked += 1;
+          return Effect.fail(new LookupBusy({ limit: 1 }));
+        }),
+      },
+      () =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window.click(role("button", { name: "Download as a file" }));
+          yield* window.expect(download).toExist();
+          const before = asked;
+          yield* TestClock.adjust("1 minute");
+          expect(asked).toBe(before);
+        }),
+    );
+  });
+
+  test("a late answer about the same link leaves the file form alone", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.InLine());
+        s.keepPending("same");
+        s.click(role("button", { name: "Download as a file" }));
+        s.loaded("same", { job: OLDER, at: 0 });
+        expect(s.current.emitted).toEqual([]);
+        s.expect(role("textbox", { name: "File name" })).toHaveValue("report.pdf");
       }),
     ));
 

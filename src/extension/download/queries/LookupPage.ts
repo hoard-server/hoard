@@ -57,6 +57,8 @@ export const pageCookies = Effect.fnUntraced(function* (pending: PendingDownload
 export class LookupPage extends Query.StreamService<LookupPage>()("extension/LookupPage", {
   args: { id: Schema.String },
   success: Lookup,
+  // Nobody waits for it once the form needs no answer: it must not go on asking.
+  idleTimeToLive: "0 seconds",
 }) {
   /** Asks the server, with what reaches the page's site. */
   static readonly layer = this.toLayer(

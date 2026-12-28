@@ -230,6 +230,7 @@ type Model = typeof ConfirmPageModel.Type;
 
 /** Whether anything in the form was changed, which must not be lost. */
 const isEdited = (model: Model): boolean =>
+  model.asFile ||
   model.kind !== null ||
   model.height !== null ||
   model.category !== null ||
@@ -481,7 +482,11 @@ export const ConfirmPageNoDeps = Html.component({
   message: ConfirmPageMessage,
   events: ConfirmPageEvents,
   queries: {
-    lookup: { query: LookupPage, args: ({ props }) => ({ id: props.pendingId }) },
+    lookup: {
+      query: LookupPage,
+      // A link taken as a file needs no answer: one waiting in line stops asking.
+      args: ({ props, model }) => (model.asFile ? undefined : { id: props.pendingId }),
+    },
     same: {
       query: FindSame,
       args: ({ props }) => ({ id: props.pendingId }),
@@ -555,9 +560,10 @@ export const ConfirmPageNoDeps = Html.component({
     const categories = Option.getOrNull(AsyncResult.value(h.queries.categories));
     const freeBytes = Option.getOrNull(AsyncResult.value(h.queries.disk))?.freeBytes ?? null;
     const same = Option.getOrNull(AsyncResult.value(h.queries.same));
-    // The window follows one still under way, unless this one may not be left for it.
-    const stays = props.caught || (!props.again && isEdited(model));
-    const before = same !== null && (isFinished(same.job.state) || stays) ? same : null;
+    // One still under way is told of for as long as the form is open: the
+    // window did not leave for it. Only "Download again" asked for this form.
+    const before =
+      same !== null && (isFinished(same.job.state) || props.caught || !props.again) ? same : null;
     /** For a link that needs no lookup to be saved. */
     const asFile = props.canBeFile
       ? button(h, {

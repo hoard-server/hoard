@@ -32,12 +32,18 @@ const keyOf = (address: string): string => {
 /**
  * The download of the same address: one still under way before any that
  * ended, and the newest of those. `null` when there is none.
+ *
+ * The dashboard adds an address as it was written, this extension without its
+ * fragment. So one with the same route counts first, then one without any.
  */
 export const sameDownload = (jobs: ReadonlyArray<Job>, url: string): Job | null => {
-  // The dashboard adds an address as it was written, this extension without its fragment.
-  const keys = [keyOf(url), keyOf(url.replace(/#.*$/s, ""))].filter((key) => key !== "");
-  const same = jobs
-    .filter((job) => keys.includes(keyOf(job.url)))
-    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return same.find(({ state }) => !isFinished(state)) ?? same[0] ?? null;
+  for (const key of [keyOf(url), keyOf(url.replace(/#.*$/s, ""))]) {
+    if (key === "") continue;
+    const same = jobs
+      .filter((job) => keyOf(job.url) === key)
+      .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const best = same.find(({ state }) => !isFinished(state)) ?? same[0];
+    if (best !== undefined) return best;
+  }
+  return null;
 };

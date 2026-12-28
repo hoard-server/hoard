@@ -55,6 +55,9 @@ test("elsewhere the whole address counts, but its #section", () => {
   // Sent from here, the list has it without its route.
   const sent = [job("d", "https://a.example/")];
   expect(sameDownload(sent, "https://a.example/#/files/1")?.id).toBe("d");
+  // The same route counts before one without any, even one under way.
+  const mixed = [job("e", "https://a.example/", "downloading", 2), ...route];
+  expect(sameDownload(mixed, "https://a.example/#/files/1")?.id).toBe("c");
 });
 
 test("one under way comes before those that ended, and else the newest", () => {
