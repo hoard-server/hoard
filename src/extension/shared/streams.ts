@@ -5,6 +5,7 @@
  */
 import type { SentHeaders } from "./Settings.ts";
 
+import { plainName } from "../../domain/fileName.ts";
 import { withoutMediaExtension } from "../../domain/mediaName.ts";
 
 /** What an address leads to. */
@@ -349,7 +350,8 @@ const PAIRED_BYTES = 150;
  * cuts neither, which would leave them named differently. Its ending stays.
  */
 export const pairedName = (videoName: string): string => {
-  const name = videoName.trim();
+  // As the server will write it, or its length would be another.
+  const name = plainName(videoName).trim();
   const stem = withoutMediaExtension(name);
   const bytes = new TextEncoder().encode(stem);
   if (bytes.length <= PAIRED_BYTES) return name;

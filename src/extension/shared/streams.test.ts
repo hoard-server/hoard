@@ -217,6 +217,9 @@ test("a long name is cut the same for a video and its subtitles, within the serv
   expect(sanitizeFileName(subtitle)).toBe(subtitle);
   expect(pairedName(`${"é".repeat(80)}.mkv`)).toBe(`${"é".repeat(75)}.mkv`);
   expect(pairedName(" A film.mp4 ")).toBe("A film.mp4");
+  // Measured as the server writes it: without leading dots, and with wider characters.
+  expect(pairedName(`${".".repeat(150)}Film.mp4`)).toBe("Film.mp4");
+  expect(pairedName(`${"?".repeat(150)}.mp4`)).toBe(`${"？".repeat(50)}.mp4`);
 });
 
 describe("subtitleFileName", () => {
