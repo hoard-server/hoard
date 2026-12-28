@@ -15,7 +15,10 @@ import {
   movedTo,
   type NotedStream,
   pageOf,
+  isVideoFile,
   subtitleFormat,
+  videoEnding,
+  wholeSize,
 } from "../shared/streams.ts";
 
 /** Tints the number on the toolbar icon as the brand. */
@@ -138,13 +141,24 @@ const onHeaders = (details: chrome.webRequest.OnHeadersReceivedDetails): undefin
   }
   if (statusCode < 200 || statusCode >= 300) return;
   const contentType = headerOf(details.responseHeaders, "content-type");
-  const kind = classify(url, contentType);
+  const size = wholeSize(
+    headerOf(details.responseHeaders, "content-range"),
+    headerOf(details.responseHeaders, "content-length"),
+    statusCode === 206,
+  );
+  const kind =
+    classify(url, contentType) ??
+    (type === "media" && isVideoFile(url, contentType, size) ? "video" : null);
   if (kind === null) return;
   const origin = initiator === undefined || initiator === "null" ? null : initiator;
-  const format = kind === "subtitle" ? { format: subtitleFormat(url, contentType) } : {};
+  const more = {
+    ...(kind === "subtitle" ? { format: subtitleFormat(url, contentType) } : {}),
+    ...(kind === "video" ? { ending: videoEnding(contentType) ?? "mp4" } : {}),
+    ...(kind === "video" && size !== null ? { bytes: size } : {}),
+  };
   const now = Date.now();
   enqueue(() =>
-    note(tabId, { url, kind, frameId, documentId, origin, ...(sent && { sent }), ...format }, now),
+    note(tabId, { url, kind, frameId, documentId, origin, ...(sent && { sent }), ...more }, now),
   );
 };
 

@@ -1,17 +1,22 @@
 import { describe, expect, test } from "bun:test";
 
+import { sanitizeFileName } from "../../server/jobs/fileName.ts";
 import {
   addFound,
   badgeText,
   classify,
   type FoundStream,
+  isVideoFile,
   MAX_FOUND,
   movedTo,
   offer,
   pageOf,
+  pairedName,
   pickedFrom,
   subtitleFileName,
   subtitleFormat,
+  videoEnding,
+  wholeSize,
 } from "./streams.ts";
 
 const found = (url: string, more: Partial<FoundStream> = {}): FoundStream => ({
@@ -45,6 +50,34 @@ describe("classify", () => {
   });
 });
 
+describe("isVideoFile", () => {
+  const FILM = 300_000_000;
+
+  test("goes by the type, and by the ending when the server names none", () => {
+    expect(isVideoFile("https://a.test/play?id=1", "video/mp4", FILM)).toBe(true);
+    expect(isVideoFile("https://a.test/film.mp4?verify=1", "application/octet-stream", FILM)).toBe(
+      true,
+    );
+    expect(isVideoFile("https://a.test/film.mp4", undefined, null)).toBe(true);
+    expect(isVideoFile("https://a.test/get?f=film.mp4", "application/octet-stream", FILM)).toBe(
+      false,
+    );
+    expect(isVideoFile("https://a.test/song.mp3", "audio/mpeg", FILM)).toBe(false);
+    expect(isVideoFile("blob:https://a.test/1", "video/mp4", FILM)).toBe(false);
+  });
+
+  test("leaves out small clips", () => {
+    expect(isVideoFile("https://a.test/hover.mp4", "video/mp4", 300_000)).toBe(false);
+  });
+
+  test("knows the whole size from the answer to a part", () => {
+    expect(wholeSize("bytes 0-99/5000000", "100", true)).toBe(5_000_000);
+    expect(wholeSize("bytes 0-99/*", "100", true)).toBeNull();
+    expect(wholeSize(undefined, "5000000", false)).toBe(5_000_000);
+    expect(wholeSize(undefined, undefined, false)).toBeNull();
+  });
+});
+
 describe("addFound", () => {
   test("keeps each address once, up to the limit", () => {
     const one = found("https://a.test/a.m3u8");
@@ -65,6 +98,14 @@ describe("addFound", () => {
     const list = [known, two];
     expect(addFound(list, one)).toBe(list);
     expect(addFound(list, { ...one, sent: { ...sent, origin: "https://b.test" } })).toBe(list);
+  });
+
+  test("gives a video its size when a later answer says it", () => {
+    const sent = { origin: "https://player.test", referer: null };
+    const film = found("https://a.test/film.mp4", { kind: "video", sent });
+    expect(addFound([film], { ...film, bytes: 312_000_000 })).toEqual([
+      { ...film, bytes: 312_000_000 },
+    ]);
   });
 
   test("a new document in the frame takes over what the one before found", () => {
@@ -108,6 +149,13 @@ describe("offer", () => {
     expect(badgeText([master, quality, other])).toBe("2");
   });
 
+  test("offers every video file, as none is a quality of another", () => {
+    const files = ["intro", "film"].map((name) =>
+      found(`https://cdn.test/${name}.mp4`, { kind: "video" }),
+    );
+    expect(offer(files)).toEqual({ streams: files, others: [], subtitles: [] });
+  });
+
   test("offers whole subtitles, not the numbered pieces of a stream", () => {
     const english = found("https://a.test/s/en.vtt");
     const pieces = [1, 2, 3].map((i) => found(`https://a.test/s/seg-${i}.vtt`));
@@ -146,6 +194,32 @@ test("a picked address is its own document's, not another frame's", () => {
   // The frame shows another document by now, or is gone.
   expect(pickedFrom([first], second)).toBeUndefined();
   expect(pickedFrom([{ ...second, documentId: "z" }], second)).toBeUndefined();
+});
+
+test("a video's ending comes from its type, when it is one", () => {
+  expect(videoEnding("video/webm; codecs=vp9")).toBe("webm");
+  expect(videoEnding("video/mpeg")).toBe("mpg");
+  expect(videoEnding("video/3gpp")).toBe("3gp");
+  expect(videoEnding("video/something-new")).toBe("mp4");
+  expect(videoEnding(undefined)).toBe("mp4");
+  expect(videoEnding("application/octet-stream", "webm")).toBe("webm");
+  expect(videoEnding("text/html")).toBeNull();
+});
+
+test("a long name is cut the same for a video and its subtitles, within the server's limit", () => {
+  const title = "長い題名".repeat(30);
+  const video = pairedName(`${title}.mp4`);
+  const subtitle = subtitleFileName(video, { url: "https://a.test/s/en.vtt", format: "vtt" });
+  expect(video).toBe(`${title.slice(0, 50)}.mp4`);
+  expect(subtitle).toBe(`${title.slice(0, 50)}.en.vtt`);
+  // Neither is cut again, and a name that fits is left alone.
+  expect(sanitizeFileName(video)).toBe(video);
+  expect(sanitizeFileName(subtitle)).toBe(subtitle);
+  expect(pairedName(`${"é".repeat(80)}.mkv`)).toBe(`${"é".repeat(75)}.mkv`);
+  expect(pairedName(" A film.mp4 ")).toBe("A film.mp4");
+  // Measured as the server writes it: without leading dots, and with wider characters.
+  expect(pairedName(`${".".repeat(150)}Film.mp4`)).toBe("Film.mp4");
+  expect(pairedName(`${"?".repeat(150)}.mp4`)).toBe(`${"？".repeat(50)}.mp4`);
 });
 
 describe("subtitleFileName", () => {

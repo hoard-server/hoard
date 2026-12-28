@@ -139,6 +139,12 @@ export const wireMedia = ({ subtitles, ...media }: Media) => ({
 /** What a `ytdlp` job takes when the client names nothing: the best video with its sound. */
 export const DEFAULT_MEDIA: Media = { kind: "video", maxHeight: null };
 
+/** The equal cells a file is divided into to show which parts of it have arrived. */
+export const PIECE_CELLS = 400;
+
+/** The highest a cell's hexadecimal digit goes: all of it has arrived. */
+export const PIECE_FULL = 15;
+
 /** A job as clients see it. It never carries cookies. */
 export const Job = Schema.Struct({
   id: Schema.String,
@@ -157,6 +163,12 @@ export const Job = Schema.Struct({
   sizeBytes: Schema.NullOr(Schema.Finite),
   doneBytes: Schema.Finite,
   speedBps: Schema.Finite,
+  /**
+   * Which parts of an unfinished file have arrived: a hexadecimal digit for
+   * each of its {@link PIECE_CELLS} equal cells, `0` for none of it to `f` for
+   * all. Absent when that is not known, as for `ytdlp`.
+   */
+  pieces: Schema.optionalKey(Schema.String),
   error: Schema.NullOr(Schema.String),
   /** ISO 8601. */
   createdAt: Schema.String,

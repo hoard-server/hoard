@@ -229,17 +229,44 @@ tell them apart afterwards. Keys that had `admin` lose key management: run `admi
 the dashboard instead. All other keys keep working, and the database migrates
 itself on the first start.
 
+## The downloads list
+
+With a mouse, a click selects a download, Ctrl (Cmd on a Mac) adds one and Shift takes all between.
+Two clicks open its details, and a right click opens its menu, or that of all that are selected. The
+details, and the extension's progress window, show the file as 400 small blocks that turn green where
+they have arrived. A stream fills from the start, as its parts are not known.
+
+| Key in the list     | What it does                                      |
+| ------------------- | ------------------------------------------------- |
+| Up, Down, Home, End | Select another download; with Shift, more of them |
+| Ctrl+A, Escape      | Select all shown, or none                         |
+| Enter               | Details                                           |
+| Space               | Pause, or resume what is paused                   |
+| Delete              | Remove, after a question                          |
+| Menu key            | The menu                                          |
+
+## Speed
+
+A file comes over up to 16 connections at once, and a stream in up to 8 pieces, as many sites limit
+the speed of each connection. The progress bar shows which parts of a file have arrived. A site that
+refuses so many connections still sends the file over those it accepts, though more slowly. With a
+speed limit set, a stream comes one piece at a time.
+
+Some sites answer 403 to a program that gives the browser's name but does not connect as that browser
+does. A file is then asked for once more under aria2's own name.
+
 ## Streams on a page
 
-In the extension's settings, **Find streams** lists the HLS (`.m3u8`) and DASH (`.mpd`) videos a page
-plays. It is off until you turn it on, and Chrome then asks to let Hoard access all sites. The
+In the extension's settings, **Find streams** lists the videos a page plays: HLS (`.m3u8`) and
+DASH (`.mpd`) streams, and whole files such as `.mp4`. It is off until you turn it on, and Chrome then asks to let Hoard access all sites. The
 extension reads the addresses and headers of what a page loads, never its contents, keeps the list
 in memory and sends nothing to the server until you download one.
 
 - The number on the toolbar icon is how many were found. Play the video first: a page usually asks
   for its stream only then. The popup lists each player's main address; the single qualities it loads
-  afterwards are under **Other addresses**.
-- Downloading one opens the usual window, named after the page. Subtitles inside the stream can be
+  afterwards are under **Other addresses**. Video files are listed with their size; those under 1 MB,
+  mostly previews, are left out.
+- Downloading one opens the usual window, named after the page, without the site's own name. Subtitles inside the stream can be
   embedded; subtitle files the page loaded separately are saved beside the video, such as
   `Film.en.vtt`, where players find them.
 - The list starts afresh when the page's address changes, also on sites that show the next video
@@ -269,7 +296,8 @@ manage downloads. The window can hand a file back: **Let Chrome download it**.
 every page. It is off until you turn it on, and needs access to all sites.
 
 - On the sites under **Sites looked up for their videos** it sends the page, so the window offers every
-  quality and subtitle. Elsewhere it takes the video's own file, or the stream the page plays when
+  quality and subtitle. Elsewhere it takes the video's own file, with the page's title and
+  subtitles when **Find streams** is on, or the stream the page plays when
   **Find streams** is on, or else looks the page up.
 - **Always show the button** is on at first; without it the button appears when the pointer is over
   the video. **Small button** leaves only the icon. The × hides it until the page is loaded again.

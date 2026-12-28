@@ -414,6 +414,140 @@ describe("ConfirmPage", () => {
           expect(lookup.asked[0]?.referer).toBe("https://player.example/");
         }),
     ));
+
+  const FILM = {
+    kind: "stream",
+    file: true,
+    url: "https://cdn.example/film-3.mp4?verify=1",
+    pageUrl: "https://myfilms.example/watch/7",
+    frameUrl: "https://player.example",
+    storeId: "0",
+    partitionKey: null,
+    title: "A film… Episode 3 | MyFilms",
+    subtitles: [
+      {
+        url: "https://subs.example/A%20film%203.srt",
+        format: "srt",
+        frameUrl: null,
+        partitionKey: null,
+      },
+    ],
+  } as const;
+  const both = (runtime: ReturnType<typeof testBrowser>["runtime"]) =>
+    Effect.promise(() => runtime.runPromise(Jobs.use((service) => service.list))).pipe(
+      Effect.map((jobs) =>
+        jobs.map(({ url, engine, fileName, category }) => ({ url, engine, fileName, category })),
+      ),
+    );
+
+  test.each([
+    ["video/webm", "A film… Episode 3.webm"],
+    ["application/octet-stream", "A film… Episode 3.mp4"],
+    ["text/html; charset=utf-8", "play"],
+  ])("a video without an ending in its address gets its type's: %s", (contentType, name) =>
+    play(
+      {
+        pending: { p1: { ...FILM, url: "https://cdn.example/play?id=1" } },
+        lookup: fakeLookup(() =>
+          Effect.succeed({
+            ...TEST_FILE,
+            suggestedName: "play",
+            file: { host: "cdn.example", sizeBytes: null, contentType, resumable: null },
+          }),
+        ),
+      },
+      ({ runtime }) =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window.click(download);
+          yield* window.expect(status).toHaveText("Queued");
+          expect((yield* both(runtime)).map(({ fileName }) => fileName)).toContain(name);
+        }),
+    ),
+  );
+
+  test("a video file and its subtitle are two downloads, named after the page", () =>
+    play(
+      {
+        pending: { p1: FILM },
+        lookup: fakeLookup(() => Effect.succeed({ ...TEST_FILE, suggestedName: "film-3.mp4" })),
+      },
+      ({ runtime }) =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window.expect(role("checkbox", { name: "A film 3.srt" })).toBeChecked();
+          yield* window.click(download);
+          yield* window.expect(status).toHaveText("Queued");
+          const jobs = yield* both(runtime);
+          expect(jobs).toHaveLength(2);
+          expect(jobs).toContainEqual({
+            url: FILM.url,
+            engine: "aria2",
+            fileName: "A film… Episode 3.mp4",
+            category: "video",
+          });
+          expect(jobs).toContainEqual({
+            url: "https://subs.example/A%20film%203.srt",
+            engine: "aria2",
+            fileName: "A film… Episode 3.A film 3.srt",
+            category: "video",
+          });
+        }),
+    ));
+
+  test("a video file that can't be looked up can still be saved, with its ending", () =>
+    play(
+      {
+        pending: { p1: FILM },
+        lookup: fakeLookup(() =>
+          Effect.fail(new LookupFailed({ kind: "failed", reason: "It was too slow" })),
+        ),
+      },
+      ({ runtime }) =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window.click(role("button", { name: "Download as a file" }));
+          yield* window.click(download);
+          yield* window.expect(status).toHaveText("Queued");
+          const names = (yield* both(runtime)).map(({ fileName }) => fileName);
+          expect(names).toContain("A film… Episode 3.mp4");
+        }),
+    ));
+
+  test("one without a file name in its address is named after the page too", () =>
+    play(
+      {
+        pending: { p1: { ...FILM, url: "https://cdn.example/play?id=1", ending: "webm" } },
+        lookup: fakeLookup(() =>
+          Effect.fail(new LookupFailed({ kind: "failed", reason: "It was too slow" })),
+        ),
+      },
+      ({ runtime }) =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window.click(role("button", { name: "Download as a file" }));
+          yield* window.click(download);
+          yield* window.expect(status).toHaveText("Queued");
+          const names = (yield* both(runtime)).map(({ fileName }) => fileName);
+          expect(names).toContain("A film… Episode 3.webm");
+        }),
+    ));
 });
 
 describe("A download taken over from Chrome", () => {
@@ -452,6 +586,8 @@ describe("A download taken over from Chrome", () => {
           pendingId: "p1",
           url: CAUGHT.url,
           kind: "link",
+          canBeFile: true,
+          ending: "mp4",
           suggestedName: CAUGHT.title,
           subtitleFiles: [],
           caught: true,

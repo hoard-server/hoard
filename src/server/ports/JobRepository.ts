@@ -3,7 +3,9 @@ import { Context, type Effect, type Option } from "effect";
 import type { Job, JobLogEntry, JobNotFound } from "../../domain/Job.ts";
 
 /** A job as stored: the public fields plus what the engine needs. */
-export interface JobRecord extends Job {
+export interface JobRecord extends Omit<Job, "pieces"> {
+  /** As `Job.pieces`, kept until the next snapshot; `null` when not known. */
+  readonly pieces: string | null;
   readonly referer: string | null;
   /** The `Origin` header to send; `null` for none. */
   readonly origin: string | null;

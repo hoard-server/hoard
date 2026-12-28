@@ -38,6 +38,8 @@ export interface EngineProgress {
   readonly sizeBytes: number | null;
   readonly doneBytes: number;
   readonly speedBps: number;
+  /** As `Job.pieces`; absent when the engine does not know. */
+  readonly pieces?: string | null;
 }
 
 /** A finished download, in its place. */

@@ -104,6 +104,32 @@ export const cleanText = (text: string): string =>
   // eslint-disable-next-line no-control-regex
   text.replace(/[\x00-\x1f]/g, "");
 
+/** Parts of an address that belong to a country's endings, such as `co.uk`, not to a site. */
+const SHARED_ENDING = /^(?:ac|co|com|edu|gov|net|org)$/;
+
+/** Letters and digits alone, to compare a site's name with its host. */
+const bare = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/**
+ * A page's title without its site's name, which many add at either end:
+ * `Film | My Site` on `mysite.example` is `Film`. Only a part that is the
+ * host's own name goes, so a title is never cut short by a guess.
+ */
+export const titleWithoutSite = (title: string, pageUrl: string): string => {
+  const host = parse(pageUrl)?.hostname.replace(/^www\./, "") ?? "";
+  // Without the last part, the `com` of an address, or the `co` of `co.uk`.
+  const labels = host.split(".").slice(0, -1);
+  const names = new Set([host, ...labels.filter((label) => !SHARED_ENDING.test(label))].map(bare));
+  const isSite = (part: string | undefined) => {
+    const name = bare(part ?? "");
+    return name !== "" && names.has(name);
+  };
+  const [, before, last] = /^(.*\S)\s+[|\-–—:·•»]\s+(.+)$/su.exec(title.trim()) ?? [];
+  if (before !== undefined && isSite(last)) return before;
+  const [, first, after] = /^(.+?)\s+[|\-–—:·•»]\s+(\S.*)$/su.exec(title.trim()) ?? [];
+  return after !== undefined && isSite(first) ? after : title.trim();
+};
+
 /**
  * A file name taken from the address, when it looks like one. Otherwise empty,
  * so the server can use the name the download itself declares.

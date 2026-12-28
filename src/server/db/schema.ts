@@ -34,6 +34,8 @@ export const jobs = sqliteTable("jobs", {
   sizeBytes: integer("size_bytes"),
   doneBytes: integer("done_bytes").notNull(),
   speedBps: integer("speed_bps").notNull(),
+  /** Which parts of the file have arrived, as `Job.pieces`; `null` when not known. */
+  pieces: text("pieces"),
   error: text("error"),
   createdAt: text("created_at").notNull(),
   referer: text("referer"),

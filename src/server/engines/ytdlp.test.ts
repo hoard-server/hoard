@@ -190,6 +190,11 @@ describe("yt-dlp's options", () => {
       "--limit-rate",
       "1000",
     ]);
+    // Each piece fetched at once would have the whole limit, so they come one by one.
+    expect(args).not.toContain("--concurrent-fragments");
+    expect(ytdlpArguments(OPTIONS, engineRequest(), "/s", true)).toContain(
+      "--concurrent-fragments",
+    );
     // The address comes on stdin, so it can never read as an option.
     expect(args.join(" ")).not.toContain("youtube.com");
     expect(args.slice(-2)).toEqual(["--batch-file", "-"]);

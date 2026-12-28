@@ -224,7 +224,7 @@ export const CaptureCardNoDeps = Html.component({
       row(
         "streams",
         "Find streams",
-        "Lists the HLS and DASH videos a page plays in the popup, with their subtitles, and counts them on the icon. Chrome will ask to let Hoard access all sites.",
+        "Lists the videos a page plays, streams and files, in the popup, with their subtitles, and counts them on the icon. Chrome will ask to let Hoard access all sites.",
       ),
       row(
         "downloads",

@@ -271,6 +271,9 @@ export const baseArguments = (
   options.cacheDir,
 ];
 
+/** Pieces of a stream fetched at the same time. */
+const PIECES_AT_ONCE = 8;
+
 /** Everything yt-dlp is run with, but the config and cookie files and the address, given on other streams. */
 export const ytdlpArguments = (
   options: YtdlpOptions,
@@ -301,7 +304,11 @@ export const ytdlpArguments = (
     "-o",
     outputTemplate(request.fileName),
     ...formatArguments(request.media ?? DEFAULT_MEDIA),
-    ...(request.speedLimit === null ? [] : ["--limit-rate", String(request.speedLimit)]),
+    // Pieces of a stream come several at once, as a site may limit each connection.
+    // yt-dlp holds each of them to the limit, not all together: with one, they take turns.
+    ...(request.speedLimit === null
+      ? ["--concurrent-fragments", String(PIECES_AT_ONCE)]
+      : ["--limit-rate", String(request.speedLimit)]),
     // `--print` silences progress and only looks things up, unless told otherwise.
     "--no-simulate",
     "--progress",

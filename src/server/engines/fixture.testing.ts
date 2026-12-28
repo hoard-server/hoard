@@ -48,7 +48,8 @@ export const content = (size: number): Uint8Array => {
  * A throwaway HTTP server on a loopback port.
  *
  * `/file/<name>` serves `size` bytes. Query: `rate` bytes per second, `cd` a
- * Content-Disposition file name, `norange=1`, `login=name=value` for a cookie
+ * Content-Disposition file name, `norange=1`, `nobrowser=1` to
+ * refuse a browser's user agent, `login=name=value` for a cookie
  * that must be present. `/redirect?to=` redirects; `/status/<code>` fails.
  */
 export const startFixture = async (tls?: { readonly key: Buffer; readonly cert: Buffer }) => {
@@ -64,6 +65,10 @@ export const startFixture = async (tls?: { readonly key: Buffer; readonly cert: 
     }
     if (url.pathname.startsWith("/status/")) {
       res.writeHead(Number(url.pathname.slice(8))).end();
+      return;
+    }
+    if (query.get("nobrowser") && /mozilla/i.test(req.headers["user-agent"] ?? "")) {
+      res.writeHead(403).end();
       return;
     }
     const login = query.get("login");

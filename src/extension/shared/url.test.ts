@@ -9,6 +9,7 @@ import {
   pickTarget,
   referrerFor,
   suggestFileName,
+  titleWithoutSite,
 } from "./url.ts";
 
 describe("referrerFor", () => {
@@ -128,5 +129,26 @@ describe("dashboardUrl", () => {
     expect(dashboardUrl("")).toBeNull();
     expect(dashboardUrl("hoard.local")).toBeNull();
     expect(dashboardUrl("javascript:alert(1)")).toBeNull();
+  });
+});
+
+describe("titleWithoutSite", () => {
+  const on = (title: string, host = "www.myfilms.example") =>
+    titleWithoutSite(title, `https://${host}/watch/1`);
+
+  test("takes the site's own name off either end", () => {
+    expect(on("A film… Episode 3 | MyFilms")).toBe("A film… Episode 3");
+    expect(on("My Films - A film - part 2")).toBe("A film - part 2");
+    expect(on("A film – myfilms.example")).toBe("A film");
+  });
+
+  test("leaves anything else alone", () => {
+    expect(on("A film | Free HD")).toBe("A film | Free HD");
+    expect(on("Spider-MyFilms")).toBe("Spider-MyFilms");
+    expect(on("MyFilms")).toBe("MyFilms");
+    expect(on("A film | ???")).toBe("A film | ???");
+    expect(on("Smith | Co", "myfilms.co.uk")).toBe("Smith | Co");
+    expect(on("Smith | MyFilms", "myfilms.co.uk")).toBe("Smith");
+    expect(titleWithoutSite("A film | MyFilms", "")).toBe("A film | MyFilms");
   });
 });

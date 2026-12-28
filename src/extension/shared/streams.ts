@@ -1,14 +1,15 @@
 /**
- * What a tab's player asked for: the addresses of HLS and DASH streams and of
- * separate subtitle files, told from the answers Chrome saw. Only rules here,
+ * What a tab's player asked for: the addresses of HLS and DASH streams, of
+ * whole video files and of separate subtitle files, told from the answers Chrome saw. Only rules here,
  * no browser APIs, so the service worker stays small.
  */
 import type { SentHeaders } from "./Settings.ts";
 
+import { plainName } from "../../domain/fileName.ts";
 import { withoutMediaExtension } from "../../domain/mediaName.ts";
 
 /** What an address leads to. */
-export type StreamKind = "hls" | "dash" | "subtitle";
+export type StreamKind = "hls" | "dash" | "video" | "subtitle";
 
 /** A found address as kept: with the page the tab showed, and when. */
 export interface NotedStream extends FoundStream {
@@ -35,6 +36,10 @@ export interface FoundStream {
   readonly sent?: SentHeaders;
   /** A subtitle's format, as {@link subtitleFormat} told it. */
   readonly format?: SubtitleFormat;
+  /** A video file's size, when its answer said. */
+  readonly bytes?: number;
+  /** What a video file's name ends in, as {@link videoEnding} told it. */
+  readonly ending?: string;
 }
 
 /** What tells a found address from the same one that another frame asked for. */
@@ -97,6 +102,74 @@ export const classify = (url: string, contentType: string | undefined): StreamKi
   return kind === "subtitle" && PREVIEWS.test(address.pathname) ? null : kind;
 };
 
+/** Path endings of video files, for servers that do not name the type. */
+const VIDEO_FILE = /\.(?:mp4|m4v|webm|mkv|mov|ogv)$/i;
+
+/** Smaller ones are the clips of menus, previews and advertisements. */
+const MIN_VIDEO_BYTES = 1_000_000;
+
+/**
+ * Whether an answer is a whole video file. Ask only about what a `<video>`
+ * itself loaded: a script that loads video loads the pieces of a stream.
+ *
+ * @param bytes - The file's size, `null` when the answer did not say.
+ */
+export const isVideoFile = (
+  url: string,
+  contentType: string | undefined,
+  bytes: number | null,
+): boolean => {
+  const address = URL.parse(url);
+  if (address === null || !/^https?:$/.test(address.protocol) || url.length > MAX_URL) return false;
+  if (bytes !== null && bytes < MIN_VIDEO_BYTES) return false;
+  const type = contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (type.startsWith("video/")) return true;
+  return (
+    /^(?:|(?:application|binary)\/octet-stream)$/.test(type) && VIDEO_FILE.test(address.pathname)
+  );
+};
+
+/** Endings for the types of video that are not saved as `.mp4`. */
+const VIDEO_ENDINGS: ReadonlyMap<string, string> = new Map([
+  ["video/webm", "webm"],
+  ["video/x-matroska", "mkv"],
+  ["video/matroska", "mkv"],
+  ["video/quicktime", "mov"],
+  ["video/mp2t", "ts"],
+  ["video/mpeg", "mpg"],
+  ["video/ogg", "ogv"],
+  ["video/3gpp", "3gp"],
+  ["video/x-m4v", "m4v"],
+  ["video/x-msvideo", "avi"],
+  ["video/x-ms-wmv", "wmv"],
+  ["video/x-flv", "flv"],
+]);
+
+/**
+ * The ending for a video whose address has none; `null` when the answer is
+ * something else, such as a page.
+ *
+ * @param unnamed - The ending when the answer names no type.
+ */
+export const videoEnding = (
+  contentType: string | null | undefined,
+  unnamed = "mp4",
+): string | null => {
+  const type = contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (/^(?:|(?:application|binary)\/octet-stream)$/.test(type)) return unnamed;
+  return type.startsWith("video/") ? (VIDEO_ENDINGS.get(type) ?? "mp4") : null;
+};
+
+/** A file's whole size: a player mostly asks for a part, whose answer names both. */
+export const wholeSize = (
+  contentRange: string | undefined,
+  contentLength: string | undefined,
+  partial: boolean,
+): number | null => {
+  const said = partial ? /\/(\d+)\s*$/.exec(contentRange ?? "")?.[1] : contentLength;
+  return said !== undefined && /^\d+$/.test(said) ? Number(said) : null;
+};
+
 /** The format of a subtitle: its path's ending, else its answer's `Content-Type`, else WebVTT. */
 export const subtitleFormat = (url: string, contentType: string | undefined): SubtitleFormat => {
   const { pathname } = new URL(url);
@@ -109,8 +182,8 @@ export const subtitleFormat = (url: string, contentType: string | undefined): Su
 
 /**
  * Adds an address once for each frame that asked; past {@link MAX_FOUND} the
- * list stays as it is. One found before without the headers it was asked with
- * gets them when it is asked for again. One that an earlier document of the
+ * list stays as it is. One found before without its size, or the headers it was
+ * asked with, gets them when it is asked for again. One that an earlier document of the
  * frame found is replaced: its headers and cookies are not the new document's.
  */
 export const addFound = <A extends FoundStream>(
@@ -123,9 +196,14 @@ export const addFound = <A extends FoundStream>(
   if (next.documentId !== undefined && known.documentId !== next.documentId) {
     return found.with(at, next);
   }
-  return known.sent === undefined && next.sent !== undefined
-    ? found.with(at, { ...known, sent: next.sent })
-    : found;
+  const sent = known.sent ?? next.sent;
+  const bytes = known.bytes ?? next.bytes;
+  if (sent === known.sent && bytes === known.bytes) return found;
+  return found.with(at, {
+    ...known,
+    ...(sent === undefined ? {} : { sent }),
+    ...(bytes === undefined ? {} : { bytes }),
+  });
 };
 
 /** Query fields a player changes while the video stays the same. */
@@ -164,7 +242,7 @@ export const movedTo = (
 
 /** What to offer from the addresses a tab loaded. */
 export interface Offered {
-  /** The address each player started from, which has every quality. */
+  /** The address each player started from, which has every quality, and every video file. */
   readonly streams: ReadonlyArray<FoundStream>;
   /** The rest: mostly the single qualities a player loads after it. */
   readonly others: ReadonlyArray<FoundStream>;
@@ -193,7 +271,7 @@ const PIECES = 3;
 /**
  * Sorts a tab's addresses. A player loads its stream's main address first and
  * then its qualities, from the same frame and host, so the first of each is
- * offered and the later ones are kept apart. An address several frames asked
+ * offered and the later ones are kept apart. Video files are each their own. An address several frames asked
  * for is offered once, as the first of them had it.
  */
 export const offer = (found: ReadonlyArray<FoundStream>): Offered => {
@@ -204,7 +282,8 @@ export const offer = (found: ReadonlyArray<FoundStream>): Offered => {
   for (const one of found) {
     if (one.kind === "subtitle") continue;
     const player = `${one.frameId} ${one.kind} ${new URL(one.url).host}`;
-    if (!listed.has(one.url)) (seen.has(player) ? others : streams).push(one);
+    const quality = one.kind !== "video" && seen.has(player);
+    if (!listed.has(one.url)) (quality ? others : streams).push(one);
     listed.add(one.url);
     seen.add(player);
   }
@@ -263,6 +342,25 @@ export const subtitleLabel = (url: string): string => {
   return [own || "subtitles", language].filter(Boolean).join(".");
 };
 
+/** Bytes of a video's name its subtitles keep room behind: the server cuts names at 200. */
+const PAIRED_BYTES = 150;
+
+/**
+ * A video's name when subtitle files go with it: short enough that the server
+ * cuts neither, which would leave them named differently. Its ending stays.
+ */
+export const pairedName = (videoName: string): string => {
+  // As the server will write it, or its length would be another.
+  const name = plainName(videoName).trim();
+  const stem = withoutMediaExtension(name);
+  const bytes = new TextEncoder().encode(stem);
+  if (bytes.length <= PAIRED_BYTES) return name;
+  let end = PAIRED_BYTES;
+  // Not inside a character: those bytes after its first start with 10.
+  while (((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return new TextDecoder().decode(bytes.subarray(0, end)).trimEnd() + name.slice(stem.length);
+};
+
 /**
  * The name a separate subtitle file is saved under, beside its video: the
  * video's name, then the subtitle's own unless it is only a hash, such as
@@ -270,8 +368,7 @@ export const subtitleLabel = (url: string): string => {
  */
 export const subtitleFileName = (videoName: string, { url, format }: SubtitleFile): string => {
   const { own, language } = subtitleParts(url);
-  // Room for the video's name in the 255 a file name may have.
-  const video = withoutMediaExtension(videoName.trim()).slice(0, 180) || "Video";
+  const video = withoutMediaExtension(pairedName(videoName)) || "Video";
   return [video, MEANINGLESS.test(own) ? "" : own || "subtitles", language, format]
     .filter(Boolean)
     .join(".");

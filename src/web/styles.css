@@ -675,6 +675,13 @@
     color: light-dark(#0f172a, #f1f5f9) !important;
   }
 
+  /* A click selects a download, so it must not select its words; the details have them. */
+  @media (pointer: fine) {
+    .data-table.jobs tbody tr {
+      user-select: none;
+    }
+  }
+
   /* Column widths of the downloads table. */
   .jobs {
     table-layout: fixed;
@@ -1026,6 +1033,37 @@
         opacity: 0;
         translate: 0 -0.25rem;
       }
+    }
+  }
+
+  /*
+   * A right click's menu, anchored to a point where the pointer was. Without
+   * anchor positioning it starts there, held inside the window.
+   */
+  .menu-point {
+    position: fixed;
+    inset-block-start: var(--pointer-y);
+    left: var(--pointer-x);
+    inline-size: 0;
+    block-size: 0;
+    anchor-name: --menu-point;
+  }
+
+  .menu.menu-at-pointer {
+    inset: clamp(0px, var(--pointer-y), max(0px, 100dvh - 26rem)) auto auto
+      clamp(0px, var(--pointer-x), max(0px, 100vw - 16rem));
+    margin: 0;
+    max-block-size: 100dvh;
+    overflow-y: auto;
+
+    @supports (position-area: block-end) {
+      inset: auto;
+      position-anchor: --menu-point;
+      position-area: bottom span-right;
+      position-try-fallbacks:
+        flip-block,
+        flip-inline,
+        flip-block flip-inline;
     }
   }
 

@@ -7,11 +7,12 @@ import { SentHeaders } from "../../shared/Settings.ts";
 /** An address found on the tab's page; see `FoundStream`. */
 const Found = Schema.Struct({
   url: Schema.String,
-  kind: Schema.Literals(["hls", "dash", "subtitle"]),
+  kind: Schema.Literals(["hls", "dash", "video", "subtitle"]),
   frameId: Schema.Finite,
   documentId: Schema.optional(Schema.String),
   origin: Schema.NullOr(Schema.String),
   sent: Schema.optionalKey(SentHeaders),
+  bytes: Schema.optionalKey(Schema.Finite),
 });
 
 /** What was found on the page the popup is over; nothing when Chrome can't say. */

@@ -36,6 +36,7 @@ const toChanges = (
   sizeBytes: patch.sizeBytes,
   doneBytes: patch.doneBytes,
   speedBps: patch.speedBps,
+  pieces: patch.pieces,
   error: patch.error,
   referer: patch.referer,
   origin: patch.origin,

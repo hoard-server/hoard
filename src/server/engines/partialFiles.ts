@@ -12,9 +12,13 @@ import { basename, dirname, join } from "node:path";
 
 import { sanitizeFileName } from "../jobs/fileName.ts";
 import { errorCode, moveInto } from "../jobs/moveFile.ts";
+import { pieceMap } from "./pieceMap.ts";
 
 /** aria2 keeps the state of `name` in `name.aria2` until the file is complete. */
 const CONTROL_SUFFIX = ".aria2";
+
+/** What it writes a new state to before that takes the old one's place; one is left when it is killed. */
+const NEW_CONTROL_SUFFIX = ".aria2__temp";
 
 /**
  * The private folder a job downloads into. It is on the same filesystem as the
@@ -40,7 +44,9 @@ export const hasStaged = (staging: string): boolean => {
 const dataFiles = (entries: ReadonlyArray<string>): ReadonlyArray<string> =>
   entries.filter(
     (entry) =>
-      !(entry.endsWith(CONTROL_SUFFIX) && entries.includes(entry.slice(0, -CONTROL_SUFFIX.length))),
+      ![CONTROL_SUFFIX, NEW_CONTROL_SUFFIX].some(
+        (suffix) => entry.endsWith(suffix) && entries.includes(entry.slice(0, -suffix.length)),
+      ),
   );
 
 /** The name of the file being downloaded, if aria2 has created it. */
@@ -54,6 +60,17 @@ export const partialFileName = (staging: string): string | null =>
 export const shownFileName = (staging: string): string | null => {
   try {
     return partialFileName(staging);
+  } catch {
+    return null;
+  }
+};
+
+/** Which parts of the file have arrived, to show; `null` if it cannot be told. */
+export const shownPieces = (staging: string): string | null => {
+  const name = shownFileName(staging);
+  if (name === null) return null;
+  try {
+    return pieceMap(readFileSync(join(staging, name + CONTROL_SUFFIX)));
   } catch {
     return null;
   }

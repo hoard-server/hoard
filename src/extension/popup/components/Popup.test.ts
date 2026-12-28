@@ -240,6 +240,24 @@ describe("Popup", () => {
         }),
     ));
 
+  test("lists a video file with its size", () =>
+    play(
+      {
+        features: { streams: true },
+        found: [{ ...stream("https://cdn.example/film.mp4", "video"), bytes: 312_000_000 }],
+      },
+      ({ state }) =>
+        Effect.gen(function* () {
+          const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
+          yield* popup.expect(Locator.text("cdn.example · 312 MB")).toExist();
+          yield* popup.click(role("button", { name: "Download film.mp4" }));
+          expect(state.pending.get("stream-1")).toMatchObject({
+            kind: "stream",
+            url: "https://cdn.example/film.mp4",
+          });
+        }),
+    ));
+
   test("Clear empties the list", () =>
     play(
       { features: { streams: true }, found: [stream("https://cdn.example/a.m3u8", "hls")] },
@@ -280,7 +298,7 @@ describe("Popup", () => {
         Effect.gen(function* () {
           const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
           yield* popup.expect(status).toHaveText(`Connected · v${VERSION}`);
-          yield* popup.expect(role("heading", { name: "Streams on this page" })).toBeAbsent();
+          yield* popup.expect(role("heading", { name: "Videos on this page" })).toBeAbsent();
         }),
       ),
     ]));

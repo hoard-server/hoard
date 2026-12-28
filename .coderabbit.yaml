@@ -639,3 +639,27 @@ reviews:
       instructions: >-
         Already checked: isFinished is true only for done, failed and cancelled, so a paused
         job keeps its Resume and Cancel buttons; only a finished job shows no controls.
+    - path: "src/extension/shared/{streams,handoffWindow}.ts"
+      instructions: >-
+        Already checked: a "video" entry is only an answer Chrome reports as webRequest type
+        "media", which is what a <video> element loads itself. Segments of HLS and DASH are
+        fetched by a script (type "xmlhttprequest"), so they are never offered as whole files.
+    - path: "src/server/engines/{aria2,pieceMap}.ts"
+      instructions: >-
+        The second try after a 403, without the browser's user agent, settled: it keeps the
+        partial file, since every resume on such a site takes that path and would otherwise start
+        over. A partial file is continued as in any resume; the owner wants no integrity checks.
+        The piece map is for display only.
+    - path: "src/extension/download/**"
+      instructions: >-
+        A video file and its subtitles are separate jobs by the owner's choice. A name that is
+        taken gets a counter, for each job on its own, so a subtitle can end up beside a video
+        numbered otherwise. That is accepted: the owner wants file handling kept simple.
+        The window makes the video's job first and then each subtitle's, so closing it in
+        between leaves subtitles out; the window says so, and that is accepted too.
+        Changing one job's category moves only that job's file, not its subtitles. Saving
+        another server in the settings between the two requests is not guarded against.
+    - path: "src/extension/shared/videoTarget.ts"
+      instructions: >-
+        A pressed video whose address was noted as an HLS or DASH stream is handed over as that
+        stream, with no "Download as a file": a playlist saved as a file plays nothing.

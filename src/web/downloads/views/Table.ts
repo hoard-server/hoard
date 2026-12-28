@@ -14,7 +14,7 @@ import { sourceLabel } from "../list.ts";
 import { type SortKey, sortOf } from "../sort.ts";
 import { queueOf } from "../../../domain/queue.ts";
 import type { ListFacts } from "./ListBody.ts";
-import { jobRow, skeletonRow } from "./Row.ts";
+import { jobRow, type QueuePlace, skeletonRow } from "./Row.ts";
 
 /** A column of the table. `sort` makes its head a button. */
 interface Column {
@@ -86,6 +86,36 @@ const selectAll = (h: H, shown: ReadonlyArray<Job>, selected: ReadonlySet<string
     );
 };
 
+/** The ids of all that wait, in the queue's order; not only those a search shows. */
+export const waitingIds = (all: ReadonlyArray<Job>): ReadonlyArray<string> =>
+  queueOf(all).map(({ id }) => id);
+
+/** A waiting job's place in the queue, as the rows and the right-click menu show it. */
+export const queuePlace = (
+  job: Job,
+  waiting: ReturnType<typeof waitingIds>,
+  route: DownloadsRoute,
+  dragging: Model["dragging"] = null,
+): QueuePlace | null => {
+  if (job.state !== "queued") return null;
+  const at = waiting.indexOf(job.id);
+  const dragged = dragging === null ? -1 : waiting.indexOf(dragging.id);
+  return {
+    place: at + 1,
+    of: waiting.length,
+    // Up and down mean something only while the rows are in the queue's order.
+    ordered: sortOf(route.search).sort === "queue",
+    dragged: dragging?.id === job.id,
+    // A drop puts the dragged one after this from above, before it from below.
+    drop:
+      dragged === -1 || dragging?.over !== job.id || dragging.id === job.id
+        ? null
+        : dragged < at
+          ? "after"
+          : "before",
+  };
+};
+
 /** The table and its rows. */
 export const jobTable = (
   h: H,
@@ -97,45 +127,38 @@ export const jobTable = (
   busy: (id: string) => boolean,
 ) => {
   const selected = new Set(model.selected);
+  const waiting = waitingIds(all);
   const captionId = h.id("jobs-caption");
   const unfinished = route.search.view === "unfinished";
   const columns = unfinished ? [QUEUE_COLUMN, ...COLUMNS] : COLUMNS;
-  // Numbered among all that wait, not only those a search shows.
-  const waiting = queueOf(all).map((job) => job.id);
-  const inOrder = sortOf(route.search).sort === "queue";
-  const dragged = model.dragging === null ? -1 : waiting.indexOf(model.dragging.id);
-  /** Where a drop on the job would put the dragged one: after it from above, before it from below. */
-  const dropSide = (id: string) =>
-    dragged === -1 || model.dragging?.over !== id || model.dragging.id === id
-      ? null
-      : dragged < waiting.indexOf(id)
-        ? "after"
-        : "before";
   return h.table
     .class("data-table jobs", model.compact && !model.selecting && "is-checkless")
     .attr("aria-labelledby", captionId)
     .children(
       h.caption.class("sr-only").attr("id", captionId).children(info.title),
-      h.thead.children(
-        h.tr.children(
-          h.th
-            .key("check")
-            .class("c-check")
-            .attr("scope", "col")
-            .children(h.label.class("check-target").children(selectAll(h, shown, selected))),
-          columns.map((column) =>
-            column.sort === undefined
-              ? h.th
-                  .key(column.key)
-                  .class(`c-${column.key}`)
-                  .attr("scope", "col")
-                  .children(
-                    column.hidden ? h.span.class("sr-only").children(column.label) : column.label,
-                  )
-              : sortableHead(h, { ...column, sort: column.sort }, route),
+      // The sort buttons keep their own keys.
+      h.thead
+        .on("keydown", () => undefined)
+        .children(
+          h.tr.children(
+            h.th
+              .key("check")
+              .class("c-check")
+              .attr("scope", "col")
+              .children(h.label.class("check-target").children(selectAll(h, shown, selected))),
+            columns.map((column) =>
+              column.sort === undefined
+                ? h.th
+                    .key(column.key)
+                    .class(`c-${column.key}`)
+                    .attr("scope", "col")
+                    .children(
+                      column.hidden ? h.span.class("sr-only").children(column.label) : column.label,
+                    )
+                : sortableHead(h, { ...column, sort: column.sort }, route),
+            ),
           ),
         ),
-      ),
       h.tbody.children(
         shown.map((job) =>
           jobRow(h, job, {
@@ -149,17 +172,7 @@ export const jobTable = (
             checkless: model.compact && !model.selecting,
             holdable: model.compact,
             pressing: model.pressing?.id === job.id,
-            queue:
-              job.state === "queued"
-                ? {
-                    place: waiting.indexOf(job.id) + 1,
-                    of: waiting.length,
-                    // Up and down mean something only while the rows are in the queue's order.
-                    ordered: inOrder,
-                    dragged: model.dragging?.id === job.id,
-                    drop: dropSide(job.id),
-                  }
-                : null,
+            queue: queuePlace(job, waiting, route, model.dragging),
             queueColumn: unfinished,
           }),
         ),

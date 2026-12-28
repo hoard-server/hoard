@@ -4,7 +4,7 @@ import { Query } from "effect/ui";
 import { matchesHost } from "../../../domain/Plugin.ts";
 import { BrowserError, HostAccess, PendingDownloads, SettingsStore } from "../../shared/Browser.ts";
 import { PendingDownload } from "../../shared/Settings.ts";
-import { ALL_SITES, cleanText, suggestFileName } from "../../shared/url.ts";
+import { ALL_SITES, cleanText, suggestFileName, titleWithoutSite } from "../../shared/url.ts";
 import { JobsApi } from "../services/JobsApi.ts";
 
 /** What the confirm step needs to know before the user confirms. */
@@ -81,7 +81,11 @@ export class GetHandoff extends Query.Service<GetHandoff>()("extension/GetHandof
               pending === null
                 ? ""
                 : pending.kind === "stream" || pending.caught === true
-                  ? cleanText(pending.title ?? "")
+                  ? cleanText(
+                      pending.caught === true
+                        ? (pending.title ?? "")
+                        : titleWithoutSite(pending.title ?? "", pending.pageUrl),
+                    )
                       .replace(/[/\\]/g, "_")
                       .trim()
                   : suggestFileName(pending.url),

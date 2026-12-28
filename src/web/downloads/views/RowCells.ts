@@ -79,7 +79,13 @@ export const progressCell = (h: H, job: Job, name: string) => {
                   )
               : null,
           ),
-    meter(h, { label: `Progress of ${name}`, percent, state: job.state, thin: true }),
+    meter(h, {
+      label: `Progress of ${name}`,
+      percent,
+      state: job.state,
+      pieces: job.pieces,
+      thin: true,
+    }),
   );
 };
 
