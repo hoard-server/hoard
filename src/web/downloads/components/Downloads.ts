@@ -67,7 +67,7 @@ import { compactSort } from "../views/CompactSort.ts";
 import { detailsDialog } from "../views/DetailsDialog.ts";
 import { removeDialog } from "../views/RemoveDialog.ts";
 import { listContent, listFacts, listStatus } from "../views/ListBody.ts";
-import { listMenu } from "../views/PointerMenu.ts";
+import { listMenu, menuShown } from "../views/PointerMenu.ts";
 import { RowRef } from "../views/Row.ts";
 import { AddButtonRef, addFab, SearchRef, topBarItems } from "../views/TopBar.ts";
 import { AddForm } from "./AddForm.ts";
@@ -311,6 +311,7 @@ export const DownloadsNoDeps = Html.component({
         selected: () => selected,
         cursor: id,
         anchor: id,
+        menuFor: null,
         selecting: (on) => on && selected.length > 0,
       });
     },
@@ -320,12 +321,18 @@ export const DownloadsNoDeps = Html.component({
       if (range) {
         const ids = displayed($).map((job) => job.id);
         const from = anchorIn(ids, anchor, id);
-        return $.evolve({ selected: () => rangeTo(ids, from, id), cursor: id, anchor: from });
+        return $.evolve({
+          selected: () => rangeTo(ids, from, id),
+          cursor: id,
+          anchor: from,
+          menuFor: null,
+        });
       }
       return $.evolve({
         selected: () => (add ? toggleRow(selected, id, !selected.includes(id)) : [id]),
         cursor: id,
         anchor: id,
+        menuFor: null,
       });
     },
     MovedCursor: ($, { to, extend }) => {
@@ -340,6 +347,8 @@ export const DownloadsNoDeps = Html.component({
         selected: () => selected,
         cursor: id,
         anchor: from,
+        // One whose job left the list must not come back with this selection.
+        menuFor: null,
         announcement: extend
           ? `${selected.length} selected, up to ${jobName(job)}.`
           : `${jobName(job)}, selected.`,
@@ -348,7 +357,11 @@ export const DownloadsNoDeps = Html.component({
     ScrolledToRow: ($) => $.model,
     PressedSelectAll: ($) => {
       const selected = displayed($).map((job) => job.id);
-      return $.evolve({ selected: () => selected, announcement: `${selected.length} selected.` });
+      return $.evolve({
+        selected: () => selected,
+        menuFor: null,
+        announcement: `${selected.length} selected.`,
+      });
     },
     PressedDetails: ($) => {
       const ticked = tickedOf(displayed($), $.model.selected);
@@ -393,7 +406,7 @@ export const DownloadsNoDeps = Html.component({
       return job === undefined ? $.model : $.run(menuAtRow(job.id));
     },
     ToggledAll: ($, { ids, checked }) =>
-      $.evolve({ selected: (selected) => toggleAll(selected, ids, checked) }),
+      $.evolve({ selected: (selected) => toggleAll(selected, ids, checked), menuFor: null }),
     ClickedSort: ($, { key }) => {
       const { search } = $.props.route;
       const now = sortOf(search);
@@ -531,7 +544,7 @@ export const DownloadsNoDeps = Html.component({
     const ticked = tickedOf(shown, model.selected);
     const bulk: BulkFacts = { shown, ticked, pending: model.batch !== null };
     // A phone has no keys to press, an empty list nothing for them, and an open menu its own.
-    const keyed = !model.compact && shown.length > 0 && model.menuFor === null;
+    const keyed = !model.compact && shown.length > 0 && !menuShown(model, bulk);
     const query = model.query.trim();
     const fab = model.compact && !model.selecting && !model.addOpen && model.confirming === null;
 

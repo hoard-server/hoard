@@ -97,6 +97,14 @@ describe("addFound", () => {
     expect(addFound(list, { ...one, sent: { ...sent, origin: "https://b.test" } })).toBe(list);
   });
 
+  test("gives a video its size when a later answer says it", () => {
+    const sent = { origin: "https://player.test", referer: null };
+    const film = found("https://a.test/film.mp4", { kind: "video", sent });
+    expect(addFound([film], { ...film, bytes: 312_000_000 })).toEqual([
+      { ...film, bytes: 312_000_000 },
+    ]);
+  });
+
   test("a new document in the frame takes over what the one before found", () => {
     const old = found("https://a.test/a.m3u8", { documentId: "old" });
     const other = found("https://a.test/b.m3u8", { documentId: "old" });

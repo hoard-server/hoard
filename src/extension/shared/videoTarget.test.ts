@@ -39,13 +39,17 @@ describe("videoTarget", () => {
     expect(videoTarget(video({ src }), RULES, found)).toEqual({ kind: "link", url: src });
   });
 
-  test("a file noted as it loaded keeps what was noted, from its own frame first", () => {
+  test("a file noted as it loaded keeps what was noted, from its own frame only", () => {
     const src = "https://cdn.example/film.mp4";
     const file = (frameId: number): FoundStream => ({ ...stream(src, frameId), kind: "video" });
     const [other, own] = [file(2), file(4)];
     expect(videoTarget(video({ src, frameId: 4 }), RULES, [other, own])).toEqual({
       kind: "stream",
       stream: own,
+    });
+    expect(videoTarget(video({ src, frameId: 4 }), RULES, [other])).toEqual({
+      kind: "link",
+      url: src,
     });
   });
 

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { Locator } from "effect/ui/testing";
 
+import { Jobs } from "../../../server/ports/Jobs.ts";
 import { EVERY_STATE, eventually } from "../../testing.ts";
 import { button, inRow, jobRows, order, play, removeDialog, role, row, tick } from "../testing.ts";
 
@@ -142,6 +143,25 @@ describe("Downloads: the right-click menu", () => {
         yield* page.expect(selected).toHaveCount(2);
         yield* page.click(inMenu("Remove selected…"));
         yield* page.expect(removeDialog("Remove 2 selected downloads?")).toExist();
+      }),
+    ));
+
+  test("keys work again once the menu's download has left the view", () =>
+    play({ jobs: EVERY_STATE, view: "unfinished" }, (server, page) =>
+      Effect.gen(function* () {
+        const region = role("region", { name: "Unfinished" });
+        yield* eventually(page.expect(row("queued.zip")).toExist());
+        yield* page.fire(row("queued.zip"), "pointerup", RIGHT);
+        yield* page.expect(pointer).toExist();
+        yield* Effect.promise(() =>
+          server.runtime.runPromise(
+            Jobs.use((jobs) => jobs.remove("queued", { deleteFile: false })),
+          ),
+        );
+        yield* eventually(page.expect(pointer).toBeAbsent());
+        yield* page.keydown(region, "ArrowDown");
+        yield* page.expect(selected).toHaveCount(1);
+        yield* page.expect(pointer).toBeAbsent();
       }),
     ));
 

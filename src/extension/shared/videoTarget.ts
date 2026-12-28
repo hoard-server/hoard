@@ -45,8 +45,8 @@ export const videoTarget = (
       one.documentId === documentId,
   );
   if (/^https?:/i.test(src)) {
-    const files = there.filter((one) => one.url === src);
-    const file = files.find((one) => one.frameId === frameId) ?? files[0];
+    // Another frame's has that frame's cookies.
+    const file = there.find((one) => one.url === src && one.frameId === frameId);
     return file === undefined ? { kind: "link", url: src } : { kind: "stream", stream: file };
   }
   // This one plays no file, so a file is another video, such as an advertisement.

@@ -614,11 +614,6 @@
     }
 
     & tbody tr {
-      /* A click selects the row, so it must not select its words; the details have them. */
-      @media (pointer: fine) {
-        user-select: none;
-      }
-
       @media (hover: hover) {
         &:hover {
           background: var(--row-hover);
@@ -678,6 +673,13 @@
 
   th[aria-sort] {
     color: light-dark(#0f172a, #f1f5f9) !important;
+  }
+
+  /* A click selects a download, so it must not select its words; the details have them. */
+  @media (pointer: fine) {
+    .data-table.jobs tbody tr {
+      user-select: none;
+    }
   }
 
   /* Column widths of the downloads table. */
@@ -1048,9 +1050,11 @@
   }
 
   .menu.menu-at-pointer {
-    inset: clamp(0px, var(--pointer-y), max(0px, 100dvh - 22rem)) auto auto
+    inset: clamp(0px, var(--pointer-y), max(0px, 100dvh - 26rem)) auto auto
       clamp(0px, var(--pointer-x), max(0px, 100vw - 16rem));
     margin: 0;
+    max-block-size: 100dvh;
+    overflow-y: auto;
 
     @supports (position-area: block-end) {
       inset: auto;

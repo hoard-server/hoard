@@ -148,8 +148,8 @@ export const subtitleFormat = (url: string, contentType: string | undefined): Su
 
 /**
  * Adds an address once for each frame that asked; past {@link MAX_FOUND} the
- * list stays as it is. One found before without the headers it was asked with
- * gets them when it is asked for again. One that an earlier document of the
+ * list stays as it is. One found before without its size, or the headers it was
+ * asked with, gets them when it is asked for again. One that an earlier document of the
  * frame found is replaced: its headers and cookies are not the new document's.
  */
 export const addFound = <A extends FoundStream>(
@@ -162,9 +162,14 @@ export const addFound = <A extends FoundStream>(
   if (next.documentId !== undefined && known.documentId !== next.documentId) {
     return found.with(at, next);
   }
-  return known.sent === undefined && next.sent !== undefined
-    ? found.with(at, { ...known, sent: next.sent })
-    : found;
+  const sent = known.sent ?? next.sent;
+  const bytes = known.bytes ?? next.bytes;
+  if (sent === known.sent && bytes === known.bytes) return found;
+  return found.with(at, {
+    ...known,
+    ...(sent === undefined ? {} : { sent }),
+    ...(bytes === undefined ? {} : { bytes }),
+  });
 };
 
 /** Query fields a player changes while the video stays the same. */

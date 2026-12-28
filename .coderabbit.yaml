@@ -650,3 +650,8 @@ reviews:
         partial file, since every resume on such a site takes that path and would otherwise start
         over. A partial file is continued as in any resume; the owner wants no integrity checks.
         The piece map is for display only.
+    - path: "src/extension/download/**"
+      instructions: >-
+        A video file and its subtitles are separate jobs by the owner's choice. A name that is
+        taken gets a counter, for each job on its own, so a subtitle can end up beside a video
+        numbered otherwise. That is accepted: the owner wants file handling kept simple.

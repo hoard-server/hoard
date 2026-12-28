@@ -36,7 +36,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, type BrowserContext, type Page, type Worker } from "playwright-core";
+import {
+  chromium,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Worker,
+} from "playwright-core";
 import packageJson from "../../../package.json" with { type: "json" };
 import { LoginSite } from "./fixture.ts";
 import {
@@ -389,21 +395,7 @@ const findStream = async (context: BrowserContext, base: string, url: string): P
     await site.locator("body[data-loaded]").waitFor();
     await site.bringToFront();
   };
-  /** The popup reads the list once, and the worker writes it a little later: opens it until it shows `text`. */
-  const lists = async (text: string) => {
-    for (let tries = 0; tries < 20; tries += 1) {
-      await popup.reload();
-      const shown = popup.getByText(text).waitFor({ timeout: 500 });
-      if (
-        await shown.then(
-          () => true,
-          () => false,
-        )
-      )
-        return;
-    }
-    fail(`the popup never showed "${text}"`);
-  };
+  const lists = (text: string) => reopened(popup, popup.getByText(text), text);
   await visit();
   // Nothing is to come, so there is only a while to wait.
   await site.waitForTimeout(500);
@@ -451,6 +443,19 @@ const findStream = async (context: BrowserContext, base: string, url: string): P
   for (const page of [window, site, popup]) await page.close();
 };
 
+/** The popup reads the list once, and the worker writes it a little later: opens it until it shows `what`. */
+const reopened = async (popup: Page, what: Locator, name: string): Promise<void> => {
+  for (let tries = 0; tries < 20; tries += 1) {
+    await popup.reload();
+    const shown = await what.waitFor({ timeout: 500 }).then(
+      () => true,
+      () => false,
+    );
+    if (shown) return;
+  }
+  fail(`the popup never showed "${name}"`);
+};
+
 /**
  * Opens a page whose player, a frame in a frame on another host, plays a plain
  * video file, and downloads that from the popup. "Find streams" is on already.
@@ -467,9 +472,10 @@ const findFile = async (context: BrowserContext, base: string, url: string): Pro
   await popup.goto(`${base}/popup/index.html`);
   // The popup opened as a page asks for the active tab, which must be the site's.
   await site.bringToFront();
-  await popup.reload();
+  const film = popup.getByRole("button", { name: "Download film.mp4" });
+  await reopened(popup, film, "film.mp4");
   const opened = context.waitForEvent("page", { timeout: 10_000 });
-  await popup.getByRole("button", { name: "Download film.mp4" }).click({ timeout: 10_000 });
+  await film.click({ timeout: 10_000 });
   const window = await opened;
   await window.getByRole("checkbox", { name: "ENG.srt", checked: true }).waitFor({
     timeout: 60_000,

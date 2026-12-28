@@ -510,7 +510,12 @@ export const ConfirmPageNoDeps = Html.component({
             h,
             model,
             props,
-            unknownFile(props.kind === "stream" ? suggestFileName(props.url) : props.suggestedName),
+            // A video needs a name with an ending: its page's title follows, and its subtitles.
+            unknownFile(
+              props.kind === "stream"
+                ? suggestFileName(props.url) || "video.mp4"
+                : props.suggestedName,
+            ),
             categories,
             freeBytes,
             sending,

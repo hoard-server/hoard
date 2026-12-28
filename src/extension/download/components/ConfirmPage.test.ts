@@ -495,6 +495,29 @@ describe("ConfirmPage", () => {
           expect(names).toContain("A film… Episode 3.mp4");
         }),
     ));
+
+  test("one without a file name in its address is named after the page too", () =>
+    play(
+      {
+        pending: { p1: { ...FILM, url: "https://cdn.example/play?id=1" } },
+        lookup: fakeLookup(() =>
+          Effect.fail(new LookupFailed({ kind: "failed", reason: "It was too slow" })),
+        ),
+      },
+      ({ runtime }) =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window.click(role("button", { name: "Download as a file" }));
+          yield* window.click(download);
+          yield* window.expect(status).toHaveText("Queued");
+          const names = (yield* both(runtime)).map(({ fileName }) => fileName);
+          expect(names).toContain("A film… Episode 3.mp4");
+        }),
+    ));
 });
 
 describe("A download taken over from Chrome", () => {
