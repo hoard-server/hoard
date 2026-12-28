@@ -38,7 +38,7 @@ export const jobs = sqliteTable("jobs", {
   pieces: text("pieces"),
   error: text("error"),
   createdAt: text("created_at").notNull(),
-  /** When its file was in place; `null` until then, and for jobs done before this was recorded. */
+  /** When it was recorded as done; `null` until then, and for jobs done before this was recorded. */
   finishedAt: text("finished_at"),
   referer: text("referer"),
   /** The `Origin` header to send, for a stream whose player sent one. */

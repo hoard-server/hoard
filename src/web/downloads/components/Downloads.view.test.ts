@@ -83,6 +83,17 @@ describe("Downloads: the View panel", () => {
       }),
     ));
 
+  test("says of a finished download without a time that it is not known", () =>
+    play({ jobs: EVERY_STATE }, (_, page) =>
+      Effect.gen(function* () {
+        yield* eventually(page.expect(jobRows).toHaveCount(5));
+        yield* page.click(view);
+        yield* page.click(box("Finished"));
+        yield* page.expect(inRow("done.pdf", said("Finish time unknown"))).toExist();
+        yield* page.expect(inRow("failed.bin", said("Not finished"))).toExist();
+      }),
+    ));
+
   test("sets how high the rows are", () =>
     play({ jobs: EVERY_STATE }, (_, page) =>
       Effect.gen(function* () {
@@ -153,6 +164,9 @@ describe("Downloads: the columns' heads", () => {
         yield* page.keydown(edge("Status"), "ArrowLeft");
         yield* page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "132");
         yield* page.expect(edge("Size")).toHaveAttribute("aria-valuenow", "100");
+        // The name keeps its room now, and the usual columns still step aside.
+        yield* page.expect(role("table")).toHaveAttribute("data-sized", "");
+        yield* page.expect(role("table")).toHaveAttribute("data-own", false);
         // A drag the browser takes away changes nothing.
         yield* page.fire(edge("Status"), "pointerdown", { button: 0, x: 100 });
         yield* page.fire(edge("Status"), "pointermove", { x: 110 });

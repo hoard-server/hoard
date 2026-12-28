@@ -361,7 +361,7 @@ export const skeletonRow = (h: H, index: number) =>
     shownColumns(DEFAULT_LIST.columns).map(({ key }) =>
       h.td
         .key(key)
-        .class(`c-${key}`)
+        .class(`c-${key}`, COLUMN_INFO[key].card !== true && "table-only")
         .children(
           h.span.class(
             key === "progress"

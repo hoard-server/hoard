@@ -144,6 +144,10 @@ export const remOf = (pixels: number): string => `${pixels / 16}rem`;
 export const hasOwnColumns = (columns: Columns): boolean =>
   columns.some(({ key, shown }) => shown === (COLUMN_INFO[key].hidden === true));
 
+/** Whether a column has another width than it came with: then the name must be kept from giving all its room. */
+export const hasOwnWidths = (columns: Columns): boolean =>
+  columns.some(({ shown, width }) => shown && width !== null);
+
 /** The columns with `key` shown or hidden. */
 export const showColumn = (columns: Columns, key: ColumnKey, shown: boolean): Columns =>
   columns.map((column) => (column.key === key ? { ...column, shown } : column));

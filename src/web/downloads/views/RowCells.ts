@@ -142,7 +142,7 @@ export const columnCell = (h: H, job: Job, key: ColumnKey, context: CellContext)
       return moment(h, job.createdAt, context.now);
     case "finished":
       return job.finishedAt === null
-        ? none(h, "Not finished")
+        ? none(h, job.state === "done" ? "Finish time unknown" : "Not finished")
         : moment(h, job.finishedAt, context.now);
     case "site":
       return cut(h, jobHost(job));

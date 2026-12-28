@@ -18,6 +18,7 @@ import {
   DEFAULT_LIST,
   type GroupBy,
   hasOwnColumns,
+  hasOwnWidths,
   remOf,
   shownColumns,
   widthOf,
@@ -117,8 +118,17 @@ export const jobTable = (
       "data-rows": layout.rows,
       // Chosen columns stay on a narrow window, and the list scrolls sideways.
       "data-own": own ? "" : undefined,
+      "data-sized": hasOwnWidths(layout.columns) ? "" : undefined,
     })
-    .style({ "--room": remOf(room) })
+    .style({
+      "--room": remOf(room),
+      // What each column that may step aside gives back.
+      ...Object.fromEntries(
+        columns
+          .filter(({ key }) => ["eta", "added", "speed", "size"].includes(key))
+          .map((column) => [`--${column.key}-room`, remOf(widthOf(column))]),
+      ),
+    })
     .children(
       h.caption.key("caption").class("sr-only").attr("id", captionId).children(info.title),
       TableHead(h, {

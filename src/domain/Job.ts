@@ -174,7 +174,11 @@ export const Job = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   /** ISO 8601. */
   createdAt: Schema.String,
-  /** When its file was in place, as ISO 8601; `null` until then. */
+  /**
+   * When Hoard recorded it as done, as ISO 8601: after a restart in between,
+   * a little later than its file was in place. `null` until then, and for
+   * jobs done before this was kept.
+   */
   finishedAt: Schema.NullOr(Schema.String),
   /**
    * Who added the job, for display only: a key name or `dashboard`; `null` for

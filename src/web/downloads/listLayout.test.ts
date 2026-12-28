@@ -9,6 +9,7 @@ import {
   DEFAULT_LIST,
   dropSide,
   hasOwnColumns,
+  hasOwnWidths,
   moveColumn,
   moveEdge,
   showColumn,
@@ -60,6 +61,8 @@ describe("resizing", () => {
     // The hidden column between them is left alone, and so is what is shown.
     expect(width(next, "downloaded")).toBe(width(columns, "downloaded"));
     expect(hasOwnColumns(next)).toBe(false);
+    expect(hasOwnWidths(next)).toBe(true);
+    expect(hasOwnWidths(columns)).toBe(false);
   });
 
   test("the name takes the room of the first column", () => {

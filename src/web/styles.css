@@ -1051,7 +1051,7 @@
     & tbody :is(.c-added, .c-finished, .c-engine) {
       color: light-dark(#475569, #94a3b8);
     }
-    & tbody :is(.c-status, .c-speed, .c-eta) {
+    & tbody :is(.c-status, .c-speed, .c-eta, .c-finished) {
       overflow: hidden;
     }
     /* A cell for the cards of a column the table does not have. */
@@ -1065,10 +1065,14 @@
 
   /*
    * Other columns than the usual ones: none steps aside, the name keeps some
-   * room, and what does not fit scrolls sideways while the name stays.
+   * room, and what does not fit scrolls sideways while the name stays. With
+   * the usual ones in other widths, those that stepped aside need no room.
    */
-  .jobs[data-own] {
-    min-inline-size: var(--room);
+  .jobs:is([data-own], [data-sized]) {
+    min-inline-size: calc(
+      var(--room) - var(--no-eta, 0rem) - var(--no-added, 0rem) - var(--no-speed, 0rem) -
+        var(--no-size, 0rem)
+    );
 
     & .c-name {
       position: sticky;
@@ -1872,9 +1876,13 @@
     }
   }
 
-  .jobs[data-own] .c-name {
-    position: static;
-    background: none;
+  .jobs:is([data-own], [data-sized]) {
+    min-inline-size: 0;
+
+    & .c-name {
+      position: static;
+      background: none;
+    }
   }
 
   .jobs .meta {
@@ -2074,26 +2082,42 @@
  * name keeps its room and nothing scrolls sideways.
  */
 @container list (47.5rem <= width < 72rem) {
-  .jobs:not([data-own]) .c-eta {
-    display: none;
+  .jobs:not([data-own]) {
+    --no-eta: var(--eta-room);
+
+    & .c-eta {
+      display: none;
+    }
   }
 }
 
 @container list (47.5rem <= width < 64rem) {
-  .jobs:not([data-own]) .c-added {
-    display: none;
+  .jobs:not([data-own]) {
+    --no-added: var(--added-room);
+
+    & .c-added {
+      display: none;
+    }
   }
 }
 
 @container list (47.5rem <= width < 57rem) {
-  .jobs:not([data-own]) .c-speed {
-    display: none;
+  .jobs:not([data-own]) {
+    --no-speed: var(--speed-room);
+
+    & .c-speed {
+      display: none;
+    }
   }
 }
 
 @container list (47.5rem <= width < 52rem) {
-  .jobs:not([data-own]) .c-size {
-    display: none;
+  .jobs:not([data-own]) {
+    --no-size: var(--size-room);
+
+    & .c-size {
+      display: none;
+    }
   }
 }
 
