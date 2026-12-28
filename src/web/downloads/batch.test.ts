@@ -225,6 +225,8 @@ describe("starting a bulk action", () => {
       ids: ["run", "wait", "end"],
       names: ["run.iso", "wait.iso", "end.iso"],
       finishedIds: ["end"],
+      unfinishedIds: ["run", "wait"],
+      includeUnfinished: false,
       scope: "view",
       deleteFiles: false,
     });
@@ -242,6 +244,8 @@ describe("starting a bulk action", () => {
       ids: ["a", "b"],
       names: ["a.iso"],
       finishedIds: ["a"],
+      unfinishedIds: ["b"],
+      includeUnfinished: false,
       scope: "selected" as const,
       deleteFiles: true,
     };
@@ -259,6 +263,13 @@ describe("starting a bulk action", () => {
     ).toEqual([]);
     const busy = startBatch(INITIAL, "pause", [{ id: "x", name: "x" }]);
     expect(confirmedBatch(busy, removal)).toBeNull();
+    // Clear list leaves what was unfinished, unless told to take it.
+    const view = { ...removal, scope: "view" as const };
+    const ids = (one: typeof view) =>
+      confirmedBatch(INITIAL, one)?.batch.targets.map(({ id }) => id);
+    expect(ids(view)).toEqual(["a"]);
+    expect(ids({ ...view, includeUnfinished: true })).toEqual(["a", "b"]);
+    expect(confirmedBatch(INITIAL, { ...view, unfinishedIds: ["a", "b"] })).toBeNull();
   });
 
   test("a job that finishes while the question is open keeps its file", () => {

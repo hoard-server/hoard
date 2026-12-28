@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import {
   Cause,
+  Clock,
   Effect,
   Exit,
   Fiber,
@@ -61,6 +62,7 @@ import { HostGuard } from "./hostGuard.ts";
 import { checkPublishedFile, deletePublishedFile, movePublishedFile } from "./publishedFile.ts";
 import { lastPlace, placesAfterMove, queueOf } from "../../domain/queue.ts";
 import { checkAddress, originHeaders, originOnly } from "./requestChecks.ts";
+import { NO_SPEED, SpeedHistory, SpeedSampler } from "./speedHistory.ts";
 
 /** Settings of the job core itself. */
 export interface JobCoreOptions {
@@ -70,6 +72,8 @@ export interface JobCoreOptions {
   readonly resolveRetryMillis?: number;
   /** Wait before scheduling is tried again after a storage error. */
   readonly storageRetryMillis?: number;
+  /** How often a running download's speed is stored. */
+  readonly speedStoreMillis?: number;
 }
 
 /** A host that did not resolve may resolve later, so starting retries it. */
@@ -219,6 +223,8 @@ export const jobCoreLayer = (
        * each one that is still recorded as downloading, so it runs again.
        */
       const stranded = new Set<string>();
+      /** The speed of each running download, and of a stopped one where storage refused it. */
+      const speeds = new Map<string, SpeedHistory>();
       const downloadDir = resolve(options.downloadDir);
 
       mkdirSync(downloadDir, { recursive: true });
@@ -255,6 +261,59 @@ export const jobCoreLayer = (
             ),
             Effect.uninterruptible,
           );
+      /** Stores a job's speed so far. It is only for display: a refused write is let go. */
+      const storeSpeed = (id: string, history: SpeedHistory): Effect.Effect<boolean> =>
+        repository.saveSpeed(id, history.snapshot()).pipe(
+          Effect.as(true),
+          Effect.catchDefect((defect) =>
+            Effect.logWarning(`Job ${id}: its speed was not stored (${defectKind(defect)})`).pipe(
+              Effect.as(false),
+            ),
+          ),
+          Effect.uninterruptible,
+        );
+
+      /**
+       * Follows the speed of one run, going on from the runs before. What cannot
+       * be read is not followed, or this run would take its place.
+       */
+      const followSpeed = (id: string) =>
+        Effect.gen(function* () {
+          const kept = speeds.get(id);
+          const history =
+            kept ?? new SpeedHistory(Option.getOrUndefined(yield* repository.speed(id)));
+          speeds.set(id, history);
+          const began = yield* Clock.currentTimeMillis;
+          const sampler = new SpeedSampler(history, began);
+          let storedAt = began;
+          return {
+            sample: (progress: EngineProgress) =>
+              Effect.gen(function* () {
+                const at = yield* Clock.currentTimeMillis;
+                sampler.sample(at, progress);
+                if (at - storedAt < (options.speedStoreMillis ?? 10_000)) return;
+                storedAt = at;
+                yield* storeSpeed(id, history);
+              }),
+            // One that storage refused stays here, for whoever asks and for the next run.
+            end: Effect.suspend(() =>
+              history.snapshot().activeMs === 0 ? Effect.succeed(true) : storeSpeed(id, history),
+            ).pipe(
+              Effect.tap((stored) =>
+                Effect.sync(() => {
+                  if (stored) speeds.delete(id);
+                }),
+              ),
+              Effect.asVoid,
+            ),
+          };
+        }).pipe(
+          Effect.catchDefect((defect) =>
+            Effect.logWarning(
+              `Job ${id}: its speed could not be read (${defectKind(defect)}) and is not followed`,
+            ).pipe(Effect.as({ sample: () => Effect.void, end: Effect.void })),
+          ),
+        );
       const runSync = Effect.runSyncWith(yield* Effect.context<never>());
 
       /** The change that ends a job for good and forgets its cookies. */
@@ -454,7 +513,9 @@ export const jobCoreLayer = (
               };
             });
           const note: Note = (level, text) => runSync(say(record.id, level, text));
+          const speed = yield* followSpeed(record.id);
           yield* engine.download(engineRequest(settled, cookies, speedLimit), note).pipe(
+            Stream.tap(speed.sample),
             Stream.runForEach((progress) =>
               // A snapshot is only for display. If storage refuses it, the bytes
               // are safe and the next snapshot replaces it, so the download goes on.
@@ -470,6 +531,7 @@ export const jobCoreLayer = (
                 ),
               ),
             ),
+            Effect.ensuring(speed.end),
             // Kept like a refused publish: paused, with its files and cookies.
             Effect.catchTag("ResumableFailure", ({ reason }) =>
               Effect.fail(new PublishFailed({ reason })),
@@ -887,6 +949,14 @@ export const jobCoreLayer = (
 
         log: (id) => find(id).pipe(Effect.andThen(repository.log(id))),
 
+        speed: (id) =>
+          Effect.gen(function* () {
+            yield* find(id);
+            const live = speeds.get(id);
+            if (live !== undefined) return live.snapshot();
+            return Option.getOrElse(yield* repository.speed(id), () => NO_SPEED);
+          }),
+
         list: repository.list.pipe(Effect.map((records) => records.map(toJob).reverse())),
 
         pause: (id) =>
@@ -1007,6 +1077,7 @@ export const jobCoreLayer = (
               yield* discard(record);
               yield* repository.remove(id);
               unrecorded.delete(id);
+              speeds.delete(id);
               yield* PubSub.publish(changes, { _tag: "Removed", id });
               // The published file last, after its job is gone (see deleteFinishedFile).
               const file: RemovedFile = !finished

@@ -86,6 +86,8 @@ export interface ConfirmOptions<M, C extends View.Children<M>> {
     readonly onClick: M;
     /** `danger` unless the action is harmless. */
     readonly tone?: "danger" | "primary";
+    /** There is nothing to go ahead with yet: off, though still reachable. */
+    readonly softDisabled?: boolean;
   };
   /** The safe answer's words, such as `Keep key`. It is focused when the dialog opens. */
   readonly keep: string;
@@ -117,6 +119,7 @@ export const confirmDialog = <M, C extends View.Children<M>>(
         tone: options.confirm.tone ?? "danger",
         label: options.confirm.label,
         icon: options.confirm.icon,
+        softDisabled: options.confirm.softDisabled ?? false,
         onClick: options.confirm.onClick,
       }),
       button(h, { kind: "text", label: options.keep, autofocus: true, onClick: options.onClose }),

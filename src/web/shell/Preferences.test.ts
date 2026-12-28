@@ -71,6 +71,19 @@ describe("preferences", () => {
     expect(readPrefs(storage)).toEqual(DEFAULT_PREFS);
   });
 
+  test("the details panel round-trips, and one that makes no sense is the default", () => {
+    const storage = memory();
+    const details = { open: true, side: "right", height: 200, width: 500 } as const;
+    writePrefs(storage, { ...DEFAULT_PREFS, details });
+    expect(readPrefs(storage)).toEqual({ ...DEFAULT_PREFS, details });
+    for (const stored of ["open", '{"open":true}', JSON.stringify({ ...details, height: 1 })]) {
+      storage.setItem(STORAGE_KEYS.details, stored);
+      expect(readPrefs(storage)).toEqual(DEFAULT_PREFS);
+    }
+    writePrefs(storage, DEFAULT_PREFS);
+    expect(storage.map.size).toBe(0);
+  });
+
   test("unreadable folded sections unfold everything, and keep the other choices", () => {
     const storage = memory();
     writePrefs(storage, { ...DEFAULT_PREFS, theme: "dark", collapsed: true, folded: [] });

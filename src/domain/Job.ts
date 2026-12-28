@@ -41,6 +41,8 @@ export const LIMITS = {
   streamsPerCaller: 32,
   /** Entries kept of each job's log: the newest ones. */
   logEntries: 200,
+  /** Points kept of a job's speed; a longer download has them further apart. */
+  speedPoints: 300,
   /** Longest text of a log entry. */
   logTextLength: 1000,
 } as const;
@@ -214,6 +216,26 @@ export const JobLogEntry = Schema.Struct({
 
 /** Decoded form of {@link JobLogEntry}. */
 export type JobLogEntry = typeof JobLogEntry.Type;
+
+/**
+ * How fast a job downloaded, over the time it was downloading: pauses and
+ * waits are left out. A job from before speeds were kept has no points.
+ */
+export const JobSpeed = Schema.Struct({
+  /** How long each point covers, in milliseconds; longer for a longer download. */
+  stepMs: Schema.Finite,
+  /** The average speed of each step, in bytes per second, oldest first; at most `LIMITS.speedPoints`. */
+  points: Schema.Array(Schema.Finite),
+  /** The highest speed seen, in bytes per second. */
+  peakBps: Schema.Finite,
+  /** The average over `activeMs`, in bytes per second. */
+  averageBps: Schema.Finite,
+  /** How long it was downloading, in milliseconds. */
+  activeMs: Schema.Finite,
+});
+
+/** Decoded form of {@link JobSpeed}. */
+export type JobSpeed = typeof JobSpeed.Type;
 
 /** A browser cookie, with what is needed to keep it on its own domain. */
 export const Cookie = Schema.Struct({

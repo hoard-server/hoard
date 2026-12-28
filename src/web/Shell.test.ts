@@ -493,6 +493,27 @@ describe("Shell: the speed card", () => {
       }),
     ));
 
+  test("the details panel's place and size are kept for the next visit", () =>
+    run({ jobs: EVERY_STATE }, (server) =>
+      Effect.gen(function* () {
+        const details = role("region", { name: "Download details" });
+        const page = yield* mountShell(DEFAULT_PREFS);
+        yield* eventually(page.expect(button("Details panel")).toExist());
+        yield* page.expect(details).toBeAbsent();
+        yield* page.click(button("Details panel"));
+        yield* page.keydown(role("separator", { name: "Resize the details" }), "ArrowUp");
+        const kept = { ...DEFAULT_PREFS.details, open: true, height: 312 };
+        yield* eventually(
+          Effect.sync(() => expect(server.state.prefs.at(-1)?.details).toEqual(kept)),
+        );
+        const again = yield* mountShell({ ...DEFAULT_PREFS, details: kept });
+        yield* eventually(again.expect(details).toExist());
+        yield* again
+          .expect(role("separator", { name: "Resize the details" }))
+          .toHaveAttribute("aria-valuenow", "312");
+      }),
+    ));
+
   test("the stored choices win over the ones a history entry was left with, after a reload", () => {
     // The app and the shell keep nothing in history; the pages in them do.
     expect(AppNoDeps.definition.restore).toBe(false);

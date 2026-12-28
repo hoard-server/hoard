@@ -15,7 +15,10 @@ import { jobName } from "../../shared/parts.ts";
 import { isSignedOut } from "../../shared/request.ts";
 import { GetSettings } from "../../settings/queries/GetSettings.ts";
 import { SettingsApi } from "../../settings/services/SettingsApi.ts";
+import { dialogActions, modalDialog } from "../../../ui/Dialog.ts";
+import { button } from "../../../ui/IconButton.ts";
 import { panel, PHONE, topBar, viewHeader } from "../../shell/Panel.ts";
+import { DEFAULT_DETAILS, DetailsLayout } from "../../shell/Preferences.ts";
 import {
   askRemoval,
   confirmedBatch,
@@ -44,7 +47,6 @@ import {
   totalSpeed,
 } from "../list.ts";
 import { LIST_SHORTCUTS, listKey } from "../listKeys.ts";
-import { GetJobLog } from "../queries/GetJobLog.ts";
 import { ListJobs } from "../queries/ListJobs.ts";
 import {
   anchorIn,
@@ -64,13 +66,13 @@ import { banners } from "../views/Banners.ts";
 import { type BulkFacts, clearListButton, selectionBar } from "../views/BulkActions.ts";
 import { categoryDialog } from "../views/CategoryDialog.ts";
 import { compactSort } from "../views/CompactSort.ts";
-import { detailsDialog } from "../views/DetailsDialog.ts";
 import { removeDialog } from "../views/RemoveDialog.ts";
 import { listContent, listFacts, listStatus } from "../views/ListBody.ts";
 import { listMenu, menuShown } from "../views/PointerMenu.ts";
 import { RowRef } from "../views/Row.ts";
 import { AddButtonRef, addFab, SearchRef, topBarItems } from "../views/TopBar.ts";
 import { AddForm } from "./AddForm.ts";
+import { Details } from "./Details.ts";
 import {
   BatchDeadline,
   DownloadsEvents,
@@ -78,6 +80,7 @@ import {
   failedOutcome,
   INITIAL,
   Model,
+  panelLayout,
   pointerMenuId,
   restoreDownloads,
 } from "./model.ts";
@@ -91,6 +94,14 @@ const focusAdd = HtmlCommand.focus(AddButtonRef, () => DownloadsMessage.FocusedA
 
 /** Focuses the search field. */
 const focusSearch = HtmlCommand.focus(SearchRef, () => DownloadsMessage.FocusedSearch());
+
+/** The header's button for the details panel. */
+const DetailsToggleRef = Html.ref("DetailsToggle", "button");
+
+/** Focuses that button, once the panel that had the focus is gone. */
+const focusDetailsToggle = HtmlCommand.focus(DetailsToggleRef, () =>
+  DownloadsMessage.FocusedDetailsToggle(),
+);
 
 /** Brings a row the keyboard moved to into sight. */
 const scrollToRow = (id: string) =>
@@ -140,13 +151,14 @@ const lostSession = (result: AsyncResult.AsyncResult<unknown, ApiError>) =>
     ? DownloadsMessage.LostSession()
     : undefined;
 
-/** The downloads page, without its Layers, for tests. */
-export const DownloadsNoDeps = Html.component({
+const DownloadsDef = Html.component({
   name: "Downloads",
   props: Schema.Struct({
     route: DownloadsRoute,
     /** The speed card is hidden: the status bar shows the total speed instead. */
     speedInStatus: Schema.optional(Schema.Boolean),
+    /** The details panel as this browser keeps it; without it the page keeps its own. */
+    details: Schema.optional(DetailsLayout),
   }),
   model: Model,
   message: DownloadsMessage,
@@ -157,17 +169,34 @@ export const DownloadsNoDeps = Html.component({
     categories: { query: ListCategories, args: () => ({}), onChange: lostSession },
     // The status bar shows the speed limit.
     settings: { query: GetSettings, args: () => ({}) },
-    // Asked for only while the details of a job are open.
-    log: {
-      query: GetJobLog,
-      args: ({ model }) => (model.detailsOf === null ? undefined : { id: model.detailsOf }),
-      // Another download's log would pass for this one's while this one loads.
-      dropPrevious: true,
-    },
   },
   restore: restoreDownloads,
-}).make({
-  init: () => INITIAL,
+});
+
+/** Lays the details panel out, and tells the page's parent, which keeps it for the next visit. */
+const layOutDetails = (layout: DetailsLayout) =>
+  DownloadsDef.update(($) =>
+    $.evolve({ details: () => layout }).emit(DownloadsEvents.ChangedDetails({ layout })),
+  );
+
+/** Shows a download's details: a phone's dialog, or the panel, with its row selected and in sight. */
+const showDetails = (id: string) =>
+  DownloadsDef.update(($) => {
+    if ($.model.compact) return $.evolve({ detailsOf: id, menuFor: null });
+    const next = $.evolve({
+      menuFor: null,
+      cursor: id,
+      anchor: id,
+      selected: (selected) => (selected.includes(id) ? selected : [id]),
+    }).run(scrollToRow(id));
+    return panelLayout($).open
+      ? next
+      : $.combine(() => next, layOutDetails({ ...panelLayout($), open: true }));
+  });
+
+/** The downloads page, without its Layers, for tests. */
+export const DownloadsNoDeps = DownloadsDef.make({
+  init: ($) => ({ ...INITIAL, details: $.props.details ?? DEFAULT_DETAILS }),
   update: {
     ClickedAdd: ($) => $.evolve({ addOpen: true }),
     PressedAdd: ($) => $.evolve({ addOpen: true }),
@@ -245,6 +274,10 @@ export const DownloadsNoDeps = Html.component({
       $.model.confirming === null
         ? $.model
         : $.evolve({ confirming: { ...$.model.confirming, deleteFiles: checked } }),
+    ToggledIncludeUnfinished: ($, { checked }) =>
+      $.model.confirming === null
+        ? $.model
+        : $.evolve({ confirming: { ...$.model.confirming, includeUnfinished: checked } }),
     ClosedRemoveDialog: ($) =>
       $.model.confirming === null ? $.model : $.evolve({ confirming: null }),
     ConfirmedRemove: ($) => {
@@ -366,7 +399,7 @@ export const DownloadsNoDeps = Html.component({
     PressedDetails: ($) => {
       const ticked = tickedOf(displayed($), $.model.selected);
       const job = ticked.find(({ id }) => id === $.model.cursor) ?? ticked[0];
-      return job === undefined ? $.model : $.evolve({ detailsOf: job.id, menuFor: null });
+      return job === undefined ? $.model : $.combine(showDetails(job.id));
     },
     // Pauses what runs or waits; with nothing to pause, resumes.
     PressedRun: ($) => {
@@ -424,7 +457,15 @@ export const DownloadsNoDeps = Html.component({
     // Selection mode is a phone's: a wide window always shows the tick boxes.
     // A hold started on a phone layout ends with it: its late timer then finds no press.
     ChangedLayout: ($, { compact }) =>
-      $.evolve({ compact, searchOpen: false, selecting: (on) => on && compact, pressing: null }),
+      $.evolve({
+        compact,
+        detailsOf: null,
+        searchOpen: false,
+        selecting: (on) => on && compact,
+        pressing: null,
+        // A phone's empty search field is gone, and a field taken away may not say it lost the focus.
+        searching: (on) => on && !(compact && $.model.query === ""),
+      }),
     ClickedSelect: ($) =>
       $.model.selecting
         ? $.evolve({ selecting: false, selected: [] })
@@ -448,14 +489,23 @@ export const DownloadsNoDeps = Html.component({
     ClearedSelection: ($) => $.evolve({ selected: [], selecting: false }),
     PressedSearch: ($) => $.evolve({ searchOpen: $.model.compact }).run(focusSearch),
     FocusedSearch: ($) => $.model,
+    FocusedField: ($, { focused }) => $.evolve({ searching: focused }),
     ToggledMenu: ($, { id, open }) =>
       open
         ? $.evolve({ menuFor: id })
         : $.model.menuFor === id
           ? $.evolve({ menuFor: null })
           : $.model,
-    ClickedDetails: ($, { id }) => $.evolve({ detailsOf: id, menuFor: null }),
-    ClosedDetails: ($) => ($.model.detailsOf === null ? $.model : $.evolve({ detailsOf: null })),
+    ClickedDetails: ($, { id }) => $.combine(showDetails(id)),
+    ClosedDetails: ($) =>
+      $.combine(layOutDetails({ ...panelLayout($), open: false })).run(focusDetailsToggle),
+    // The dialog gives the focus back by itself.
+    ClosedDetailsDialog: ($) =>
+      $.model.detailsOf === null ? $.model : $.evolve({ detailsOf: null }),
+    ClickedDetailsPanel: ($) =>
+      $.combine(layOutDetails({ ...panelLayout($), open: !panelLayout($).open })),
+    ChangedDetailsLayout: ($, { layout }) => $.combine(layOutDetails(layout)),
+    FocusedDetailsToggle: ($) => $.model,
     ClickedCategory: ($, { id }) => {
       const job = jobsOf($.queries.jobs).find((one) => one.id === id);
       return job === undefined
@@ -505,11 +555,13 @@ export const DownloadsNoDeps = Html.component({
         Stream.map((now) => DownloadsMessage.Ticked({ now })),
       ),
     ),
-    // `n` adds, `/` and Ctrl+K (Cmd+K on a Mac) search. Typing in a field types.
+    // `n` adds, and Ctrl+F (Cmd+F on a Mac) searches the list. Pressed again in the search
+    // field it is the browser's own find. Typing in a field types.
     HtmlSubscription.keySequences([
       ...(model.addOpen ? [] : [{ key: "n", message: DownloadsMessage.PressedAdd() }]),
-      { key: "/", message: DownloadsMessage.PressedSearch() },
-      { key: "k", mod: true, whileTyping: true, message: DownloadsMessage.PressedSearch() },
+      ...(model.searching
+        ? []
+        : [{ key: "f", mod: true, whileTyping: true, message: DownloadsMessage.PressedSearch() }]),
     ]),
     HtmlSubscription.onMediaQuery(PHONE, (compact) => DownloadsMessage.ChangedLayout({ compact })),
     // A bulk action's deadline, keyed on its id: a new batch starts a new one, and a
@@ -529,6 +581,7 @@ export const DownloadsNoDeps = Html.component({
   ],
   view: (h, model) => {
     const route = h.props.route;
+    const panelShown = panelLayout({ model, props: h.props });
     // None until the keys have loaded, so no job is marked as from a deleted key meanwhile.
     const keys = AsyncResult.value(h.queries.keys);
     const limit = Option.getOrNull(
@@ -547,6 +600,27 @@ export const DownloadsNoDeps = Html.component({
     const keyed = !model.compact && shown.length > 0 && !menuShown(model, bulk);
     const query = model.query.trim();
     const fab = model.compact && !model.selecting && !model.addOpen && model.confirming === null;
+
+    /** The details of a download, in the panel laid out by `layout` or in a phone's dialog. */
+    const details = (id: string | null, layout: DetailsLayout | null) => {
+      const job = facts.all.find((one) => one.id === id);
+      return Details(h, {
+        key: "details",
+        props: {
+          job: job ?? null,
+          gone: id !== null && job === undefined,
+          category: categories?.find((one) => one.id === job?.category)?.name ?? null,
+          source: job === undefined ? null : sourceLabel(job, keys),
+          layout,
+        },
+        onEmit: {
+          Closed: () => DownloadsMessage.ClosedDetails(),
+          ChangedLayout: ({ layout }) => DownloadsMessage.ChangedDetailsLayout({ layout }),
+          CopiedLink: ({ url, name }) => DownloadsMessage.ClickedCopyLink({ url, name }),
+          LostSession: () => DownloadsMessage.LostSession(),
+        },
+      });
+    };
 
     return panel(
       h,
@@ -569,50 +643,66 @@ export const DownloadsNoDeps = Html.component({
               .class("text-sm font-medium text-slate-600 tabular-nums dark:text-slate-300")
               .children(`${ticked.length} selected`),
         compactSort(h, model, route),
+        model.compact
+          ? null
+          : button(h, {
+              kind: "icon",
+              ghost: true,
+              key: "details-panel",
+              ref: DetailsToggleRef,
+              label: "Details panel",
+              icon: "panelBottom",
+              pressed: panelShown.open,
+              onClick: DownloadsMessage.ClickedDetailsPanel(),
+            }),
         // A phone keeps it in the top bar's More menu.
         model.compact || Option.isNone(jobs) ? null : clearListButton(h, bulk),
       ),
-      h.div
-        .class("list-scroller", fab && "has-fab")
-        .attrs({
-          role: "region",
-          "aria-label": info.title,
-          tabindex: "0",
-          "aria-busy": Option.isNone(jobs) ? "true" : undefined,
-          "aria-keyshortcuts": keyed ? LIST_SHORTCUTS : undefined,
-        })
-        .on("keydown", (pressed) => (keyed ? listKey(ticked.length)(pressed) : undefined), {
-          preventDefault: true,
-        })
-        // The menu key; a right click beside the rows keeps the browser's menu.
-        .on(
-          "contextmenu",
-          ({ button }) =>
-            keyed && button !== 2 && ticked.length > 0
-              ? DownloadsMessage.PressedMenuKey({ id: null })
-              : undefined,
-          { preventDefault: true },
-        )
-        .children(
-          // A hairline that shows under the header once the list has scrolled.
-          h.div.class("scroll-edge").attr("aria-hidden", "true"),
-          // Its buttons keep their own keys.
-          h.div
-            .class("contents")
-            .on("keydown", () => undefined)
-            .children(banners(h, model, facts.unreachable)),
-          listContent(
-            h,
-            facts,
-            model,
-            route,
-            keys,
-            (id) =>
-              h.isRunning(ControlJob, { id }) ||
-              h.isRunning(RemoveJob, { id }) ||
-              h.isRunning(SetCategory, { id }),
+      h.div.class("split").children(
+        h.div
+          .key("list")
+          .class("list-scroller", fab && "has-fab")
+          .attrs({
+            role: "region",
+            "aria-label": info.title,
+            tabindex: "0",
+            "aria-busy": Option.isNone(jobs) ? "true" : undefined,
+            "aria-keyshortcuts": keyed ? LIST_SHORTCUTS : undefined,
+          })
+          .on("keydown", (pressed) => (keyed ? listKey(ticked.length)(pressed) : undefined), {
+            preventDefault: true,
+          })
+          // The menu key; a right click beside the rows keeps the browser's menu.
+          .on(
+            "contextmenu",
+            ({ button }) =>
+              keyed && button !== 2 && ticked.length > 0
+                ? DownloadsMessage.PressedMenuKey({ id: null })
+                : undefined,
+            { preventDefault: true },
+          )
+          .children(
+            // A hairline that shows under the header once the list has scrolled.
+            h.div.class("scroll-edge").attr("aria-hidden", "true"),
+            // Its buttons keep their own keys.
+            h.div
+              .class("contents")
+              .on("keydown", () => undefined)
+              .children(banners(h, model, facts.unreachable)),
+            listContent(
+              h,
+              facts,
+              model,
+              route,
+              keys,
+              (id) =>
+                h.isRunning(ControlJob, { id }) ||
+                h.isRunning(RemoveJob, { id }) ||
+                h.isRunning(SetCategory, { id }),
+            ),
           ),
-        ),
+        !model.compact && panelShown.open ? details(model.cursor, panelShown) : null,
+      ),
       model.compact && (model.selecting || ticked.length > 0)
         ? selectionBar(h, model, bulk)
         : listStatus(h, facts.all, facts.updatedAt, {
@@ -638,12 +728,23 @@ export const DownloadsNoDeps = Html.component({
       }),
       model.compact ? null : listMenu(h, model, facts.all, route, bulk),
       removeDialog(h, model.confirming),
-      detailsDialog(h, model.detailsOf, {
-        jobs: facts.all,
-        categories,
-        log: h.queries.log,
-        sourceOf: (job) => sourceLabel(job, keys),
-      }),
+      modalDialog(h, {
+        titleId: h.id("details-title"),
+        title: "Download details",
+        open: model.detailsOf !== null,
+        onClose: DownloadsMessage.ClosedDetailsDialog(),
+        className: "details-dialog",
+      }).children(
+        model.detailsOf === null ? null : details(model.detailsOf, null),
+        dialogActions(h).children(
+          button(h, {
+            kind: "text",
+            tone: "primary",
+            label: "Done",
+            onClick: DownloadsMessage.ClosedDetailsDialog(),
+          }),
+        ),
+      ),
       categoryDialog(
         h,
         model.categorizing,
@@ -663,7 +764,6 @@ export const Downloads = DownloadsNoDeps.pipe(
   Component.provide(
     Layer.mergeAll(
       ListJobs.layer,
-      GetJobLog.layer,
       ControlJob.layer,
       MoveJob.layer,
       RemoveJob.layer,

@@ -100,8 +100,9 @@ streams close, at once when the dashboard deletes it, within 5 s from the comman
   unless you add `?deleteFile=true`. See "Removing jobs" below.
 - Move a waiting download in the queue: `POST /api/jobs/<id>/move` with `{"before":"<other id>"}`,
   or `{"before":null}` for the end. See "The queue" below.
-- What happened to a download: click its name, or **Details…** in its menu, for its facts and its
-  log (its newest 200 entries, deleted with it), or `GET /api/jobs/<id>/log`.
+- What happened to a download: click its name, or **Details…** in its menu, for its facts, its
+  speed and its log (its newest 200 entries), or `GET /api/jobs/<id>/log` and
+  `GET /api/jobs/<id>/speed`. Both are deleted with it.
 - Download speed limit and how many downloads run at once: the dashboard's
   **Settings → Speed & queue**, or the admin's session through `GET`/`PATCH /api/settings`.
 - Hosts on a private address need `ALLOWED_HOSTS`, and the Docker specifics are in
@@ -122,8 +123,8 @@ There is no cancelled state any more: Remove takes a job off the list, and the `
 is gone. Jobs cancelled with an earlier release are deleted when the database migrates (their
 partial files were deleted when they were cancelled).
 
-In the dashboard, Remove is in each row's menu and in With selected; Clear list… removes every
-job the view shows. Each asks first, with "Also delete the file(s) from the server" unticked,
+In the dashboard, Remove is in each row's menu and in With selected; Clear list… removes what is
+finished or failed in the view, and the rest too if you tick its box. Each asks first, with "Also delete the file(s) from the server" unticked,
 and the report afterwards counts what happened to the files.
 
 File handling works as in other download managers. Two downloads never share a file name: when
@@ -232,9 +233,25 @@ itself on the first start.
 ## The downloads list
 
 With a mouse, a click selects a download, Ctrl (Cmd on a Mac) adds one and Shift takes all between.
-Two clicks open its details, and a right click opens its menu, or that of all that are selected. The
-details, and the extension's progress window, show the file as 400 small blocks that turn green where
-they have arrived. A stream fills from the start, as its parts are not known.
+Two clicks open its details, and a right click opens its menu, or that of all that are selected.
+
+The details are a panel under the list that follows what is selected. Drag its top edge, or move it
+with the arrow keys, to resize it; a wide window can have it at the right instead. The browser keeps
+its place and size. On a phone they are a dialog. The tabs:
+
+- **General**: size, category, folder, address and what went wrong.
+- **Progress**: the file as 400 small blocks that turn green where they have arrived, as in the
+  extension's progress window. A stream fills from the start, as its parts are not known.
+- **Speed**: a graph of the speed over the time it was downloading, with the average and the highest.
+  It has at most 300 points, further apart for a longer download. Very short downloads, and those
+  made before Hoard kept speeds, have none.
+- **Log**: what happened, newest first.
+
+**Clear list…** takes what is finished or failed out of the list. What waits, runs or is paused stays,
+unless you tick the box that stops and removes it too. Finished files stay on the server unless you
+tick the box that deletes them.
+
+Ctrl+F (Cmd+F on a Mac) goes to the search field. Pressed again there, it opens the browser's own find.
 
 | Key in the list     | What it does                                      |
 | ------------------- | ------------------------------------------------- |

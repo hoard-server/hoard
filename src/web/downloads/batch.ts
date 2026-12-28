@@ -4,7 +4,7 @@
  * deadline, and the report. Pure, so the page's handlers stay one or two lines
  * and the tests need no page.
  */
-import type { Job, RemovedFile } from "../../domain/Job.ts";
+import { isFinished, type Job, type RemovedFile } from "../../domain/Job.ts";
 import { jobName } from "../shared/parts.ts";
 import type { Batch, BatchReport, Model, Outcome, Removal, Target } from "./components/model.ts";
 import { allows, type JobAction, plural } from "./list.ts";
@@ -246,26 +246,37 @@ export const askRemoval = (
           ids: jobs.map((job) => job.id),
           names: jobs.map(jobName),
           finishedIds: jobs.filter((job) => job.state === "done").map((job) => job.id),
+          unfinishedIds: jobs.filter((job) => !isFinished(job.state)).map((job) => job.id),
+          includeUnfinished: false,
           scope,
           deleteFiles: false,
         },
       };
 
 /**
+ * The ids a removal takes: all of them, but Clear list leaves the ones that
+ * were unfinished when asked, unless the person ticked them in.
+ */
+export const goingIds = (removal: Removal): ReadonlyArray<string> =>
+  removal.scope !== "view" || removal.includeUnfinished
+    ? removal.ids
+    : removal.ids.filter((id) => !removal.unfinishedIds.includes(id));
+
+/**
  * The confirmed bulk removal's batch: its targets stay with the action until
  * each has answered. With the box ticked it deletes the files of the jobs
- * that were finished when asked, and no other. `null` while another bulk
- * action still waits.
+ * that were finished when asked, and no other. `null` with nothing to
+ * remove, or while another bulk action still waits.
  */
 export const confirmedBatch = (
   model: Model,
   removal: Removal,
 ): ReturnType<typeof startBatch> | null =>
-  model.batch !== null
+  model.batch !== null || goingIds(removal).length === 0
     ? null
     : startBatch(
         { ...model, confirming: null },
         "remove",
-        removal.ids.map((id, index) => ({ id, name: removal.names[index] ?? id })),
+        goingIds(removal).map((id) => ({ id, name: removal.names[removal.ids.indexOf(id)] ?? id })),
         removal.deleteFiles ? removal.finishedIds : [],
       );

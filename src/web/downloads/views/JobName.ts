@@ -1,5 +1,5 @@
 /** A download's name on one line, which scrolls to its end when it does not fit. */
-import type { H } from "../components/model.ts";
+import type { Html } from "effect/ui/html";
 
 /** Seconds a scroll takes for each character, so a longer name doesn't run faster. */
 const SECONDS_PER_CHARACTER = 0.055;
@@ -10,7 +10,7 @@ const SECONDS_PER_CHARACTER = 0.055;
  * while its row is pointed at or focused; with `data-moving` it always does.
  * The whole name stays in the page for find, copy and screen readers.
  */
-export const scrollingName = (h: H, name: string) =>
+export const scrollingName = <M>(h: Html.H<M>, name: string) =>
   h.span
     .class("marquee-text")
     .style({ "--marquee-duration": `${Math.max(3, name.length * SECONDS_PER_CHARACTER)}s` })

@@ -3,7 +3,7 @@ import { Html } from "effect/ui/html";
 
 import { button } from "../../../ui/IconButton.ts";
 import { brandMark } from "../../shared/parts.ts";
-import { searchField, separator } from "../../shell/Panel.ts";
+import { SEARCH_SHORTCUT, searchField, separator } from "../../shell/Panel.ts";
 import { DownloadsMessage, type H, type Model } from "../components/model.ts";
 import {
   type BulkFacts,
@@ -20,7 +20,7 @@ import {
  */
 export const AddButtonRef = Html.ref("AddButton", "button");
 
-/** The search field, for the `/` and Ctrl+K shortcuts. */
+/** The search field, for the Ctrl+F shortcut. */
 export const SearchRef = Html.ref("Search", "input");
 
 /** What opens the add dialog, as a button with words or a phone's filled icon. */
@@ -46,6 +46,7 @@ export const topBarItems = (h: H, model: Model, facts: BulkFacts, refreshing: bo
     value: model.query,
     onInput: (value) => DownloadsMessage.ChangedQuery({ value }),
     ref: SearchRef,
+    onFocus: (focused) => DownloadsMessage.FocusedField({ focused }),
   });
   if (!model.compact) {
     return [
@@ -87,7 +88,7 @@ export const topBarItems = (h: H, model: Model, facts: BulkFacts, refreshing: bo
       key: "open-search",
       label: "Search downloads",
       icon: "search",
-      attrs: { "aria-keyshortcuts": "/ Control+K Meta+K" },
+      attrs: { "aria-keyshortcuts": SEARCH_SHORTCUT },
       onClick: DownloadsMessage.ClickedSearch(),
     }),
     button(h, {

@@ -98,11 +98,16 @@ export interface SearchOptions<M> {
   readonly onInput: (value: string) => M;
   /** Names the input, so a shortcut can focus it. */
   readonly ref: Renderer.Ref<HTMLInputElement>;
+  /** It got the focus, or lost it. */
+  readonly onFocus: (focused: boolean) => M;
 }
+
+/** The search shortcut, as `aria-keyshortcuts` names it. */
+export const SEARCH_SHORTCUT = "Control+F Meta+F";
 
 /**
  * The search field at the right of the top bar, inside a `search` landmark,
- * with its `/` shortcut shown. Filtering happens as the person types.
+ * with its Ctrl+F shortcut shown. Filtering happens as the person types.
  */
 export const searchField = <M>(h: Html.H<M>, options: SearchOptions<M>) =>
   h.search.class("search-field").children(
@@ -120,9 +125,11 @@ export const searchField = <M>(h: Html.H<M>, options: SearchOptions<M>) =>
         autocomplete: "off",
         spellcheck: "false",
         enterkeyhint: "search",
-        "aria-keyshortcuts": "/ Control+K Meta+K",
+        "aria-keyshortcuts": SEARCH_SHORTCUT,
       })
       .value(options.value)
-      .on("input", ({ value }) => options.onInput(value)),
-    h.kbd.class("search-kbd").attr("aria-hidden", "true").children("/"),
+      .on("input", ({ value }) => options.onInput(value))
+      .on("focus", () => options.onFocus(true))
+      .on("blur", () => options.onFocus(false)),
+    h.kbd.class("search-kbd").attr("aria-hidden", "true").children("Ctrl+F"),
   );

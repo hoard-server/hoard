@@ -49,6 +49,7 @@ const oneJob = (state: JobState) => {
         create: () => unused,
         get: () => Effect.succeed(job),
         log: () => Effect.succeed([]),
+        speed: () => unused,
         list: Effect.succeed([job]),
         pause: () => unused,
         resume: () => unused,

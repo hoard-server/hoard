@@ -9,6 +9,7 @@ import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { Job, RemovedFile } from "../../../domain/Job.ts";
+import { DEFAULT_DETAILS, DetailsLayout } from "../../shell/Preferences.ts";
 import { SortDirection, SortKey } from "../sort.ts";
 
 /** A change of state the user can ask for. */
@@ -84,6 +85,10 @@ export const Removal = Schema.Struct({
    * having a file, and the only ones whose file the checkbox deletes.
    */
   finishedIds: Schema.Array(Schema.String),
+  /** The ones still waiting, running or paused when the question was asked. */
+  unfinishedIds: Schema.Array(Schema.String),
+  /** Clear list also stops and removes those: unticked until the person ticks it. */
+  includeUnfinished: Schema.Boolean,
   scope: Schema.Literals(["row", "selected", "view"]),
   /** "Also delete the files from the server": unticked until the person ticks it. */
   deleteFiles: Schema.Boolean,
@@ -135,6 +140,7 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
   ClickedRemoveSelected: {},
   ClickedClearList: {},
   ToggledDeleteFiles: { checked: Schema.Boolean },
+  ToggledIncludeUnfinished: { checked: Schema.Boolean },
   ClosedRemoveDialog: {},
   ConfirmedRemove: {},
   /** `batch` is the bulk action that sent the request, or `null` for a single row's. */
@@ -182,11 +188,21 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
   PressedSearch: {},
   PressedAdd: {},
   FocusedSearch: {},
+  /** The search field got the focus, or lost it. */
+  FocusedField: { focused: Schema.Boolean },
   FocusedAdd: {},
   ToggledMenu: { id: Schema.String, open: Schema.Boolean },
   /** A row's name, or Details… in its menu. */
   ClickedDetails: { id: Schema.String },
+  /** The details panel was closed by its button. */
   ClosedDetails: {},
+  /** A phone's details dialog closed; it may say so only after the window has become wide. */
+  ClosedDetailsDialog: {},
+  /** The header's button that shows or hides the details panel. */
+  ClickedDetailsPanel: {},
+  /** The panel was moved to another side, or resized. */
+  ChangedDetailsLayout: { layout: DetailsLayout },
+  FocusedDetailsToggle: {},
   /** Category…, in a row's menu. */
   ClickedCategory: { id: Schema.String },
   /** A category picked in the dialog, not saved yet. */
@@ -221,7 +237,12 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
 export type DownloadsMessage = typeof DownloadsMessage.Type;
 
 /** What the page tells its parent. */
-export const DownloadsEvents = UiSchema.TaggedEnum({ LostSession: {}, OpenedNavigation: {} });
+export const DownloadsEvents = UiSchema.TaggedEnum({
+  LostSession: {},
+  OpenedNavigation: {},
+  /** The details panel was opened, closed, moved or resized: kept for the next visit. */
+  ChangedDetails: { layout: DetailsLayout },
+});
 
 /** The downloads page's Model. Fetched jobs live in the query, never here. */
 export const Model = Schema.Struct({
@@ -236,8 +257,10 @@ export const Model = Schema.Struct({
   confirming: Schema.NullOr(Removal),
   /** The job whose category is being changed, and the one picked for it. */
   categorizing: Schema.NullOr(Schema.Struct({ id: Schema.String, category: Schema.String })),
-  /** The job whose details are shown. */
+  /** On a phone, the job whose details dialog is open. */
   detailsOf: Schema.NullOr(Schema.String),
+  /** Elsewhere, the details panel: it follows the cursor while open. {@link panelLayout} reads it. */
+  details: DetailsLayout,
   /** A bulk action in flight: its targets, and each result as it comes back. */
   batch: Schema.NullOr(Batch),
   /** What the last bulk action came to, until the next action. */
@@ -257,6 +280,8 @@ export const Model = Schema.Struct({
   pointerMenu: Schema.Struct({ x: Schema.Finite, y: Schema.Finite, count: Schema.Finite }),
   /** What is typed in the search field. */
   query: Schema.String,
+  /** The search field has the focus: Ctrl+F is then left to the browser's own find. */
+  searching: Schema.Boolean,
   /** The job just added, briefly highlighted. */
   highlight: Schema.NullOr(Schema.String),
   /** Epoch milliseconds, for relative times; set by the clock subscription. */
@@ -298,6 +323,7 @@ export const INITIAL: Model = {
   confirming: null,
   categorizing: null,
   detailsOf: null,
+  details: DEFAULT_DETAILS,
   batch: null,
   report: null,
   batchCount: 0,
@@ -308,6 +334,7 @@ export const INITIAL: Model = {
   menuFor: null,
   pointerMenu: { x: 0, y: 0, count: 0 },
   query: "",
+  searching: false,
   highlight: null,
   now: 0,
   compact: false,
@@ -329,6 +356,7 @@ export const restoreDownloads = (model: Model): Model => ({
   confirming: null,
   categorizing: null,
   detailsOf: null,
+  searching: false,
   menuFor: null,
   announcement: "",
   pressing: null,
@@ -336,3 +364,15 @@ export const restoreDownloads = (model: Model): Model => ({
   batch: null,
   trackingEnded: model.trackingEnded || model.batch !== null,
 });
+
+/**
+ * How the details panel is laid out. The page's parent keeps the choice, so
+ * what it says comes first: a Model that Back brings back may hold an old one.
+ */
+export const panelLayout = ({
+  model,
+  props,
+}: {
+  readonly model: Pick<Model, "details">;
+  readonly props: { readonly details?: DetailsLayout | undefined };
+}): DetailsLayout => props.details ?? model.details;
