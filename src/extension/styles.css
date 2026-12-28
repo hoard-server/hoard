@@ -18,3 +18,82 @@ body {
   font-family: var(--font-sans);
   font-size: 100%;
 }
+
+/*
+ * The blocks of a wait. Each is a grey cell with a green one on top, which
+ * comes and goes in a wave from the top left corner.
+ */
+.loading-field {
+  display: grid;
+  grid-template-columns: repeat(9, 1rem);
+  gap: 0.25rem;
+  margin-block-end: 1.375rem;
+
+  & > span {
+    position: relative;
+    block-size: 1rem;
+    border: 1px solid light-dark(#cbd5e1, #334155);
+    border-radius: 0.21875rem;
+    background: light-dark(#e8eef4, #1e293b);
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border: 1px solid light-dark(#047857, #059669);
+      border-radius: inherit;
+      background: light-dark(#10b981, #34d399);
+      opacity: 0;
+      animation: loading-fill 2.6s ease-in-out infinite;
+      animation-delay: calc(var(--wave) * 95ms);
+    }
+  }
+
+  /* Nothing happens to it yet: it only breathes, from the middle out. */
+  [data-loading="in-line"] & > span::after {
+    animation: loading-breathe 3.2s ease-in-out infinite;
+    animation-delay: calc(var(--aside) * 160ms);
+  }
+
+  /* Slower, never still: a still one would read as stuck. */
+  @media (prefers-reduced-motion: reduce) {
+    & > span::after,
+    [data-loading="in-line"] & > span::after {
+      animation: loading-breathe 6s ease-in-out infinite;
+    }
+  }
+
+  @media (forced-colors: active) {
+    & > span::after {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+  }
+}
+
+@keyframes loading-fill {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  16%,
+  50% {
+    opacity: 1;
+    transform: none;
+  }
+  72%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+@keyframes loading-breathe {
+  0%,
+  100% {
+    opacity: 0.08;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}

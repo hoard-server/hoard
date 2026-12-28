@@ -18,6 +18,8 @@ export const TAKE_FIELDS = {
   /** `null` until chosen: see {@link defaultHeight}. */
   height: Schema.NullOr(Schema.Finite),
   subtitles: Schema.Array(SubtitleChoice),
+  /** The list of subtitles is open. */
+  picking: Schema.Boolean,
   /** A category's id; `null` until chosen: see {@link categoryOf}. */
   category: Schema.NullOr(Schema.String),
 } as const;
@@ -30,6 +32,7 @@ export const NO_CHOICES: TakeChoices = {
   kind: null,
   height: null,
   subtitles: [],
+  picking: false,
   category: null,
 };
 

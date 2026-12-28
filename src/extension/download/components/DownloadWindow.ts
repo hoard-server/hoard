@@ -12,12 +12,19 @@ import { JobProgress } from "./JobProgress.ts";
 /** Facts the window reacts to. */
 export const WindowMessage = UiSchema.TaggedEnum({
   AddedDownload: { jobId: Schema.String, notice: Schema.NullOr(Schema.String) },
+  /** The link this window is for is being downloaded already. */
+  FoundRunning: { jobId: Schema.String },
+  /** It is to be downloaded once more all the same. */
+  AskedAgain: {},
   CompletedFocusStep: {},
   ClickedOpenDashboard: {},
 });
 
 /** The part of the window that changes between steps. */
 const Step = Html.ref("Step", "main");
+
+/** Moves the focus to the step that replaced the one it was in. */
+const focusStep = HtmlCommand.focus(Step, () => WindowMessage.CompletedFocusStep());
 
 /** Which step a window shows is read from its address. */
 export const windowProps = (search: string) => {
@@ -44,16 +51,26 @@ export const DownloadWindow = Html.component({
     jobId: Schema.NullOr(Schema.String),
     /** What went wrong beside the download itself. */
     notice: Schema.NullOr(Schema.String),
+    /** The job was there before this window, which was opened to add its link again. */
+    already: Schema.Boolean,
+    /** Its link is to be added whatever is in the list. */
+    again: Schema.Boolean,
   }),
   message: WindowMessage,
 })
   .make({
-    init: ($) => ({ jobId: $.props.jobId, notice: $.props.notice }),
+    init: ($) => ({
+      jobId: $.props.jobId,
+      notice: $.props.notice,
+      already: false,
+      again: false,
+    }),
     update: {
       AddedDownload: ($, { jobId, notice }) =>
-        $.evolve({ jobId, notice }).run(
-          HtmlCommand.focus(Step, () => WindowMessage.CompletedFocusStep()),
-        ),
+        $.evolve({ jobId, notice, already: false }).run(focusStep),
+      FoundRunning: ($, { jobId }) => $.evolve({ jobId, already: true }).run(focusStep),
+      AskedAgain: ($) =>
+        $.evolve({ jobId: null, notice: null, already: false, again: true }).run(focusStep),
       CompletedFocusStep: ($) => $.model,
       ClickedOpenDashboard: ($) => $.run(OpenDashboard.make()),
     },
@@ -63,15 +80,20 @@ export const DownloadWindow = Html.component({
       return h.main
         .ref(Step)
         .attr("tabindex", "-1")
-        .class("min-h-screen w-full p-5 outline-none")
+        .class("flex min-h-screen w-full flex-col p-5 outline-none *:flex-1")
         .children(
           model.jobId !== null
-            ? JobProgress(h, { key: model.jobId, props: { id: model.jobId, notice: model.notice } })
+            ? JobProgress(h, {
+                key: model.jobId,
+                props: { id: model.jobId, notice: model.notice, already: model.already },
+                onEmit: { AskedAgain: () => WindowMessage.AskedAgain() },
+              })
             : pendingId !== null
               ? ConfirmDownload(h, {
-                  props: { pendingId },
+                  props: { pendingId, again: model.again },
                   onEmit: {
                     Added: ({ jobId, notice }) => WindowMessage.AddedDownload({ jobId, notice }),
+                    FoundRunning: ({ jobId }) => WindowMessage.FoundRunning({ jobId }),
                   },
                 })
               : h.section.children(

@@ -105,6 +105,8 @@ export interface Setup {
   readonly pauseUnreadable?: boolean;
   /** The address of the tab the popup is over; `null` for a tab without one. */
   readonly tabUrl?: string | null;
+  /** The title of that tab. */
+  readonly tabTitle?: string;
   /** The automatic features turned on. */
   readonly features?: Partial<Features>;
   /** Chrome cannot read the features. */
@@ -137,6 +139,7 @@ export const testBrowser = ({
   pauseFails = false,
   pauseUnreadable = false,
   tabUrl = "https://www.youtube.com/watch?v=abc",
+  tabTitle = "A concert - YouTube",
   features = {},
   featuresUnreadable = false,
   rules = DEFAULT_CAPTURE_RULES,
@@ -303,6 +306,7 @@ export const testBrowser = ({
           state.windows.push(id);
           return true;
         }),
+      page: Effect.sync(() => (tabUrl === null ? null : { url: tabUrl, title: tabTitle })),
       sendPage: Effect.sync(() => {
         if (tabUrl === null) return false;
         const id = `page-${state.windows.length + 1}`;

@@ -52,6 +52,8 @@ export const AddFormMessage = UiSchema.TaggedEnum({
   ChoseKind: { kind: Media.fields.kind },
   /** A height the page offers, or `null` for the best when it names none. */
   ChoseHeight: { height: Schema.NullOr(Schema.Finite) },
+  /** The list of subtitles opened or closed. */
+  ToggledPicking: { open: Schema.Boolean },
   ToggledSubtitle: { lang: Schema.String, auto: Schema.Boolean },
   ChoseCategory: { category: Schema.String },
   /** The download button on step 2. */

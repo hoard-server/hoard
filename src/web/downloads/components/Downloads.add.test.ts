@@ -95,6 +95,7 @@ describe("Downloads: adding a link", () => {
         yield* page.expect(Locator.attr("data-extension")).toHaveText(".mp4");
         yield* page.click(radio(/^2160p/));
         yield* page.expect(button("Download 2160p MKV")).toExist();
+        yield* page.click(role("button", { name: "Subtitles None" }));
         yield* page.click(role("checkbox", { name: "German (auto-generated)" }));
         yield* page.click(radio(/^720p/));
         yield* page.click(button("Download 720p MP4"));

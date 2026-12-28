@@ -564,10 +564,21 @@ export const DownloadsNoDeps = DownloadsDef.make({
     FailedCopyLink: ($) =>
       $.evolve({ announcement: "The browser refused the copy. Open the menu and try again." }),
     ClickedOpenNavigation: ($) => $.emit(DownloadsEvents.OpenedNavigation()),
+    // Out of the address again, so a reload shows the list as it is by then.
+    FollowedLink: ($, { id }) =>
+      $.combine(showDetails(id), ($) => $.run(patch($.props.route, { download: undefined }))),
     LostSession: ($) => $.emit(DownloadsEvents.LostSession()),
     Ticked: ($, { now }) => $.evolve({ now }),
   },
-  subscriptions: ({ model }) => [
+  subscriptions: ({ model, props, queries }) => [
+    // A link to one download waits for the list, which has its row.
+    ...(props.route.search.download === undefined || !AsyncResult.isSuccess(queries.jobs)
+      ? []
+      : [
+          Subscription.make("link", props.route.search.download, (id) =>
+            Stream.succeed(DownloadsMessage.FollowedLink({ id })),
+          ),
+        ]),
     // The relative times move on twice a minute.
     Subscription.make(
       "clock",

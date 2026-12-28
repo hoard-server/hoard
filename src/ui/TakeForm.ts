@@ -56,6 +56,10 @@ export interface TakeFormOptions<M> {
   readonly onKind: (kind: Media["kind"]) => M;
   readonly onHeight: (height: number | null) => M;
   readonly onSubtitle: (subtitle: SubtitleChoice) => M;
+  /** The list of subtitles is open. */
+  readonly picking: boolean;
+  /** The list opened or closed, by its button, a click elsewhere or Escape. */
+  readonly onPicking: (open: boolean) => M;
 }
 
 /** Automatic subtitle languages shown as they are; more are folded away. */
@@ -125,7 +129,13 @@ const chip = <M>(h: Html.H<M>, text: string, tone: "plain" | "good" | "warn" = "
 const hostOf = (url: string): string => URL.parse(url)?.hostname ?? url;
 
 /** The page's picture, title, channel, host and length. */
-const pageSummary = <M>(h: Html.H<M>, resolved: Resolved, url: string) =>
+const pageSummary = <M>(
+  h: Html.H<M>,
+  resolved: Resolved,
+  url: string,
+  /** What the download needs, once known. */
+  space: View.Input<M, never>,
+) =>
   h.div.class("flex min-w-0 items-start gap-3 @2xl:flex-col").children(
     resolved.thumbnail === null
       ? null
@@ -165,6 +175,7 @@ const pageSummary = <M>(h: Html.H<M>, resolved: Resolved, url: string) =>
         : h.p
             .class(resolved.thumbnail === null ? `${HINT} tabular-nums` : "sr-only")
             .children(`Length ${clockDuration(resolved.durationSeconds)}`),
+      space,
     ),
   );
 
@@ -242,7 +253,7 @@ const qualityChoice = <M>(
           }),
         );
   return group(h, "quality", "Quality", tall ? hint : undefined).children(
-    h.div.class("-mx-2 grid gap-0.5").children(rows),
+    h.div.class("-mx-2 grid gap-0.5 @xl:grid-cols-2").children(rows),
     tall
       ? h.p
           .class(`text-xs ${HINT}`)
@@ -267,13 +278,28 @@ const audioLine = <M>(h: Html.H<M>, resolved: Resolved) =>
         .children(qualityDetail(resolved.audio?.ext ?? null, resolved.audio?.bytes ?? null)),
     );
 
-/** The subtitles to embed: those the site was given, then its automatic ones, folded away. */
-const subtitleChoice = <M>(
-  h: Html.H<M>,
+/** The chosen subtitles in few words, for the button that opens the list. */
+const chosenWords = (
   offered: ReadonlyArray<ResolvedSubtitle>,
   chosen: ReadonlyArray<SubtitleChoice>,
-  onSubtitle: TakeFormOptions<M>["onSubtitle"],
+): string => {
+  const names = chosen.map(
+    ({ lang, auto }) => offered.find((one) => one.lang === lang && one.auto === auto)?.name ?? lang,
+  );
+  return names.length === 0 ? "None" : names.join(", ");
+};
+
+/**
+ * The subtitles to embed, behind a button that names those chosen: those the
+ * site was given, then its automatic ones, folded away when there are many.
+ */
+const subtitleChoice = <M>(
+  h: Html.H<M>,
+  options: Pick<TakeFormOptions<M>, "resolved" | "media" | "onSubtitle" | "picking" | "onPicking">,
 ) => {
+  const { onSubtitle, picking, onPicking } = options;
+  const offered = options.resolved.subtitles;
+  const chosen = options.media.subtitles ?? [];
   const isChosen = ({ lang, auto }: ResolvedSubtitle) =>
     chosen.some((one) => one.lang === lang && one.auto === auto);
   const full = chosen.length >= MEDIA_LIMITS.subtitles;
@@ -290,31 +316,56 @@ const subtitleChoice = <M>(
     });
   const given = offered.filter(({ auto }) => !auto);
   const automatic = offered.filter(({ auto }) => auto);
-  const hint = h.id("subtitles-hint");
-  return group(h, "subtitles", "Subtitles", hint).children(
-    h.p
-      .class(`text-xs ${HINT}`)
-      .attr("id", hint)
-      .children(`Embedded in the video. Up to ${MEDIA_LIMITS.subtitles}.`),
-    given.length === 0
-      ? null
-      : h.div.class("grid gap-x-5 gap-y-2 @lg:grid-cols-2").children(given.map(box)),
-    automatic.length === 0
-      ? null
-      : automatic.length <= FOLD_AFTER
-        ? h.div.class("grid gap-x-5 gap-y-2 @lg:grid-cols-2").children(automatic.map(box))
-        : // Sites translate their captions into many languages: those wait behind a click.
-          h.details
-            .class("rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-700")
-            .children(
-              h.summary
-                .class("cursor-pointer text-sm font-medium")
-                .children(`Auto-generated (${automatic.length})`),
-              h.div
-                .class("mt-2 grid max-h-48 gap-x-5 gap-y-2 overflow-y-auto @lg:grid-cols-2")
-                .children(automatic.map(box)),
-            ),
-  );
+  const label = h.id("subtitles-label");
+  const value = h.id("subtitles-value");
+  const panel = h.id("subtitles-panel");
+  const words = chosenWords(offered, chosen);
+  return h.div
+    .key("subtitles")
+    .class("min-w-0 space-y-1.5")
+    .children(
+      h.span.class(LABEL).attr("id", label).children("Subtitles"),
+      h.button
+        .class(`${INPUT} flex items-center gap-2 text-left`)
+        .attrs({
+          type: "button",
+          popovertarget: panel,
+          "aria-expanded": picking ? "true" : "false",
+          "aria-labelledby": `${label} ${value}`,
+        })
+        .children(
+          h.span
+            .class("min-w-0 flex-1 truncate")
+            .attrs({ id: value, title: words })
+            .children(words),
+          icon(h, "fold", { size: "size-4" }),
+        ),
+      // Its boxes keep their place in the form: only the top layer shows them elsewhere.
+      h.div
+        .class("pick-panel")
+        .attrs({ id: panel, role: "group", "aria-labelledby": label })
+        .popover("auto", picking)
+        .on("toggle", ({ open }) => onPicking(open))
+        .children(
+          h.p
+            .class(`mb-2 text-xs ${HINT}`)
+            .children(`Embedded in the video. Up to ${MEDIA_LIMITS.subtitles}.`),
+          given.length === 0 ? null : h.div.class("grid gap-2").children(given.map(box)),
+          automatic.length === 0
+            ? null
+            : automatic.length <= FOLD_AFTER
+              ? h.div.class("mt-2 grid gap-2").children(automatic.map(box))
+              : // Sites translate their captions into many languages: those wait behind a click.
+                h.details
+                  .class("mt-2 border-t border-slate-200 pt-2 dark:border-slate-700")
+                  .children(
+                    h.summary
+                      .class("cursor-pointer text-sm font-medium")
+                      .children(`Auto-generated (${automatic.length})`),
+                    h.div.class("mt-2 grid gap-2").children(automatic.map(box)),
+                  ),
+        ),
+    );
 };
 
 /** The file name field, with the extension what is saved ends in after it when known. */
@@ -369,8 +420,6 @@ const categoryField = <M>(h: Html.H<M>, category: TakeCategory<M> | null) => {
   return field(h, {
     name: "category",
     label: "Category",
-    hint: "Suggested from the kind of file. You can pick another one.",
-    hintClass: `text-xs ${HINT}`,
     className: "min-w-0 space-y-1.5",
     control: (wiring) =>
       h.div.class("flex min-w-0 items-center gap-2.5").children(
@@ -398,24 +447,32 @@ const lookTile = <M>(h: Html.H<M>, { icon: picture }: Pick<Category, "icon">, si
     .children(icon(h, CATEGORY_LOOK[picture].icon));
 
 /** The form for a page with media. */
-const videoDetails = <M>(h: Html.H<M>, options: TakeFormOptions<M>) => {
+const videoDetails = <M>(
+  h: Html.H<M>,
+  options: TakeFormOptions<M>,
+  space: View.Input<M, never>,
+) => {
   const { resolved, url, media, fileName, disabled } = options;
-  return h.div.class("grid gap-5 @2xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]").children(
-    pageSummary(h, resolved, url),
+  return h.div.class("grid gap-5 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @2xl:gap-6").children(
+    pageSummary(h, resolved, url, space),
     h.fieldset
-      .class("min-w-0 space-y-5 disabled:opacity-60")
+      .class("min-w-0 space-y-4 disabled:opacity-60")
       .attr("disabled", disabled ? "" : undefined)
       .children(
         resolved.hasAudio ? kindChoice(h, media.kind, options.onKind) : null,
         media.kind === "video" ? qualityChoice(h, options) : audioLine(h, resolved),
-        media.kind === "video" && resolved.subtitles.length > 0
-          ? subtitleChoice(h, resolved.subtitles, media.subtitles ?? [], options.onSubtitle)
-          : null,
         nameField(h, fileName, {
           suffix: savedExtension(media, resolved),
-          hint: "Left empty, the name comes from the title.",
+          hint: null,
         }),
-        categoryField(h, options.category),
+        h.div
+          .class("grid items-start gap-5 @lg:grid-cols-2")
+          .children(
+            categoryField(h, options.category),
+            media.kind === "video" && resolved.subtitles.length > 0
+              ? subtitleChoice(h, options)
+              : null,
+          ),
       ),
   );
 };
@@ -510,10 +567,7 @@ const spaceNote = <M>(
   }
   const need = needed === null ? "Size unknown" : `Needs about ${shortSize(needed)}`;
   return {
-    line: h.p
-      .class(`mt-5 ${HINT}`)
-      .attr("data-space", "ok")
-      .children(`${need} · ${free} free on the server`),
+    line: h.p.class(HINT).attr("data-space", "ok").children(`${need} · ${free} free on the server`),
     warning: null,
   };
 };
@@ -521,10 +575,11 @@ const spaceNote = <M>(
 /** What to take from what was looked up: a page's choices, or a file's facts. */
 export const takeForm = <M>(h: Html.H<M>, options: TakeFormOptions<M>) => {
   const { line, warning } = spaceNote(h, options);
+  // The line is not announced: it would be read out again at every other quality.
   return h.div.children(
-    options.resolved.engine === "aria2" ? fileDetails(h, options) : videoDetails(h, options),
-    // Not announced: it would be read out again at every other quality.
-    line,
+    options.resolved.engine === "aria2"
+      ? h.div.class("space-y-5").children(fileDetails(h, options), line)
+      : videoDetails(h, options, line),
     // Always there, so screen readers hear it when another quality no longer fits.
     liveRegion(h, "status").children(warning),
   );

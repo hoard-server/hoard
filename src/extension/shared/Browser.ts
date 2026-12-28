@@ -215,6 +215,11 @@ export class ActiveTab extends Context.Service<
      * does. `false` when the tab holds no web page, such as a new tab.
      */
     readonly sendPage: Effect.Effect<boolean, BrowserError>;
+    /** The tab's web page; `null` when it holds none. */
+    readonly page: Effect.Effect<
+      { readonly url: string; readonly title: string } | null,
+      BrowserError
+    >;
     /** The streams and subtitles found on the tab's page. */
     readonly found: Effect.Effect<ReadonlyArray<FoundStream>, BrowserError>;
     /** Forgets them, until the page loads more. */
@@ -246,6 +251,11 @@ export class ActiveTab extends Context.Service<
         frames,
       });
       return true;
+    }),
+    page: call(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const url = tab?.url;
+      return url === undefined || !isDownloadable(url) ? null : { url, title: tab?.title ?? "" };
     }),
     found: call(async () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

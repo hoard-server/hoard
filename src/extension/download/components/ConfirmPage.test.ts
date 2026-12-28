@@ -10,6 +10,7 @@ import { Jobs } from "../../../server/ports/Jobs.ts";
 import { testRuntime } from "../../../server/testing.ts";
 import { COOKIE, PAGE, type Setup, testBrowser } from "../../testing.ts";
 import { ConfirmPageMessage, ConfirmPageNoDeps, GiveBack } from "./ConfirmPage.ts";
+import { Lookup } from "../queries/LookupPage.ts";
 import { DownloadWindow } from "./DownloadWindow.ts";
 
 const role = HtmlLocator.role;
@@ -74,8 +75,10 @@ describe("ConfirmPage", () => {
         yield* window.expect(role("button", { name: "Download 1080p MP4" })).toExist();
         yield* window.expect(Locator.text("1440p and above may be saved as MKV")).toExist();
         yield* window.click(radio(/^720p/));
+        yield* window.click(role("button", { name: "Subtitles None" }));
         yield* window.click(role("checkbox", { name: "English" }));
         yield* window.click(role("checkbox", { name: "German (auto-generated)" }));
+        yield* window.expect(role("button", { name: "Subtitles English, German" })).toExist();
         yield* window.expect(role("textbox", { name: "File name" })).toHaveValue("A concert");
         // Suggested from what is saved; another one can be picked.
         const category = role("combobox", { name: "Category" });
@@ -211,7 +214,7 @@ describe("ConfirmPage", () => {
             notice: null,
           });
           yield* window.click(radio(/^480p/));
-          yield* window.expect(role("group", { name: "Subtitles" })).toBeAbsent();
+          yield* window.expect(role("button", { name: /^Subtitles/ })).toBeAbsent();
           yield* window.click(download);
           yield* window.expect(status).toHaveText("Queued");
           expect((yield* sent(runtime))?.media).toEqual({ kind: "video", maxHeight: 480 });
@@ -589,13 +592,16 @@ describe("A download taken over from Chrome", () => {
           canBeFile: true,
           ending: "mp4",
           suggestedName: CAUGHT.title,
+          title: CAUGHT.title,
+          again: false,
           subtitleFiles: [],
           caught: true,
           configured: true,
           cookieAccess: true,
         });
         s.loaded("categories", []);
-        s.loaded("lookup", TEST_FILE);
+        s.loaded("same", null);
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
         s.expect(Locator.attr("data-space")).toBeAbsent();
         s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
         s.expect(Locator.attr("data-space")).toHaveText(

@@ -5,11 +5,12 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import type { Job, JobState } from "../../../domain/Job.ts";
+import { LookupBusy } from "../../../domain/Resolve.ts";
 import { Jobs } from "../../../server/ports/Jobs.ts";
-import { fakePlugins, fakeTools, memoryStorage } from "../../../server/testing.ts";
+import { fakePlugins, fakeTools, memoryStorage, testRuntime } from "../../../server/testing.ts";
 import { PENDING, SAVED, testBrowser, type Setup } from "../../testing.ts";
 import { DownloadWindow, windowProps } from "./DownloadWindow.ts";
-import { fakeLookup } from "../../../server/jobs/testKit.testing.ts";
+import { fakeLookup, TEST_FILE } from "../../../server/jobs/testKit.testing.ts";
 
 const role = HtmlLocator.role;
 const name = role("textbox", { name: "File name" });
@@ -22,7 +23,7 @@ const titleOf = (window: { readonly root: { head(): { readonly title?: string | 
   window.root.head().title;
 
 /** A server that has one job, `j1`, in `state`: one that already ended, which the fake jobs can't. */
-const oneJob = (state: JobState) => {
+const oneJob = (state: JobState, more: Partial<Job> = {}) => {
   const job: Job = {
     id: "j1",
     url: "https://a.example/f.zip",
@@ -41,6 +42,7 @@ const oneJob = (state: JobState) => {
     createdByKeyId: 1,
     finishedAt: null,
     queuePosition: 1,
+    ...more,
   };
   const unused = Effect.die("unused");
   return ManagedRuntime.make(
@@ -68,6 +70,10 @@ const oneJob = (state: JobState) => {
     ),
   );
 };
+
+/** A server that has one job of the link in `PENDING`, and looks every page up. */
+const sameLink = (state: JobState, finishedAt: string | null = null) =>
+  oneJob(state, { url: "https://files.example.com/get/report.pdf", finishedAt });
 
 /** Runs a test over a fake browser and the real server app in memory. */
 const play = <E>(
@@ -240,7 +246,7 @@ describe("DownloadWindow", () => {
       }),
     ));
 
-  test("confirms with icon and text, and keeps Settings as plain text", () =>
+  test("confirms with icon and text, and keeps Settings as an icon", () =>
     play({}, () =>
       Effect.gen(function* () {
         const window = yield* HtmlPlay.make(DownloadWindow, {
@@ -252,7 +258,7 @@ describe("DownloadWindow", () => {
         yield* window.expect(download).toHaveAttribute("title", false);
         yield* window.expect(Locator.inside(download, Locator.tag("svg"))).toExist();
         const settings = role("button", { name: "Settings" });
-        yield* window.expect(Locator.inside(settings, Locator.tag("svg"))).toBeAbsent();
+        yield* window.expect(settings).toHaveAttribute("title", "Settings");
       }),
     ));
 
@@ -316,7 +322,7 @@ describe("DownloadWindow", () => {
           jobId: null,
           notice: null,
         });
-        const dashboard = role("button", { name: "Open Dashboard" });
+        const dashboard = role("button", { name: "Dashboard" });
         yield* window.click(dashboard);
         yield* window.click(download);
         yield* window.expect(status).toHaveText("Queued");
@@ -336,8 +342,75 @@ describe("DownloadWindow", () => {
         yield* window.expect(Locator.text("Nothing is waiting here")).toExist();
         yield* window.expect(role("progressbar")).toBeAbsent();
         expect(titleOf(window)).toBe("Download with Hoard");
-        yield* window.click(role("button", { name: "Open Dashboard" }));
+        yield* window.click(role("button", { name: "Dashboard" }));
         expect(state.tabs).toHaveLength(1);
       }),
     ));
+
+  test("a link downloaded before is said to be, and can be shown or downloaded again", () =>
+    play(
+      {
+        runtime: sameLink("done", "1969-12-31T12:00:00.000Z"),
+        pending: { p1: { ...PENDING, url: PENDING.url } },
+      },
+      ({ state }) =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window
+            .expect(Locator.attr("data-same"))
+            .toHaveText(/Already in your list\. Finished .+, 100 B\./);
+          yield* window.expect(role("button", { name: "Download again" })).toExist();
+          yield* window.click(role("button", { name: "Show it" }));
+          expect(state.tabs).toEqual([`${SAVED.server}/?download=j1`]);
+        }),
+    ));
+
+  test("a link still being downloaded shows how far it is, and can be added again anyway", () =>
+    play({ runtime: sameLink("downloading") }, ({ state }) =>
+      Effect.gen(function* () {
+        const window = yield* HtmlPlay.make(DownloadWindow, {
+          pendingId: "p1",
+          jobId: null,
+          notice: null,
+        });
+        yield* window.expect(status).toHaveText("Downloading");
+        yield* window.expect(name).toBeAbsent();
+        yield* window.click(role("button", { name: "Download again anyway" }));
+        yield* window.expect(name).toExist();
+        yield* window.expect(Locator.attr("data-same")).toBeAbsent();
+        // Nothing was sent, and what waits is still there.
+        expect(state.pending.size).toBe(1);
+      }),
+    ));
+
+  test("a window waits its turn while the server looks other pages up", () => {
+    let busy = true;
+    const lookup = fakeLookup(() =>
+      busy ? Effect.fail(new LookupBusy({ limit: 2 })) : Effect.succeed(TEST_FILE),
+    );
+    return play({ runtime: testRuntime(undefined, undefined, lookup.layer) }, () =>
+      Effect.gen(function* () {
+        const window = yield* HtmlPlay.make(DownloadWindow, {
+          pendingId: "p1",
+          jobId: null,
+          notice: null,
+        });
+        yield* window.expect(status).toHaveText("Waiting for its turn");
+        yield* window.expect(role("alert")).toBeAbsent();
+        yield* TestClock.adjust("2 seconds");
+        yield* window.expect(status).toHaveText("Waiting for its turn");
+        busy = false;
+        yield* TestClock.adjust("2 seconds");
+        yield* window.expect(name).toHaveValue("file.bin");
+        // The answer stands: it is not asked for again.
+        const { length } = lookup.asked;
+        yield* TestClock.adjust("1 minute");
+        expect(lookup.asked).toHaveLength(length);
+      }),
+    );
+  });
 });

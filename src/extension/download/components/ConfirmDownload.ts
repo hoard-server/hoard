@@ -6,8 +6,9 @@ import { Html } from "effect/ui/html";
 import { Notice } from "../../../ui/Notice.ts";
 import { HINT } from "../../../ui/tokens.ts";
 import { OpenDashboard } from "../../shared/commands.ts";
-import { waiting, windowHeader } from "../../shared/parts.ts";
-import { isDownloadable } from "../../shared/url.ts";
+import { loading, windowHeader } from "../../shared/parts.ts";
+import { shortName } from "../../shared/streams.ts";
+import { isDownloadable, pageTitle } from "../../shared/url.ts";
 import { GetHandoff } from "../queries/GetHandoff.ts";
 import { JobsApi } from "../services/JobsApi.ts";
 import { CONFIRM_TITLE } from "../titles.ts";
@@ -17,17 +18,24 @@ import { ConfirmPage } from "./ConfirmPage.ts";
 export const ConfirmMessage = UiSchema.TaggedEnum({
   ClickedOpenDashboard: {},
   AddedPage: { jobId: Schema.String, notice: Schema.NullOr(Schema.String) },
+  FoundRunning: { jobId: Schema.String },
 });
 
 /** What the confirm step tells its parent. */
 export const ConfirmEvents = UiSchema.TaggedEnum({
   Added: { jobId: Schema.String, notice: Schema.NullOr(Schema.String) },
+  /** The same link is being downloaded already. */
+  FoundRunning: { jobId: Schema.String },
 });
 
 /** Step 1, without its Layers, for tests. */
 export const ConfirmDownloadNoDeps = Html.component({
   name: "ConfirmDownload",
-  props: Schema.Struct({ pendingId: Schema.String }),
+  props: Schema.Struct({
+    pendingId: Schema.String,
+    /** To be added whatever is in the list already. */
+    again: Schema.Boolean,
+  }),
   model: Schema.Struct({}),
   message: ConfirmMessage,
   events: ConfirmEvents,
@@ -39,13 +47,14 @@ export const ConfirmDownloadNoDeps = Html.component({
   update: {
     ClickedOpenDashboard: ($) => $.run(OpenDashboard.make()),
     AddedPage: ($, { jobId, notice }) => $.emit(ConfirmEvents.Added({ jobId, notice })),
+    FoundRunning: ($, { jobId }) => $.emit(ConfirmEvents.FoundRunning({ jobId })),
   },
   head: () => [Head.title(CONFIRM_TITLE)],
   view: (h) =>
-    h.section.children(
+    h.section.class("flex flex-col").children(
       windowHeader(h, CONFIRM_TITLE, ConfirmMessage.ClickedOpenDashboard()),
       AsyncResult.match(h.queries.handoff, {
-        onInitial: () => waiting(h, "Loading…"),
+        onInitial: () => loading(h, { title: "Connecting to Hoard", note: "Only a moment" }),
         onFailure: () =>
           Notice(h, "danger", { announce: true, className: "mt-5" }).children(
             "Can't read the download.",
@@ -72,10 +81,18 @@ export const ConfirmDownloadNoDeps = Html.component({
               caught: pending.caught === true,
               subtitleFiles: pending.subtitles ?? [],
               suggestedName,
+              title:
+                pending.title === undefined || pending.title === ""
+                  ? shortName(pending.url)
+                  : pageTitle(pending.title, pending.pageUrl),
+              again: h.props.again,
               configured,
               cookieAccess,
             },
-            onEmit: { Added: ({ jobId, notice }) => ConfirmMessage.AddedPage({ jobId, notice }) },
+            onEmit: {
+              Added: ({ jobId, notice }) => ConfirmMessage.AddedPage({ jobId, notice }),
+              FoundRunning: ({ jobId }) => ConfirmMessage.FoundRunning({ jobId }),
+            },
           });
         },
       }),

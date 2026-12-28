@@ -11,7 +11,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { type Category, extensionOf } from "../../../domain/Category.ts";
-import { Engine, Media } from "../../../domain/Job.ts";
+import { Engine, isFinished, Media } from "../../../domain/Job.ts";
 import type { Resolved } from "../../../domain/Resolve.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { Notice } from "../../../ui/Notice.ts";
@@ -26,7 +26,7 @@ import {
   TAKE_FIELDS,
   toggleSubtitle,
 } from "../../../ui/takeModel.ts";
-import { HINT } from "../../../ui/tokens.ts";
+import { FOCUS, HINT } from "../../../ui/tokens.ts";
 import {
   type CookieJar,
   ExtensionPage,
@@ -34,14 +34,16 @@ import {
   PendingDownloads,
   type SettingsStore,
 } from "../../shared/Browser.ts";
-import { OpenSettings } from "../../shared/commands.ts";
-import { waiting } from "../../shared/parts.ts";
+import { OpenDashboard, OpenSettings } from "../../shared/commands.ts";
+import { formatBytes, formatDay } from "../../shared/format.ts";
+import { loading } from "../../shared/parts.ts";
 import { type PendingDownload, PendingKind, SubtitleFile } from "../../shared/Settings.ts";
 import { pairedName, subtitleLabel, videoEnding } from "../../shared/streams.ts";
-import { suggestFileName } from "../../shared/url.ts";
+import { siteName, suggestFileName } from "../../shared/url.ts";
+import { FindSame, type Same } from "../queries/FindSame.ts";
 import { GetDiskSpace } from "../queries/GetDiskSpace.ts";
 import { ListCategories } from "../queries/ListCategories.ts";
-import { LookupPage, pageCookies } from "../queries/LookupPage.ts";
+import { Lookup, LookupPage, pageCookies } from "../queries/LookupPage.ts";
 import { buildJob, buildSubtitleJob, subtitlePending } from "../services/buildJob.ts";
 import { JobsApi } from "../services/JobsApi.ts";
 
@@ -49,6 +51,8 @@ import { JobsApi } from "../services/JobsApi.ts";
 export const ConfirmPageMessage = UiSchema.TaggedEnum({
   ChoseKind: { kind: Media.fields.kind },
   ChoseHeight: { height: Schema.NullOr(Schema.Finite) },
+  /** The list of subtitles opened or closed. */
+  ToggledPicking: { open: Schema.Boolean },
   ToggledSubtitle: { lang: Schema.String, auto: Schema.Boolean },
   UpdatedFileName: { value: Schema.String },
   ChoseCategory: { category: Schema.String },
@@ -65,6 +69,10 @@ export const ConfirmPageMessage = UiSchema.TaggedEnum({
     subtitleFiles: Schema.Array(SubtitleFile),
   },
   ClickedOpenSettings: {},
+  /** The same link is being downloaded already. */
+  FoundRunning: { jobId: Schema.String },
+  /** Show the download of the same link that ended before. */
+  ClickedShowSame: { jobId: Schema.String },
   ClickedGiveBack: {},
   /** Chrome has it, and the window is closing. */
   SucceededGiveBack: {},
@@ -80,6 +88,8 @@ type Message = typeof ConfirmPageMessage.Type;
 export const ConfirmPageEvents = UiSchema.TaggedEnum({
   /** `notice` says which subtitle files could not be added beside it. */
   Added: { jobId: Schema.String, notice: Schema.NullOr(Schema.String) },
+  /** The same link is being downloaded already: the window is to follow that one. */
+  FoundRunning: { jobId: Schema.String },
 });
 
 /** A subtitle file as listed, such as `en.vtt`. */
@@ -243,6 +253,10 @@ const Props = Schema.Struct({
   ending: Schema.String,
   /** The name in the address, for a link that cannot be looked up; a stream's page's title. */
   suggestedName: Schema.String,
+  /** What is being looked up, for the wait: the page's title, or the link's name. */
+  title: Schema.String,
+  /** To be added whatever is in the list already. */
+  again: Schema.Boolean,
   /** The separate subtitle files the page loaded with a stream. */
   subtitleFiles: Schema.Array(SubtitleFile),
   /** Taken over from Chrome, which can have it back. */
@@ -296,6 +310,30 @@ const subtitleFilesChoice = (
   );
 };
 
+/** The line above the choices when the same link was downloaded before. */
+const sameNotice = (h: Html.H<Message>, { job, at }: Same) => {
+  const when = job.finishedAt === null ? "" : ` ${formatDay(job.finishedAt, at)}`;
+  const facts =
+    job.state === "failed"
+      ? `It failed${when}.`
+      : `Finished${when}${job.sizeBytes === null ? "" : `, ${formatBytes(job.sizeBytes)}`}.`;
+  return Notice(h, "warning", { className: "mt-4" }).children(
+    h.div
+      .class("flex flex-wrap items-center justify-between gap-x-4 gap-y-2")
+      .attr("data-same", "")
+      .children(
+        h.p.children(h.strong.class("font-semibold").children("Already in your list."), " ", facts),
+        h.button
+          .class(
+            `min-h-8 cursor-pointer rounded-md border border-current px-3 font-medium hover:bg-amber-500/15 pointer-coarse:min-h-11 ${FOCUS}`,
+          )
+          .attr("type", "button")
+          .on("click", ConfirmPageMessage.ClickedShowSame({ jobId: job.id }))
+          .children("Show it"),
+      ),
+  );
+};
+
 /** Chrome's way out, for a download that was taken over from it. */
 const giveBack = (h: Html.H<Message>, caught: boolean, disabled: boolean) =>
   caught
@@ -319,6 +357,8 @@ const form = (
   sending: boolean,
   /** Chrome is taking it back, so it must not be sent as well. */
   givingBack: boolean,
+  /** The same link was downloaded before. */
+  before: boolean,
 ) => {
   const resolved =
     props.kind === "stream" ? namedAfterPage(found, props.suggestedName, props.ending) : found;
@@ -329,7 +369,7 @@ const form = (
   const fileName = model.fileName ?? suggestedNameOf(resolved);
   const clues = { resolved, media, fileName };
   return h.form
-    .class("mt-5 space-y-4")
+    .class("mt-4 flex flex-1 flex-col gap-4")
     .on(
       "submit",
       ConfirmPageMessage.SubmittedForm({
@@ -345,10 +385,13 @@ const form = (
       }),
     )
     .children(
-      h.p
-        .class("truncate font-mono text-xs text-slate-600 dark:text-slate-400")
-        .attr("title", props.url)
-        .children(props.url),
+      // A page's own title and site say it better.
+      resolved.engine === "ytdlp"
+        ? null
+        : h.p
+            .class("truncate font-mono text-xs text-slate-600 dark:text-slate-400")
+            .attr("title", props.url)
+            .children(props.url),
       h.div.class("@container").children(
         takeForm(h, {
           resolved,
@@ -372,6 +415,8 @@ const form = (
           onKind: (kind) => ConfirmPageMessage.ChoseKind({ kind }),
           onHeight: (height) => ConfirmPageMessage.ChoseHeight({ height }),
           onSubtitle: (subtitle) => ConfirmPageMessage.ToggledSubtitle(subtitle),
+          picking: model.picking,
+          onPicking: (open) => ConfirmPageMessage.ToggledPicking({ open }),
         }),
       ),
       props.kind === "page" && WEB_PAGE.test(resolved.file?.contentType ?? "")
@@ -391,14 +436,14 @@ const form = (
       // In sight while the choices scroll.
       h.div
         .class(
-          "sticky bottom-0 -mx-5 -mb-5 flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-950",
+          "sticky bottom-0 -mx-5 mt-auto -mb-5 flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-950",
         )
         .children(
           button(h, {
             kind: "icon-text",
             tone: "primary",
             type: "submit",
-            label: downloadLabel(media, resolved),
+            label: before ? "Download again" : downloadLabel(media, resolved),
             busyLabel: "Sending…",
             icon: "download",
             busy: sending,
@@ -407,8 +452,9 @@ const form = (
           }),
           giveBack(h, props.caught, sending || givingBack),
           button(h, {
-            kind: "text",
+            kind: "icon",
             label: "Settings",
+            icon: "settings",
             onClick: ConfirmPageMessage.ClickedOpenSettings(),
           }),
         ),
@@ -424,6 +470,16 @@ export const ConfirmPageNoDeps = Html.component({
   events: ConfirmPageEvents,
   queries: {
     lookup: { query: LookupPage, args: ({ props }) => ({ id: props.pendingId }) },
+    same: {
+      query: FindSame,
+      args: ({ props }) => ({ id: props.pendingId }),
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) &&
+        result.value !== null &&
+        !isFinished(result.value.job.state)
+          ? ConfirmPageMessage.FoundRunning({ jobId: result.value.job.id })
+          : undefined,
+    },
     categories: { query: ListCategories, args: () => ({}) },
     disk: { query: GetDiskSpace, args: () => ({}) },
   },
@@ -438,6 +494,7 @@ export const ConfirmPageNoDeps = Html.component({
   update: {
     ChoseKind: ($, { kind }) => $.evolve({ kind: () => kind }),
     ChoseHeight: ($, { height }) => $.evolve({ height: () => height }),
+    ToggledPicking: ($, { open }) => $.evolve({ picking: open }),
     ToggledSubtitle: ($, { lang, auto }) =>
       $.evolve({ subtitles: (chosen) => toggleSubtitle(chosen, { lang, auto }) }),
     UpdatedFileName: ($, { value }) => $.evolve({ fileName: () => value }),
@@ -468,6 +525,9 @@ export const ConfirmPageNoDeps = Html.component({
     SucceededGiveBack: ($) => $.model,
     FailedGiveBack: ($, { reason }) => $.evolve({ error: () => reason }),
     ClickedOpenSettings: ($) => $.run(OpenSettings.make()),
+    FoundRunning: ($, { jobId }) =>
+      $.props.again ? $.model : $.emit(ConfirmPageEvents.FoundRunning({ jobId })),
+    ClickedShowSame: ($, { jobId }) => $.run(OpenDashboard.make({ download: jobId })),
     SucceededAddPage: ($, { jobId, notice }) => $.emit(ConfirmPageEvents.Added({ jobId, notice })),
     FailedAddPage: ($, { reason }) => $.evolve({ error: () => reason }),
   },
@@ -477,6 +537,41 @@ export const ConfirmPageNoDeps = Html.component({
     const givingBack = h.isRunning(GiveBack);
     const categories = Option.getOrNull(AsyncResult.value(h.queries.categories));
     const freeBytes = Option.getOrNull(AsyncResult.value(h.queries.disk))?.freeBytes ?? null;
+    const same = Option.getOrNull(AsyncResult.value(h.queries.same));
+    // The window follows one still under way, unless it is wanted twice.
+    const before = same !== null && isFinished(same.job.state) ? same : null;
+    const wait = (inLine: boolean) =>
+      h.div
+        .key(inLine ? "in-line" : "asking")
+        .class("flex flex-1 flex-col")
+        .children(
+          loading(
+            h,
+            inLine
+              ? {
+                  title: "Waiting for its turn",
+                  about: props.title,
+                  note: "Other pages are being looked up first",
+                  inLine,
+                }
+              : {
+                  title: `Looking up ${siteName(props.url)}`,
+                  about: props.title,
+                  note: "This can take up to a minute",
+                },
+          ),
+          // Chrome can have it back without waiting for the answer.
+          props.caught
+            ? h.div
+                .class("flex flex-col items-center gap-3")
+                .children(
+                  model.error === null
+                    ? null
+                    : Notice(h, "danger", { announce: true }).children(model.error),
+                  giveBack(h, true, givingBack),
+                )
+            : null,
+        );
     const failed = (reason: string) =>
       h.div.class("mt-5 space-y-3").children(
         Notice(h, "danger", { announce: true }).children(reason),
@@ -505,12 +600,13 @@ export const ConfirmPageNoDeps = Html.component({
           }),
         ),
       );
-    return h.div.children(
+    return h.div.class("flex flex-1 flex-col").children(
       props.configured
         ? null
         : Notice(h, "warning", { className: "mt-5" }).children(
             "Set the server address and API key in the settings first.",
           ),
+      before === null ? null : sameNotice(h, before),
       model.asFile
         ? form(
             h,
@@ -526,27 +622,29 @@ export const ConfirmPageNoDeps = Html.component({
             freeBytes,
             sending,
             givingBack,
+            before !== null,
           )
-        : AsyncResult.matchWithError(h.queries.lookup, {
-            // Chrome can have it back without waiting for the answer.
-            onInitial: () =>
-              h.div.children(
-                waiting(h, "Looking it up… This can take up to a minute."),
-                props.caught
-                  ? h.div
-                      .class("mt-3 space-y-3")
-                      .children(
-                        model.error === null
-                          ? null
-                          : Notice(h, "danger", { announce: true }).children(model.error),
-                        giveBack(h, true, givingBack),
-                      )
-                  : null,
-              ),
-            onError: ({ reason }) => failed(reason),
-            onDefect: () => failed("Can't look the address up."),
+        : AsyncResult.match(h.queries.lookup, {
+            onInitial: () => wait(false),
+            onFailure: () => failed("Can't look the address up."),
             onSuccess: ({ value }) =>
-              form(h, model, props, value, categories, freeBytes, sending, givingBack),
+              Lookup.match(value, {
+                Asking: () => wait(false),
+                InLine: () => wait(true),
+                Failed: ({ reason }) => failed(reason),
+                Found: ({ resolved }) =>
+                  form(
+                    h,
+                    model,
+                    props,
+                    resolved,
+                    categories,
+                    freeBytes,
+                    sending,
+                    givingBack,
+                    before !== null,
+                  ),
+              }),
           }),
     );
   },
@@ -557,6 +655,8 @@ export const ConfirmPage = ConfirmPageNoDeps.pipe(
   Component.provide(
     Layer.mergeAll(
       LookupPage.layer,
+      FindSame.layer,
+      OpenDashboard.layer,
       ListCategories.layer,
       GetDiskSpace.layer,
       RetryLookup.layer,

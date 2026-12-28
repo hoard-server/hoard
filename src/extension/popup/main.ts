@@ -6,6 +6,7 @@ import {
   CaptureSwitch,
   ExtensionPage,
   FeatureStore,
+  RulesStore,
   SettingsStore,
 } from "../shared/Browser.ts";
 import { HoardClient } from "../shared/HoardClient.ts";
@@ -24,6 +25,7 @@ const Main = Layer.suspend(() =>
       SettingsStore.layer,
       CaptureSwitch.layer,
       FeatureStore.layer,
+      RulesStore.layer,
       ActiveTab.layer,
       ExtensionPage.layer,
       HoardClient.layer,

@@ -1,0 +1,50 @@
+import { expect, test } from "bun:test";
+
+import type { Job, JobState } from "../../../domain/Job.ts";
+import { sameDownload } from "./sameDownload.ts";
+
+const job = (id: string, url: string, state: JobState = "done", day = 1): Job => ({
+  id,
+  url,
+  engine: "ytdlp",
+  media: null,
+  fileName: null,
+  state,
+  category: "video",
+  folder: "",
+  sizeBytes: null,
+  doneBytes: 0,
+  speedBps: 0,
+  error: null,
+  createdAt: `2026-01-0${day}T00:00:00.000Z`,
+  createdBy: "laptop",
+  createdByKeyId: 1,
+  finishedAt: null,
+  queuePosition: 1,
+});
+
+test("a YouTube video is the same one by each of its addresses", () => {
+  const jobs = [job("a", "https://www.youtube.com/watch?v=abc&t=250s")];
+  for (const url of [
+    "https://youtu.be/abc?si=x",
+    "https://m.youtube.com/watch?v=abc&list=PL1",
+    "https://www.youtube.com/shorts/abc",
+  ]) {
+    expect(sameDownload(jobs, url)?.id).toBe("a");
+  }
+  expect(sameDownload(jobs, "https://www.youtube.com/watch?v=abd")).toBeNull();
+  expect(sameDownload(jobs, "https://www.youtube.com/")).toBeNull();
+});
+
+test("elsewhere the whole address counts, but its #section", () => {
+  const jobs = [job("a", "https://a.example/get?id=1")];
+  expect(sameDownload(jobs, "https://a.example/get?id=1#top")?.id).toBe("a");
+  expect(sameDownload(jobs, "https://a.example/get?id=2")).toBeNull();
+});
+
+test("one under way comes before those that ended, and else the newest", () => {
+  const url = "https://a.example/f.zip";
+  const ended = [job("old", url, "failed", 1), job("new", url, "done", 3)];
+  expect(sameDownload(ended, url)?.id).toBe("new");
+  expect(sameDownload([...ended, job("now", url, "paused", 2)], url)?.id).toBe("now");
+});

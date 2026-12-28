@@ -1,0 +1,34 @@
+/** Whether a link is in the server's list already. */
+import { isFinished, type Job } from "../../../domain/Job.ts";
+import { pageOf } from "../../shared/streams.ts";
+
+/** A YouTube video's id, which its several kinds of address share. */
+const youtubeId = (address: string): string | null => {
+  const url = URL.parse(address);
+  const host = url?.hostname.replace(/^(?:www|m|music)\./, "");
+  if (url === null) return null;
+  if (host === "youtu.be") return url.pathname.slice(1) || null;
+  if (host !== "youtube.com") return null;
+  return (
+    url.searchParams.get("v") ?? /^\/(?:shorts|live|embed)\/([^/]+)/.exec(url.pathname)?.[1] ?? null
+  );
+};
+
+/** What tells two downloads' addresses apart: not the position in a video, nor a `#section`. */
+const keyOf = (address: string): string => {
+  const id = youtubeId(address);
+  return id === null ? pageOf(address) : `youtube ${id}`;
+};
+
+/**
+ * The download of the same address: one still under way before any that
+ * ended, and the newest of those. `null` when there is none.
+ */
+export const sameDownload = (jobs: ReadonlyArray<Job>, url: string): Job | null => {
+  const key = keyOf(url);
+  if (key === "") return null;
+  const same = jobs
+    .filter((job) => keyOf(job.url) === key)
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return same.find(({ state }) => !isFinished(state)) ?? same[0] ?? null;
+};

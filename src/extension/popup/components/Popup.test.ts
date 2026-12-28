@@ -10,7 +10,7 @@ import { Popup, PopupNoDeps } from "./Popup.ts";
 
 const role = HtmlLocator.role;
 const status = role("status");
-const dashboard = role("button", { name: "Open Dashboard" });
+const dashboard = role("button", { name: /dashboard/i });
 const settings = role("button", { name: "Settings" });
 const active = role("switch", { name: "Catch downloads automatically" });
 const sendPage = role("button", { name: "Send this page" });
@@ -45,16 +45,20 @@ const stream = (url: string, kind: FoundStream["kind"]): FoundStream => ({
   origin: "https://a.example",
 });
 
+/** A page of no site the server looks up by page. */
+const FILM = "https://films.example/watch/7";
+
 describe("Popup", () => {
   test("says it is connected, with the server's version, and opens its dashboard", () =>
     play({ settings: { ...SAVED, server: "http://localhost/hoard/" } }, ({ state }) =>
       Effect.gen(function* () {
         const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
         yield* popup.expect(status).toHaveText(`Connected · v${VERSION}`);
-        // The pill says it all: no card repeats it.
-        yield* popup.expect(role("region", { name: "Connection" })).toBeAbsent();
+        // The button says it all: no line repeats it.
+        yield* popup.expect(role("button", { name: `Dashboard v${VERSION}` })).toExist();
+        yield* popup.expect(Locator.attr("data-trouble")).toBeAbsent();
         yield* popup.expect(dashboard).toHaveAttribute("aria-disabled", false);
-        yield* popup.expect(dashboard).toHaveAttribute("autofocus", "");
+        yield* popup.expect(dashboard).toHaveAttribute("autofocus", false);
         yield* popup.click(dashboard);
         expect(state.tabs).toEqual(["http://localhost/hoard/"]);
         expect(state.settingsOpened).toBe(0);
@@ -66,7 +70,7 @@ describe("Popup", () => {
       Effect.gen(function* () {
         const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
         yield* popup.expect(dashboard).toHaveAttribute("aria-disabled", false);
-        yield* popup.expect(dashboard).toHaveAttribute("autofocus", "");
+        yield* popup.expect(dashboard).toHaveAttribute("autofocus", false);
         // The probe is still out: the status says so.
         yield* popup.expect(status).toHaveText("Checking…");
         yield* popup.click(dashboard);
@@ -109,11 +113,14 @@ describe("Popup", () => {
       Effect.gen(function* () {
         const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
         yield* popup.expect(status).toHaveText("Can't reach the server");
-        yield* popup.expect(Locator.text("No answer")).toExist();
+        yield* popup.expect(Locator.attr("data-trouble")).toHaveText(/No answer/);
+        // Its name says where it leads as well.
+        yield* popup.expect(dashboard).toHaveText("Can't connect");
+        yield* popup.expect(dashboard).toHaveAttribute("aria-disabled", false);
       }),
     ));
 
-  test("keeps the main action as icon and text, and the gear as an icon", () =>
+  test("keeps the way to the dashboard as text, and the gear as an icon", () =>
     play({}, () =>
       Effect.gen(function* () {
         const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
@@ -219,6 +226,7 @@ describe("Popup", () => {
   test("lists the streams found on the page, and hands one to the download window", () =>
     play(
       {
+        tabUrl: FILM,
         features: { streams: true },
         found: [
           stream("https://cdn.example/v/master.m3u8?t=1", "hls"),
@@ -243,6 +251,7 @@ describe("Popup", () => {
   test("lists a video file with its size", () =>
     play(
       {
+        tabUrl: FILM,
         features: { streams: true },
         found: [{ ...stream("https://cdn.example/film.mp4", "video"), bytes: 312_000_000 }],
       },
@@ -260,12 +269,16 @@ describe("Popup", () => {
 
   test("Clear empties the list", () =>
     play(
-      { features: { streams: true }, found: [stream("https://cdn.example/a.m3u8", "hls")] },
+      {
+        tabUrl: FILM,
+        features: { streams: true },
+        found: [stream("https://cdn.example/a.m3u8", "hls")],
+      },
       ({ state }) =>
         Effect.gen(function* () {
           const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
           yield* popup.click(role("button", { name: "Clear" }));
-          yield* popup.expect(Locator.text("None found yet", { exact: false })).toExist();
+          yield* popup.expect(Locator.text("No videos yet", { exact: false })).toExist();
           yield* popup.expect(role("button", { name: "Clear" })).toBeAbsent();
           expect(state.found).toEqual([]);
         }),
@@ -275,12 +288,15 @@ describe("Popup", () => {
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const none = Locator.text("None found yet", { exact: false });
+          const none = Locator.text("No videos yet", { exact: false });
           const s = yield* HtmlScene.make(PopupNoDeps, { extensionVersion: VERSION });
-          for (const other of ["connection", "dashboard", "paused"] as const) s.keepPending(other);
+          for (const other of ["connection", "dashboard", "paused", "page"] as const)
+            s.keepPending(other);
           s.loaded("features", { ...NO_FEATURES, streams: true });
           s.expect(none).toBeAbsent();
           s.loaded("streams", []);
+          s.expect(none).toBeAbsent();
+          s.loaded("page", null);
           s.expect(none).toExist();
         }),
       ),
@@ -288,18 +304,54 @@ describe("Popup", () => {
 
   test("says how to find a stream when there is none, and nothing while the feature is off", () =>
     Promise.all([
-      play({ features: { streams: true } }, () =>
+      play({ tabUrl: FILM, features: { streams: true } }, () =>
         Effect.gen(function* () {
           const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
-          yield* popup.expect(Locator.text("None found yet", { exact: false })).toExist();
+          yield* popup.expect(Locator.text("No videos yet", { exact: false })).toExist();
         }),
       ),
-      play({ found: [stream("https://cdn.example/a.m3u8", "hls")] }, () =>
+      play({ tabUrl: FILM, found: [stream("https://cdn.example/a.m3u8", "hls")] }, () =>
         Effect.gen(function* () {
           const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
           yield* popup.expect(status).toHaveText(`Connected · v${VERSION}`);
-          yield* popup.expect(role("heading", { name: "Videos on this page" })).toBeAbsent();
+          yield* popup.expect(role("heading", { name: "On this page" })).toBeAbsent();
         }),
       ),
     ]));
+
+  test("offers a video site's page as its video, though nothing was looked for", () =>
+    play({ tabTitle: "(3) A concert - YouTube" }, ({ state }) =>
+      Effect.gen(function* () {
+        const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
+        yield* popup.expect(Locator.text("youtube.com")).toExist();
+        yield* popup.expect(role("button", { name: "Clear" })).toBeAbsent();
+        yield* popup.click(role("button", { name: "Download A concert" }));
+        expect(state.pending.get("page-1")).toMatchObject({
+          kind: "page",
+          url: "https://www.youtube.com/watch?v=abc",
+        });
+        // Only the window looks its qualities up.
+        expect(state.requests.map(({ path }) => path)).not.toContain("/api/jobs/resolve");
+      }),
+    ));
+
+  test("a video site's front page is no video", () =>
+    play({ tabUrl: "https://www.youtube.com/", tabTitle: "YouTube" }, () =>
+      Effect.gen(function* () {
+        const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
+        yield* popup.expect(status).toHaveText(`Connected · v${VERSION}`);
+        yield* popup.expect(role("heading", { name: "On this page" })).toBeAbsent();
+      }),
+    ));
+
+  test("folds away what the player of such a page loaded", () =>
+    play(
+      { features: { streams: true }, found: [stream("https://cdn.example/a.m3u8", "hls")] },
+      () =>
+        Effect.gen(function* () {
+          const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
+          yield* popup.expect(role("button", { name: "Download A concert" })).toExist();
+          yield* popup.expect(Locator.text("Other addresses (1)")).toExist();
+        }),
+    ));
 });

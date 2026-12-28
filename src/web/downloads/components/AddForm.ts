@@ -224,6 +224,7 @@ export const AddFormNoDeps = Html.component({
         : $.evolve({ step: "address", resolved: () => null, notice: () => AddNotice.Idle() }),
     ChoseKind: ($, { kind }) => $.evolve({ kind: () => kind }),
     ChoseHeight: ($, { height }) => $.evolve({ height: () => height }),
+    ToggledPicking: ($, { open }) => $.evolve({ picking: open }),
     ToggledSubtitle: ($, { lang, auto }) =>
       $.evolve({
         subtitles: (chosen) => toggleSubtitle(chosen, { lang, auto }),
@@ -327,6 +328,8 @@ export const AddFormNoDeps = Html.component({
                   onKind: (kind) => AddFormMessage.ChoseKind({ kind }),
                   onHeight: (height) => AddFormMessage.ChoseHeight({ height }),
                   onSubtitle: (subtitle) => AddFormMessage.ToggledSubtitle(subtitle),
+                  picking: model.picking,
+                  onPicking: (open) => AddFormMessage.ToggledPicking({ open }),
                 }),
             // Always in the dialog, so screen readers hear what appears in it.
             liveRegion(h, "status").children(

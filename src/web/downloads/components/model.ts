@@ -234,6 +234,8 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
   HeldCard: { token: Schema.Finite },
   /** The browser's own menu on a long press, which the page keeps away. */
   OpenedContextMenu: {},
+  /** The address names a download to show, and the list is there. */
+  FollowedLink: { id: Schema.String },
   LostSession: {},
   Ticked: { now: Schema.Finite },
 });

@@ -19,6 +19,8 @@ export type JobAction = "pause" | "resume";
 export class JobsApi extends Context.Service<
   JobsApi,
   {
+    /** The downloads as the dashboard lists them. */
+    readonly list: Effect.Effect<ReadonlyArray<Job>, ApiError>;
     get(id: string): Effect.Effect<Job, ApiError>;
     create(input: CreateJob): Effect.Effect<Job, ApiError>;
     /** Looks a page up: what it is, and what can be taken from it. Adds no job. */
@@ -110,6 +112,7 @@ export class JobsApi extends Context.Service<
         );
 
       return {
+        list: Effect.flatMap(connect, (client) => request(() => client.api.jobs.get())),
         get: (id) =>
           Effect.flatMap(connect, (client) => request(() => client.api.jobs({ id }).get())),
         create: ({ media, cookies, ...input }) =>

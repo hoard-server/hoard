@@ -7,7 +7,7 @@ import { button } from "../../../ui/IconButton.ts";
 import { shortSize } from "../../../ui/media.ts";
 import { Notice } from "../../../ui/Notice.ts";
 import { toggleSwitch } from "../../../ui/Switch.ts";
-import { CARD, HINT } from "../../../ui/tokens.ts";
+import { FOCUS, HINT } from "../../../ui/tokens.ts";
 import { ActiveTab } from "../../shared/Browser.ts";
 import { GetPaused, SetPaused } from "../../shared/capture.ts";
 import { OpenDashboard, OpenSettings } from "../../shared/commands.ts";
@@ -18,9 +18,10 @@ import {
   GetConnection,
   GetDashboard,
 } from "../../shared/connection.ts";
-import { brandMark, pill, spinner } from "../../shared/parts.ts";
+import { brandMark, dashboardButton, type DashboardButton } from "../../shared/parts.ts";
 import { type FoundStream, offer, shortName } from "../../shared/streams.ts";
 import { GetStreams } from "../queries/GetStreams.ts";
+import { GetVideoPage, type VideoPage } from "../queries/GetVideoPage.ts";
 
 /** The stream of a row, see `StreamPick`. */
 const PICKED = {
@@ -114,132 +115,184 @@ export class ClearStreams extends Command.Service<ClearStreams>()("extension/Cle
   );
 }
 
-type H = Html.H<typeof PopupMessage.Type>;
+type Message = typeof PopupMessage.Type;
+
+type H = Html.H<Message>;
+
+/** Text beside what matters. */
+const SOFT = "text-slate-600 dark:text-slate-400";
 
 /** The host of an address, which is what a person recognises. */
 export const hostOf = (server: string): string => URL.parse(server)?.host ?? server;
 
-/**
- * What stands in the way, and what to do next; nothing while all is well, as
- * the pill in the header says so already.
- */
-const trouble = (h: H, connection: Connection, hintId: string) => {
-  const card = (server: string | null, text: string) =>
-    h.section
-      .class(`${CARD} space-y-1 p-4`)
-      .attr("aria-label", "Connection")
-      .children(
-        server === null || server === ""
-          ? null
-          : h.p
-              .class("truncate font-mono text-sm font-medium")
-              .attr("title", server)
-              .children(hostOf(server)),
-        h.p.class(HINT).attr("id", hintId).children(text),
-      );
-  return Connection.match(connection, {
-    NoServer: () => card(null, "Set the server address and API key in the settings first."),
-    Unreachable: ({ server, reason }) => card(server, reason),
-    WrongKey: ({ server }) =>
-      card(
-        server,
-        "The server refused the saved API key. Make a new one in the dashboard, under API keys, and save it in the settings.",
-      ),
+/** What stands in the way, and what to do next; nothing while all is well. */
+const trouble = (connection: Connection): string | null =>
+  Connection.match(connection, {
+    NoServer: () => "Set the server address and API key in the settings first.",
+    Unreachable: ({ server, reason }) => (server === "" ? reason : `${hostOf(server)}: ${reason}`),
+    WrongKey: () =>
+      "The server refused the saved API key. Make a new one in the dashboard, under API keys, and save it in the settings.",
     Connected: () => null,
+  });
+
+/** What the button to the dashboard reads: the server's version, or what is wrong. */
+const dashboardLook = (
+  connection: Connection | null,
+): Pick<DashboardButton<never>, "text" | "tone" | "name"> => {
+  // Not known yet: grey, but it opens all the same.
+  if (connection === null) return { text: "Dashboard", tone: "neutral" };
+  return Connection.match(connection, {
+    NoServer: () => ({ text: "Dashboard", tone: "neutral" as const }),
+    Unreachable: () => ({
+      text: "Can't connect",
+      tone: "danger" as const,
+      name: "Can't connect: open the dashboard",
+    }),
+    WrongKey: ({ version }) => ({ text: `Dashboard v${version}`, tone: "warning" as const }),
+    Connected: ({ version }) => ({ text: `Dashboard v${version}`, tone: "success" as const }),
   });
 };
 
-/** One address found on the page, with its button. */
-const streamRow = (h: H, stream: FoundStream, sending: boolean) => {
-  const name = shortName(stream.url);
-  return h.li
-    .key(stream.url)
-    .class("flex items-center gap-2 py-1.5")
+/** One thing to download: what kind it is, its name, where it is from, and its button. */
+const row = (
+  h: H,
+  options: {
+    readonly key: string;
+    readonly tag: string;
+    readonly name: string;
+    readonly from: string;
+    /** Its whole address. */
+    readonly title?: string;
+    readonly off: boolean;
+    readonly onClick: Message;
+  },
+) =>
+  h.li
+    .key(options.key)
+    .class("flex items-center gap-2.5 py-1")
     .children(
       h.span
         .class(
-          "shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
+          "w-11 shrink-0 rounded bg-emerald-100 py-0.5 text-center text-[0.6875rem] font-bold text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200",
         )
-        .children(stream.kind.toUpperCase()),
+        .children(options.tag),
       h.div
         .class("min-w-0 flex-1")
-        .attr("title", stream.url)
+        .attr("title", options.title ?? options.name)
         .children(
-          h.p.class("truncate text-sm font-medium").children(name),
-          h.p.class(`truncate text-xs ${HINT}`).children(
-            [
-              new URL(stream.url).host,
-              // Tells a film from an advertisement.
-              ...(stream.bytes === undefined ? [] : [shortSize(stream.bytes)]),
-            ].join(" · "),
-          ),
+          h.p.class("truncate text-sm font-medium").children(options.name),
+          h.p.class(`truncate text-xs ${HINT}`).children(options.from),
         ),
       button(h, {
         kind: "icon",
-        label: `Download ${name}`,
+        ghost: true,
+        label: `Download ${options.name}`,
         icon: "download",
-        softDisabled: sending,
-        onClick: PopupMessage.ClickedStream({
-          url: stream.url,
-          frameId: stream.frameId,
-          documentId: stream.documentId,
-        }),
+        softDisabled: options.off,
+        onClick: options.onClick,
       }),
     );
-};
 
-/** The streams found on this page; their qualities, loaded later, are folded away. */
-const streamsCard = (
+/** One address found on the page. */
+const streamRow = (h: H, stream: FoundStream, off: boolean) =>
+  row(h, {
+    key: stream.url,
+    tag:
+      stream.kind === "video"
+        ? (stream.ending ?? "video").toUpperCase()
+        : stream.kind.toUpperCase(),
+    name: shortName(stream.url),
+    from: [
+      new URL(stream.url).host,
+      // Tells a film from an advertisement.
+      ...(stream.bytes === undefined ? [] : [shortSize(stream.bytes)]),
+    ].join(" · "),
+    title: stream.url,
+    off,
+    onClick: PopupMessage.ClickedStream({
+      url: stream.url,
+      frameId: stream.frameId,
+      documentId: stream.documentId,
+    }),
+  });
+
+/**
+ * What the page has to download. A page that is a video of its own comes
+ * first, and what its player loaded is folded away: that is the same video.
+ * So are the qualities a stream's player loads after its main address.
+ */
+const foundCard = (
   h: H,
   titleId: string,
+  page: VideoPage | null,
   found: ReadonlyArray<FoundStream>,
-  sending: boolean,
+  off: boolean,
 ) => {
-  const { streams, others, subtitles } = offer(found);
-  const list = (some: ReadonlyArray<FoundStream>) =>
-    h.ul
-      .class("divide-y divide-slate-200 dark:divide-slate-800")
-      .children(some.map((stream) => streamRow(h, stream, sending)));
+  const offered = offer(found);
+  const streams = page === null ? offered.streams : [];
+  const others = page === null ? offered.others : [...offered.streams, ...offered.others];
+  const { subtitles } = offered;
+  const list = (rows: ReadonlyArray<ReturnType<typeof row>>) =>
+    h.ul.class("divide-y divide-slate-200 dark:divide-slate-800").children(rows);
+  const none = page === null && streams.length === 0;
   return h.section
-    .class(`${CARD} p-4`)
+    .class(
+      "border-t border-slate-300 bg-white py-1.5 pr-1.5 pl-3 dark:border-slate-700 dark:bg-slate-900",
+    )
     .attr("aria-labelledby", titleId)
     .children(
-      h.div.class("flex min-h-9 items-center justify-between gap-2").children(
-        h.h2.class("text-sm font-medium").attr("id", titleId).children("Videos on this page"),
-        found.length === 0
-          ? null
-          : button(h, {
-              kind: "text",
-              label: "Clear",
-              attrs: { "aria-describedby": titleId },
-              onClick: PopupMessage.ClickedClear(),
-            }),
-      ),
-      streams.length === 0
+      h.div
+        .class("flex min-h-8 items-center justify-between gap-2")
+        .children(
+          h.h2
+            .class(`text-[0.8125rem] font-semibold ${SOFT}`)
+            .attr("id", titleId)
+            .children("On this page"),
+          found.length === 0
+            ? null
+            : h.button
+                .class(
+                  `min-h-8 cursor-pointer rounded-md px-2 text-[0.8125rem] font-medium hover:bg-slate-900/6 pointer-coarse:min-h-11 dark:hover:bg-white/8 ${SOFT} ${FOCUS}`,
+                )
+                .attrs({ type: "button", "aria-describedby": titleId })
+                .on("click", PopupMessage.ClickedClear())
+                .children("Clear"),
+        ),
+      none
         ? h.p
-            .class(`mt-0.5 ${HINT}`)
-            .children(
-              "None found yet. On YouTube and similar sites, use Send this page. Elsewhere, play the video, or reload its page, then open this again.",
-            )
-        : h.div
-            .class("mt-1 max-h-64 overflow-y-auto")
-            .children(
-              list(streams),
-              others.length === 0
-                ? null
-                : h.details
-                    .class("mt-1 text-sm")
-                    .children(
-                      h.summary
-                        .class(`cursor-pointer ${HINT}`)
-                        .children(`Other addresses (${others.length})`),
-                      list(others),
-                    ),
-            ),
+            .class(`pr-1.5 pb-1.5 text-[0.8125rem] ${SOFT}`)
+            .children("No videos yet. Play one, then open this again.")
+        : h.div.class("max-h-72 overflow-y-auto").children(
+            list([
+              ...(page === null
+                ? []
+                : [
+                    row(h, {
+                      key: "page",
+                      tag: "PAGE",
+                      name: page.title,
+                      from: page.site,
+                      off,
+                      onClick: PopupMessage.ClickedSendPage(),
+                    }),
+                  ]),
+              ...streams.map((stream) => streamRow(h, stream, off)),
+            ]),
+            others.length === 0
+              ? null
+              : h.details
+                  .class("my-1 text-[0.8125rem]")
+                  .children(
+                    h.summary
+                      .class(`cursor-pointer ${SOFT}`)
+                      .children(`Other addresses (${others.length})`),
+                    list(others.map((stream) => streamRow(h, stream, off))),
+                  ),
+          ),
       streams.length === 0 || subtitles.length === 0
         ? null
         : h.p
-            .class(`mt-2 text-xs ${HINT}`)
+            .class(`py-1 text-xs ${SOFT}`)
             .children(
               `${subtitles.length} subtitle ${subtitles.length === 1 ? "file" : "files"} found: pick them in the next step.`,
             ),
@@ -261,6 +314,7 @@ export const PopupNoDeps = Html.component({
     paused: { query: GetPaused, args: () => ({}) },
     features: { query: GetFeatures, args: () => ({}) },
     streams: { query: GetStreams, args: () => ({}) },
+    page: { query: GetVideoPage, args: () => ({}) },
   },
 }).make({
   init: () => ({ sendError: null }),
@@ -303,39 +357,44 @@ export const PopupNoDeps = Html.component({
       AsyncResult.value(h.queries.streams),
       (): ReadonlyArray<FoundStream> => [],
     );
-    return h.main
-      .class(
-        "space-y-3 bg-linear-to-br from-emerald-50 via-white to-slate-100 p-4 dark:from-emerald-950/50 dark:via-slate-950 dark:to-slate-900",
-      )
-      .children(
-        h.header.class("flex items-center gap-3").children(
-          brandMark(h, "size-10 rounded-xl shadow-sm"),
-          h.div
-            .class("min-w-0 flex-1")
-            .children(
-              h.h1.class("text-lg leading-tight font-semibold tracking-tight").children("Hoard"),
-              h.p
-                .class("truncate text-xs text-slate-600 dark:text-slate-400")
-                .children("Download manager"),
-            ),
-          // Always present, so the answer is announced when it arrives.
-          h.div
-            .attr("role", "status")
-            .children(
-              connection === null
-                ? h.span
-                    .class(`inline-flex items-center gap-1.5 text-xs font-medium ${HINT}`)
-                    .children(spinner(h), "Checking…")
-                : pill(h, connectionPill(connection)),
-            ),
+    const page = Option.getOrNull(AsyncResult.value(h.queries.page));
+    // Not before both are read: an empty list says that nothing was found.
+    const looked =
+      !AsyncResult.isInitial(h.queries.streams) && !AsyncResult.isInitial(h.queries.page);
+    const wrong = connection === null ? null : trouble(connection);
+    const off = typeof dashboard !== "string";
+    return h.main.class("bg-slate-50 dark:bg-slate-950").children(
+      h.header
+        // Drawn afresh once the settings are read, so `autofocus` lands on the settings when they are the next step.
+        .key(dashboard === undefined ? "waiting" : "ready")
+        .class("flex items-center gap-2 py-2.5 pr-2 pl-3")
+        .children(
+          brandMark(h),
+          h.h1.class("min-w-0 flex-1 text-base font-semibold tracking-tight").children("Hoard"),
+          dashboardButton(h, {
+            ...dashboardLook(connection),
+            // Still focusable without a server, so the hint that says why is read with it.
+            off,
+            describedBy: dashboard === null ? hintId : undefined,
+            onClick: PopupMessage.ClickedOpenDashboard(),
+          }),
+          button(h, {
+            kind: "icon",
+            ghost: true,
+            label: "Settings",
+            icon: "settings",
+            autofocus: dashboard === null,
+            onClick: PopupMessage.ClickedOpenSettings(),
+          }),
         ),
-        connection === null ? null : trouble(h, connection, hintId),
-        // Not before the list is read: an empty one says that nothing was found.
-        features?.streams === true && !AsyncResult.isInitial(h.queries.streams)
-          ? streamsCard(h, h.id("streams"), found, h.isRunning(SendStream))
-          : null,
+      // The button shows it by its colour and words; this says it as it is known.
+      h.p
+        .class("sr-only")
+        .attr("role", "status")
+        .children(connection === null ? "Checking…" : connectionPill(connection).text),
+      h.div.class("space-y-2.5 px-3 pb-3").children(
         h.section
-          .class(`${CARD} flex items-center gap-3 p-4`)
+          .class("flex min-h-8 items-center justify-between gap-3")
           .attr("aria-label", "Automatic capture")
           .children(
             h.div
@@ -347,7 +406,7 @@ export const PopupNoDeps = Html.component({
                   .children("Catch downloads automatically"),
                 paused === null
                   ? h.p
-                      .class(`mt-0.5 ${HINT}`)
+                      .class(`mt-0.5 text-[0.8125rem] ${SOFT}`)
                       .attr("id", switchHint)
                       .children(
                         "Chrome could not read this switch. Reopen this popup to try again.",
@@ -362,52 +421,41 @@ export const PopupNoDeps = Html.component({
               onChange: PopupMessage.ToggledPaused(),
             }),
           ),
-        h.div.class("space-y-2").children(
-          button(h, {
-            kind: "icon-text",
-            label: "Send this page",
-            busyLabel: "Sending…",
-            icon: "link",
-            className: "w-full",
-            busy: h.isRunning(SendThisPage),
-            // Still focusable without a server, so the hint that says why is read with it.
-            softDisabled: typeof dashboard !== "string",
-            attrs: { "aria-describedby": dashboard === null ? hintId : undefined },
-            onClick: PopupMessage.ClickedSendPage(),
-          }),
-          // Always in the popup, so the reason is announced when it appears.
-          h.div
-            .attr("role", "alert")
-            .children(
-              model.sendError === null ? null : Notice(h, "danger").children(model.sendError),
-            ),
-        ),
-        // Drawn afresh once the settings are read, so `autofocus` lands on the next step.
+        button(h, {
+          kind: "icon-text",
+          label: "Send this page",
+          busyLabel: "Sending…",
+          icon: "link",
+          className: "w-full",
+          busy: h.isRunning(SendThisPage),
+          softDisabled: off,
+          attrs: { "aria-describedby": dashboard === null ? hintId : undefined },
+          onClick: PopupMessage.ClickedSendPage(),
+        }),
+        wrong === null
+          ? null
+          : h.p
+              .class(`text-[0.8125rem] break-words ${SOFT}`)
+              .attrs({ id: hintId, "data-trouble": "" })
+              .children(wrong),
+        // Always in the popup, so the reason is announced when it appears.
         h.div
-          .key(dashboard === undefined ? "waiting" : "ready")
-          .class("flex items-center gap-2")
+          .attr("role", "alert")
           .children(
-            button(h, {
-              kind: "icon-text",
-              tone: "primary",
-              label: "Open Dashboard",
-              icon: "external",
-              className: "flex-1",
-              // Still focusable without a server, so the hint that says why is read with it.
-              softDisabled: typeof dashboard !== "string",
-              autofocus: typeof dashboard === "string",
-              attrs: { "aria-describedby": dashboard === null ? hintId : undefined },
-              onClick: PopupMessage.ClickedOpenDashboard(),
-            }),
-            button(h, {
-              kind: "icon",
-              label: "Settings",
-              icon: "settings",
-              autofocus: dashboard === null,
-              onClick: PopupMessage.ClickedOpenSettings(),
-            }),
+            model.sendError === null ? null : Notice(h, "danger").children(model.sendError),
           ),
-      );
+      ),
+      // Streams are looked for only when asked to; the page itself is known without.
+      looked && (features?.streams === true || page !== null)
+        ? foundCard(
+            h,
+            h.id("found"),
+            page,
+            found,
+            off || h.isRunning(SendStream) || h.isRunning(SendThisPage),
+          )
+        : null,
+    );
   },
 });
 
@@ -420,6 +468,7 @@ export const Popup = PopupNoDeps.pipe(
       GetPaused.layer,
       GetFeatures.layer,
       GetStreams.layer,
+      GetVideoPage.layer,
       SendStream.layer,
       ClearStreams.layer,
       SetPaused.layer,

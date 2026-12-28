@@ -147,6 +147,9 @@ describe("offer", () => {
     expect(offered.streams).toEqual([master, other]);
     expect(offered.others).toEqual([quality]);
     expect(badgeText([master, quality, other])).toBe("2");
+    // A video's own page is one video, whatever its player loads.
+    expect(badgeText([master, quality, other], true)).toBe("1");
+    expect(badgeText([], true)).toBe("1");
   });
 
   test("offers every video file, as none is a quality of another", () => {
