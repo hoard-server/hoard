@@ -9,6 +9,7 @@ import { dialogActions, modalDialog } from "../../../ui/Dialog.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { Notice } from "../../../ui/Notice.ts";
 import { HINT } from "../../../ui/tokens.ts";
+import { blockMap, blocksOf, blockWords } from "../../../ui/BlockMap.ts";
 import { percentOf } from "../../../ui/Meter.ts";
 import { formatBytes, formatDateTime, formatLogTime, formatSpeed } from "../../shared/format.ts";
 import { jobName, waiting } from "../../shared/parts.ts";
@@ -103,6 +104,26 @@ const fact = (h: H, name: string, value: string | null) =>
           h.dd.class("mt-0.5 text-sm wrap-anywhere").children(value),
         );
 
+/** The file as blocks, with how many have arrived; nothing while its size is not known. */
+const blocks = (h: H, job: Job) => {
+  const all = blocksOf(job);
+  if (all === null) return null;
+  const each =
+    job.sizeBytes === null ? "" : `, about ${formatBytes(job.sizeBytes / all.length)} each`;
+  return h.section
+    .key("blocks")
+    .class("mt-5")
+    .children(
+      h.div
+        .class("mb-2 flex flex-wrap items-baseline justify-between gap-x-4")
+        .children(
+          h.h2.class("text-sm font-semibold").children("Blocks"),
+          h.p.class(`${HINT} tabular-nums`).children(`${blockWords(all)}${each}`),
+        ),
+      blockMap(h, all),
+    );
+};
+
 /** What the dialog needs besides the jobs. */
 export interface DetailsContext {
   readonly jobs: ReadonlyArray<Job>;
@@ -178,6 +199,7 @@ export const detailsDialog = (h: H, open: string | null, context: DetailsContext
                   .key("error")
                   .children(job.error),
             facts(job).key("facts"),
+            blocks(h, job),
             h.section
               .key("log")
               .class("mt-5")

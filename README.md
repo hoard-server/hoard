@@ -229,6 +229,22 @@ tell them apart afterwards. Keys that had `admin` lose key management: run `admi
 the dashboard instead. All other keys keep working, and the database migrates
 itself on the first start.
 
+## The downloads list
+
+With a mouse, a click selects a download, Ctrl (Cmd on a Mac) adds one and Shift takes all between.
+Two clicks open its details, and a right click opens its menu, or that of all that are selected. The
+details, and the extension's progress window, show the file as 400 small blocks that turn green where
+they have arrived. A stream fills from the start, as its parts are not known.
+
+| Key in the list     | What it does                                      |
+| ------------------- | ------------------------------------------------- |
+| Up, Down, Home, End | Select another download; with Shift, more of them |
+| Ctrl+A, Escape      | Select all shown, or none                         |
+| Enter               | Details                                           |
+| Space               | Pause, or resume what is paused                   |
+| Delete              | Remove, after a question                          |
+| Menu key            | The menu                                          |
+
 ## Speed
 
 A file comes over up to 16 connections at once, and a stream in up to 8 pieces, as many sites limit

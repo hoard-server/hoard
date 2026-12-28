@@ -10,7 +10,8 @@
  * on the document, so rows that render later need nothing.
  *
  * Opening a menu from the keyboard moves focus to its first item in every
- * browser; opening it with the pointer leaves focus on the trigger.
+ * browser; opening it with the pointer leaves focus on the trigger. A menu
+ * without a trigger says `data-enter`, and is entered either way.
  */
 
 /** Items a group moves between: its own enabled controls, not those of a nested group. */
@@ -150,7 +151,7 @@ export const installFocusgroupFallback = (document: Document): (() => void) => {
       for (const item of itemsOf(group))
         if (!item.hasAttribute("role")) item.setAttribute("role", "menuitem");
     }
-    if (keyboard) enterMenu(popover);
+    if (keyboard || popover.hasAttribute("data-enter")) enterMenu(popover);
   };
 
   // One tab stop per toolbar: the item focused last keeps it.

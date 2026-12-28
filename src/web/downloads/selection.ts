@@ -7,7 +7,7 @@ import { AsyncResult } from "effect/reactivity";
 
 import type { Job } from "../../domain/Job.ts";
 import type { DownloadsRoute } from "../routes.ts";
-import type { Model } from "./components/model.ts";
+import type { CursorMove, Model } from "./components/model.ts";
 import { isShown, matchesSearch, type Shown } from "./list.ts";
 
 /** The selection with `id` ticked or unticked. */
@@ -51,6 +51,38 @@ export const shownNow = (
 export const tickedOf = (jobs: ReadonlyArray<Job>, selected: ReadonlyArray<string>) => {
   const ticked = new Set(selected);
   return jobs.filter((job) => ticked.has(job.id));
+};
+
+/** Where a key takes the cursor in the shown `ids`; the first or last row when it is nowhere yet. */
+export const movedCursor = (
+  ids: ReadonlyArray<string>,
+  cursor: string | null,
+  to: typeof CursorMove.Type,
+): string | null => {
+  const last = ids.length - 1;
+  const at = cursor === null ? -1 : ids.indexOf(cursor);
+  const next =
+    to === "first"
+      ? 0
+      : to === "last"
+        ? last
+        : at === -1
+          ? to === "next"
+            ? 0
+            : last
+          : Math.min(last, Math.max(0, at + (to === "next" ? 1 : -1)));
+  return ids[next] ?? null;
+};
+
+/** The shown `ids` from `anchor` to `id`, whichever comes first; `id` alone without an anchor. */
+export const rangeTo = (
+  ids: ReadonlyArray<string>,
+  anchor: string | null,
+  id: string,
+): ReadonlyArray<string> => {
+  const from = anchor === null ? -1 : ids.indexOf(anchor);
+  const to = ids.indexOf(id);
+  return from === -1 || to === -1 ? [id] : ids.slice(Math.min(from, to), Math.max(from, to) + 1);
 };
 
 /** How far a finger may drift, in CSS pixels, and still hold a card. */

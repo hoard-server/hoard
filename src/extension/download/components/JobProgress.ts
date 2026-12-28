@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 
 import { isFinished, type Job, type JobState } from "../../../domain/Job.ts";
 import { button } from "../../../ui/IconButton.ts";
+import { blockMap, blocksOf } from "../../../ui/BlockMap.ts";
 import { meter, percentOf } from "../../../ui/Meter.ts";
 import { Notice } from "../../../ui/Notice.ts";
 import { CARD, HINT } from "../../../ui/tokens.ts";
@@ -152,48 +153,49 @@ const details = (
   const { sizeBytes, doneBytes, speedBps, state } = job;
   const moving = state === "downloading";
   const percent = percentOf(job);
+  const blocks = blocksOf(job);
   const eta = moving ? formatEta(sizeBytes, doneBytes, speedBps) : null;
 
-  return h.div
-    .class(`${CARD} mt-5 space-y-4 p-4`)
-    .children(
-      h.p
-        .class("font-mono text-[0.9375rem] leading-snug font-medium break-all")
-        .children(jobName(job)),
-      h.p
-        .class("flex items-center justify-between gap-4")
-        .children(
-          h.span
-            .class(`${STATE_BADGE} ${STATE_TONE[state]}`)
-            .attr("role", "status")
-            .children(STATE_LABEL[state]),
-          percent === null
-            ? null
-            : h.span.class("text-2xl font-semibold tabular-nums").children(`${percent}%`),
-        ),
-      meter(h, { label: "Download progress", percent, state, pieces: job.pieces }),
-      h.p
-        .class(`flex flex-wrap justify-between gap-x-4 tabular-nums ${HINT}`)
-        .children(
-          h.span.children(
-            sizeBytes === null
-              ? formatBytes(doneBytes)
-              : `${formatBytes(doneBytes)} of ${formatBytes(sizeBytes)}`,
-          ),
-          moving
-            ? h.span.children(
-                eta === null ? formatSpeed(speedBps) : `${formatSpeed(speedBps)}, ${eta} left`,
-              )
-            : null,
-        ),
-      job.error === null ? null : Notice(h, "danger", { announce: true }).children(job.error),
-      reconnecting
-        ? h.p.class(HINT).children("Can't reach the server. Trying again…")
-        : polling === null || isFinished(state)
+  return h.div.class(`${CARD} mt-5 space-y-4 p-4`).children(
+    h.p
+      .class("font-mono text-[0.9375rem] leading-snug font-medium break-all")
+      .children(jobName(job)),
+    h.p
+      .class("flex items-center justify-between gap-4")
+      .children(
+        h.span
+          .class(`${STATE_BADGE} ${STATE_TONE[state]}`)
+          .attr("role", "status")
+          .children(STATE_LABEL[state]),
+        percent === null
           ? null
-          : h.p.class(HINT).children(`Updating every second. ${polling}.`),
-      controls(h, job, busy),
-    );
+          : h.span.class("text-2xl font-semibold tabular-nums").children(`${percent}%`),
+      ),
+    meter(h, { label: "Download progress", percent, state, pieces: job.pieces }),
+    h.p
+      .class(`flex flex-wrap justify-between gap-x-4 tabular-nums ${HINT}`)
+      .children(
+        h.span.children(
+          sizeBytes === null
+            ? formatBytes(doneBytes)
+            : `${formatBytes(doneBytes)} of ${formatBytes(sizeBytes)}`,
+        ),
+        moving
+          ? h.span.children(
+              eta === null ? formatSpeed(speedBps) : `${formatSpeed(speedBps)}, ${eta} left`,
+            )
+          : null,
+      ),
+    // The whole file, part by part, under the bar that sums it up.
+    blocks === null ? null : blockMap(h, blocks),
+    job.error === null ? null : Notice(h, "danger", { announce: true }).children(job.error),
+    reconnecting
+      ? h.p.class(HINT).children("Can't reach the server. Trying again…")
+      : polling === null || isFinished(state)
+        ? null
+        : h.p.class(HINT).children(`Updating every second. ${polling}.`),
+    controls(h, job, busy),
+  );
 };
 
 /**

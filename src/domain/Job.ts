@@ -140,7 +140,7 @@ export const wireMedia = ({ subtitles, ...media }: Media) => ({
 export const DEFAULT_MEDIA: Media = { kind: "video", maxHeight: null };
 
 /** The equal cells a file is divided into to show which parts of it have arrived. */
-export const PIECE_CELLS = 100;
+export const PIECE_CELLS = 400;
 
 /** The highest a cell's hexadecimal digit goes: all of it has arrived. */
 export const PIECE_FULL = 15;

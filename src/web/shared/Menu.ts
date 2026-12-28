@@ -55,11 +55,102 @@ export interface MenuOptions<M> {
 const ITEM =
   "menu-item flex w-full min-h-9 pointer-coarse:min-h-11 items-center gap-2.5 rounded-md px-2.5 text-left text-sm font-medium whitespace-nowrap outline-none disabled:cursor-not-allowed disabled:opacity-45";
 
+/** The popover of a menu, and its items; what names it is up to the caller. */
+const popover = <M>(
+  h: Html.H<M>,
+  options: Pick<MenuOptions<M>, "id" | "open" | "onToggle" | "items" | "heading"> & {
+    readonly named: { readonly "aria-labelledby": string } | { readonly "aria-label": string };
+  },
+) => {
+  const popoverId = h.id("menu", options.id);
+  const hasChecks = options.items.some((item) => item.checked !== undefined);
+  return h.div
+    .key(`popover:${options.id}`)
+    .class("menu")
+    .attrs({ id: popoverId })
+    .popover("auto", options.open)
+    .on("toggle", ({ open }) => options.onToggle(open))
+    .children(
+      options.heading === undefined
+        ? null
+        : h.p.class("menu-heading").attr("aria-hidden", "true").children(options.heading),
+      h.div
+        .class("flex flex-col gap-0.5")
+        .attrs({ focusgroup: "menu nomemory", ...options.named })
+        .children(
+          options.items.flatMap((item) => [
+            item.separated
+              ? h.hr
+                  .key(`rule:${item.label}`)
+                  .class("my-1 border-slate-200 dark:border-slate-700")
+                  .attr("aria-hidden", "true")
+              : null,
+            h.button
+              .key(item.label)
+              .class(
+                `${ITEM} ${
+                  item.tone === "danger"
+                    ? "text-red-700 dark:text-red-400"
+                    : "text-slate-700 dark:text-slate-200"
+                }`,
+              )
+              .attrs({
+                type: "button",
+                disabled: item.disabled === true ? "" : undefined,
+                // Closes the menu as the command runs.
+                popovertarget: popoverId,
+                popovertargetaction: "hide",
+                role: item.checked === undefined ? undefined : "menuitemradio",
+                "aria-checked":
+                  item.checked === undefined ? undefined : item.checked ? "true" : "false",
+              })
+              .on("click", item.onClick)
+              .children(
+                item.icon === undefined
+                  ? hasChecks
+                    ? h.span.class("size-4 shrink-0").attr("aria-hidden", "true")
+                    : null
+                  : icon(h, item.icon, { size: "size-4" }),
+                h.span.class("flex-1").children(item.label),
+                item.checked === true ? icon(h, "check", { size: "size-4" }) : null,
+              ),
+          ]),
+        ),
+    );
+};
+
+/**
+ * The same menu where the pointer is, as a right click opens it. It has no
+ * button: the element that takes the click says so, and `data-enter` moves
+ * focus into it, so the arrow keys work at once (`focusgroup.ts`).
+ *
+ * Each opening needs an `id` of its own. The right click that opens it here
+ * closes the one it replaces, whose `toggle` must not close this one.
+ */
+export const pointerMenu = <M>(
+  h: Html.H<M>,
+  options: Pick<MenuOptions<M>, "id" | "onToggle" | "items" | "heading"> & {
+    readonly label: string;
+    readonly x: number;
+    readonly y: number;
+  },
+) =>
+  h.div
+    .key(`pointer:${options.id}`)
+    .class("contents")
+    .style({ "--pointer-x": `${options.x}px`, "--pointer-y": `${options.y}px` })
+    .children(
+      // The menu is anchored to this point, so it turns away from the window's edges.
+      h.span.class("menu-point").attr("aria-hidden", "true"),
+      popover(h, { ...options, open: true, named: { "aria-label": options.label } })
+        .class("menu-at-pointer")
+        .attr("data-enter", ""),
+    );
+
 /** The button, then its popover with the items. */
 export const menu = <M>(h: Html.H<M>, options: MenuOptions<M>) => {
   const popoverId = h.id("menu", options.id);
   const triggerId = h.id("menu-trigger", options.id);
-  const hasChecks = options.items.some((item) => item.checked !== undefined);
   return h.div.class("contents").children(
     button(h, {
       ...options.trigger,
@@ -71,58 +162,8 @@ export const menu = <M>(h: Html.H<M>, options: MenuOptions<M>) => {
         "aria-expanded": options.open ? "true" : "false",
       },
     }),
-    h.div
-      .key(`popover:${options.id}`)
-      .class(`menu ${options.placement === "above" ? "menu-above" : ""}`)
-      .attrs({ id: popoverId })
-      .popover("auto", options.open)
-      .on("toggle", ({ open }) => options.onToggle(open))
-      .children(
-        options.heading === undefined
-          ? null
-          : h.p.class("menu-heading").attr("aria-hidden", "true").children(options.heading),
-        h.div
-          .class("flex flex-col gap-0.5")
-          .attrs({ focusgroup: "menu nomemory", "aria-labelledby": triggerId })
-          .children(
-            options.items.flatMap((item) => [
-              item.separated
-                ? h.hr
-                    .key(`rule:${item.label}`)
-                    .class("my-1 border-slate-200 dark:border-slate-700")
-                    .attr("aria-hidden", "true")
-                : null,
-              h.button
-                .key(item.label)
-                .class(
-                  `${ITEM} ${
-                    item.tone === "danger"
-                      ? "text-red-700 dark:text-red-400"
-                      : "text-slate-700 dark:text-slate-200"
-                  }`,
-                )
-                .attrs({
-                  type: "button",
-                  disabled: item.disabled === true ? "" : undefined,
-                  // Closes the menu as the command runs.
-                  popovertarget: popoverId,
-                  popovertargetaction: "hide",
-                  role: item.checked === undefined ? undefined : "menuitemradio",
-                  "aria-checked":
-                    item.checked === undefined ? undefined : item.checked ? "true" : "false",
-                })
-                .on("click", item.onClick)
-                .children(
-                  item.icon === undefined
-                    ? hasChecks
-                      ? h.span.class("size-4 shrink-0").attr("aria-hidden", "true")
-                      : null
-                    : icon(h, item.icon, { size: "size-4" }),
-                  h.span.class("flex-1").children(item.label),
-                  item.checked === true ? icon(h, "check", { size: "size-4" }) : null,
-                ),
-            ]),
-          ),
-      ),
+    popover(h, { ...options, named: { "aria-labelledby": triggerId } }).class(
+      options.placement === "above" && "menu-above",
+    ),
   );
 };

@@ -17,6 +17,9 @@ export const Action = Schema.Literals(["pause", "resume", "remove"]);
 /** Where a waiting job goes from its menu. */
 export const Step = Schema.Literals(["top", "up", "down"]);
 
+/** Where a key takes the list's cursor. */
+export const CursorMove = Schema.Literals(["next", "previous", "first", "last"]);
+
 /** The changes that run at once, without a question first. */
 export const RunAction = Schema.Literals(["pause", "resume"]);
 
@@ -157,6 +160,19 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
   ToggledReport: {},
   ToggledRow: { id: Schema.String, checked: Schema.Boolean },
   ToggledAll: { ids: Schema.Array(Schema.String), checked: Schema.Boolean },
+  /** A row was clicked: alone, with Ctrl or Cmd (`add`), or with Shift (`range`). */
+  ClickedRow: { id: Schema.String, add: Schema.Boolean, range: Schema.Boolean },
+  /** An arrow key, Home or End in the list; with Shift the selection grows to there. */
+  MovedCursor: { to: CursorMove, extend: Schema.Boolean },
+  PressedSelectAll: {},
+  /** Enter, Space or Delete in the list, for what is selected. */
+  PressedDetails: {},
+  PressedRun: {},
+  PressedRemove: {},
+  /** A right click on a row, or the menu key, once its place is known. */
+  OpenedPointerMenu: { id: Schema.String, x: Schema.Finite, y: Schema.Finite },
+  PressedMenuKey: {},
+  ScrolledToRow: {},
   ClickedSort: { key: SortKey },
   /** The card layout's sort control: a column, or a direction, chosen from its menu. */
   ChoseSort: { key: SortKey, dir: SortDirection },
@@ -212,6 +228,9 @@ export const Model = Schema.Struct({
   addOpen: Schema.Boolean,
   /** Ids of the ticked rows. Rows outside the current view are kept but not acted on. */
   selected: Schema.Array(Schema.String),
+  /** The row the arrow keys start from, and the one a range starts at. */
+  cursor: Schema.NullOr(Schema.String),
+  anchor: Schema.NullOr(Schema.String),
   /** The jobs whose removal waits for a yes, with their names for the question. */
   confirming: Schema.NullOr(Removal),
   /** The job whose category is being changed, and the one picked for it. */
@@ -233,6 +252,8 @@ export const Model = Schema.Struct({
   announcement: Schema.String,
   /** The menu that is open: a row's by its job id, or a bar's ({@link BAR_MENUS}). */
   menuFor: Schema.NullOr(Schema.String),
+  /** Where the right-click menu is, for the selected rows. */
+  pointerMenu: Schema.Struct({ x: Schema.Finite, y: Schema.Finite, count: Schema.Finite }),
   /** What is typed in the search field. */
   query: Schema.String,
   /** The job just added, briefly highlighted. */
@@ -261,6 +282,9 @@ export type Model = typeof Model.Type;
 /** The ids of the bars' menus in {@link Model} `menuFor`; a job id is a UUID, never one of these. */
 export const BAR_MENUS = { selected: "bar:with-selected", more: "bar:more" } as const;
 
+/** The id of the right-click menu's `count`th opening, in {@link Model} `menuFor`. */
+export const pointerMenuId = (count: number): string => `pointer:${count}`;
+
 /** The page's view builder, typed by its messages. */
 export type H = Html.H<DownloadsMessage>;
 
@@ -268,6 +292,8 @@ export type H = Html.H<DownloadsMessage>;
 export const INITIAL: Model = {
   addOpen: false,
   selected: [],
+  cursor: null,
+  anchor: null,
   confirming: null,
   categorizing: null,
   detailsOf: null,
@@ -279,6 +305,7 @@ export const INITIAL: Model = {
   actionError: null,
   announcement: "",
   menuFor: null,
+  pointerMenu: { x: 0, y: 0, count: 0 },
   query: "",
   highlight: null,
   now: 0,

@@ -71,6 +71,17 @@ describe("JobProgress", () => {
       }),
     ));
 
+  test("shows which blocks of the file have arrived, once its size is known", () =>
+    run(
+      Effect.gen(function* () {
+        const map = Locator.className("block-map");
+        const parts = yield* scene({ ...downloading, pieces: "f0ff" });
+        parts.expect(map).toHaveAttribute("aria-label", "3 of 4 blocks have arrived");
+        const unknown = yield* scene({ ...downloading, sizeBytes: null });
+        unknown.expect(map).toBeAbsent();
+      }),
+    ));
+
   test("leaves the bar indeterminate while the size is unknown", () =>
     run(
       Effect.gen(function* () {

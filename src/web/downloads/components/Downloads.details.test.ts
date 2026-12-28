@@ -34,11 +34,11 @@ describe("Downloads: details", () => {
       }),
     ));
 
-  test("open from the name, and say so when the download is gone", () =>
+  test("open from two clicks on the row, and say so when the download is gone", () =>
     play({ jobs: EVERY_STATE }, (server, page) =>
       Effect.gen(function* () {
         yield* eventually(page.expect(row("done.pdf")).toExist());
-        yield* page.click(inRow("done.pdf", button("done.pdf")));
+        yield* page.fire(row("done.pdf"), "dblclick");
         yield* page.expect(says("2.0 KiB")).toExist();
         yield* Effect.promise(() =>
           server.runtime.runPromise(Jobs.use((jobs) => jobs.remove("done", { deleteFile: false }))),
@@ -56,7 +56,7 @@ describe("Downloads: details", () => {
       (_, page) =>
         Effect.gen(function* () {
           yield* eventually(page.expect(row("done.pdf")).toExist());
-          yield* page.click(inRow("done.pdf", button("done.pdf")));
+          yield* page.fire(row("done.pdf"), "dblclick");
           yield* eventually(page.expect(says("The server hit an unexpected error")).toExist());
           yield* page.expect(says("2.0 KiB")).toExist();
         }),
@@ -69,7 +69,7 @@ describe("Downloads: details", () => {
         Effect.gen(function* () {
           const problem = says("The server hit an unexpected error");
           yield* eventually(page.expect(row("done.pdf")).toExist());
-          yield* page.click(inRow("done.pdf", button("done.pdf")));
+          yield* page.fire(row("done.pdf"), "dblclick");
           yield* eventually(page.expect(says("Added to the queue")).toExist());
           yield* page.expect(problem).toBeAbsent();
           server.state.fail.set("/api/jobs/done/log", 500);
@@ -86,11 +86,11 @@ describe("Downloads: details", () => {
     play({ jobs: EVERY_STATE }, (server, page) =>
       Effect.gen(function* () {
         yield* eventually(page.expect(row("done.pdf")).toExist());
-        yield* page.click(inRow("done.pdf", button("done.pdf")));
+        yield* page.fire(row("done.pdf"), "dblclick");
         yield* eventually(page.expect(says("Added to the queue")).toExist());
         yield* page.click(inDialog(button("Done")));
         server.state.slow.set("/api/jobs/failed/log", 500);
-        yield* page.click(inRow("failed.bin", button("failed.bin")));
+        yield* page.fire(row("failed.bin"), "dblclick");
         yield* page.expect(says("Loading the log")).toExist();
         yield* page.expect(says("Added to the queue")).toBeAbsent();
         yield* eventually(page.expect(says("Added to the queue")).toExist());

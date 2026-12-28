@@ -48,7 +48,7 @@ export const runAllButtons = (h: H, { shown, pending }: BulkFacts) =>
     );
 
 /** The commands of With selected, for the ticked rows. */
-const selectedItems = (
+export const selectedItems = (
   ticked: ReadonlyArray<Job>,
   pending: boolean,
 ): ReadonlyArray<MenuItem<DownloadsMessage>> => [

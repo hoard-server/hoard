@@ -549,7 +549,7 @@ describe("pause, restart and remove", () => {
     const { jobs, id } = await startSlow(test, 200_000);
     // Something is there after a gap, so it does not come from head to tail alone.
     const job = await jobs.until(id, (next) => /[1-9a-f]0+[1-9a-f]/.test(next.pieces ?? ""));
-    expect(job.pieces).toMatch(/^[0-9a-f]{100}$/);
+    expect(job.pieces).toMatch(/^[0-9a-f]{400}$/);
     expect(ranges().length).toBeGreaterThan(0);
     const done = await jobs.until(id, (next) => next.state === "done");
     expect(done.pieces).toBeUndefined();

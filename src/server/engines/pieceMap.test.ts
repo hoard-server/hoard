@@ -48,13 +48,15 @@ describe("pieceMap", () => {
   test("shows whole pieces where they are, and how much there is of the others", () => {
     const map = pieceMap(control(100 * MB, [0, 1, 50], [{ index: 75, blocks: 32 }]));
     expect(map).toHaveLength(PIECE_CELLS);
-    expect(map).toBe(`ff${"0".repeat(48)}f${"0".repeat(24)}7${"0".repeat(24)}`);
+    expect(map).toBe(
+      `${"f".repeat(8)}${"0".repeat(192)}ffff${"0".repeat(96)}ff00${"0".repeat(96)}`,
+    );
   });
 
   test("spreads a piece over the cells it covers, and ends with the file", () => {
-    // Ten pieces, the last one short: ten cells each.
+    // Ten pieces, the last one short: forty cells each.
     const total = 10 * MB - 1000;
-    expect(pieceMap(control(total, [9]))).toMatch(/^0{90}[1-9a-e]f{9}$/);
+    expect(pieceMap(control(total, [9]))).toMatch(/^0{360}[1-9a-e]f{39}$/);
     expect(
       pieceMap(
         control(
@@ -62,12 +64,12 @@ describe("pieceMap", () => {
           Array.from({ length: 10 }, (_, i) => i),
         ),
       ),
-    ).toBe("f".repeat(100));
-    expect(pieceMap(control(total, []))).toBe("0".repeat(100));
+    ).toBe("f".repeat(PIECE_CELLS));
+    expect(pieceMap(control(total, []))).toBe("0".repeat(PIECE_CELLS));
   });
 
   test("several pieces share a cell of a large file, which is full only with all of them", () => {
-    const total = 1000 * MB;
+    const total = 4000 * MB;
     expect(pieceMap(control(total, [0]))?.[0]).toBe("1");
     expect(pieceMap(control(total, [0, 1, 2, 3, 4, 5, 6, 7, 8]))?.[0]).toBe("d");
     expect(pieceMap(control(total, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))?.[0]).toBe("f");

@@ -5,7 +5,7 @@ import { Locator } from "effect/ui/testing";
 
 import { EVERY_STATE, eventually, job } from "../../testing.ts";
 import { DownloadsNoDeps, restoreDownloads, withResult } from "./Downloads.ts";
-import type { Model } from "./model.ts";
+import { INITIAL, type Model } from "./model.ts";
 import {
   button,
   jobRows,
@@ -375,28 +375,7 @@ describe("Downloads: each target of a bulk action answers for itself", () => {
 
 /** A model as the page starts, with what a test changes. */
 const model = (fields: Partial<Model> = {}): Model => ({
-  addOpen: false,
-  categorizing: null,
-  detailsOf: null,
-  selected: [],
-  confirming: null,
-  batch: null,
-  report: null,
-  batchCount: 0,
-  reportOpen: false,
-  trackingEnded: false,
-  actionError: null,
-  announcement: "",
-  menuFor: null,
-  query: "",
-  highlight: null,
-  now: 0,
-  compact: false,
-  searchOpen: false,
-  selecting: false,
-  pressing: null,
-  dragging: null,
-  pressCount: 0,
+  ...INITIAL,
   ...fields,
 });
 

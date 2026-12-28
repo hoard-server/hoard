@@ -614,6 +614,11 @@
     }
 
     & tbody tr {
+      /* A click selects the row, so it must not select its words; the details have them. */
+      @media (pointer: fine) {
+        user-select: none;
+      }
+
       @media (hover: hover) {
         &:hover {
           background: var(--row-hover);
@@ -1026,6 +1031,34 @@
         opacity: 0;
         translate: 0 -0.25rem;
       }
+    }
+  }
+
+  /*
+   * A right click's menu, anchored to a point where the pointer was. Without
+   * anchor positioning it starts there, held inside the window.
+   */
+  .menu-point {
+    position: fixed;
+    inset-block-start: var(--pointer-y);
+    left: var(--pointer-x);
+    inline-size: 0;
+    block-size: 0;
+    anchor-name: --menu-point;
+  }
+
+  .menu.menu-at-pointer {
+    inset: min(var(--pointer-y), 100dvh - 22rem) auto auto min(var(--pointer-x), 100vw - 16rem);
+    margin: 0;
+
+    @supports (position-area: block-end) {
+      inset: auto;
+      position-anchor: --menu-point;
+      position-area: bottom span-right;
+      position-try-fallbacks:
+        flip-block,
+        flip-inline,
+        flip-block flip-inline;
     }
   }
 

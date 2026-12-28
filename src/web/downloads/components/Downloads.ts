@@ -34,12 +34,31 @@ import {
   RemoveJob,
   SetCategory,
 } from "../commands.ts";
-import { isShown, matchesSearch, shownInfo, sourceLabel, summarize, totalSpeed } from "../list.ts";
+import {
+  allows,
+  isShown,
+  matchesSearch,
+  shownInfo,
+  sourceLabel,
+  summarize,
+  totalSpeed,
+} from "../list.ts";
+import { LIST_SHORTCUTS, listKey } from "../listKeys.ts";
 import { GetJobLog } from "../queries/GetJobLog.ts";
 import { ListJobs } from "../queries/ListJobs.ts";
-import { drifted, held, jobsOf, shownNow, tickedOf, toggleAll, toggleRow } from "../selection.ts";
+import {
+  drifted,
+  held,
+  jobsOf,
+  movedCursor,
+  rangeTo,
+  shownNow,
+  tickedOf,
+  toggleAll,
+  toggleRow,
+} from "../selection.ts";
 import { JobsApi } from "../services/JobsApi.ts";
-import { nextSort, sortAnnouncement, sortOf, sortSearch } from "../sort.ts";
+import { nextSort, sortAnnouncement, sortJobs, sortOf, sortSearch } from "../sort.ts";
 import { banners } from "../views/Banners.ts";
 import { type BulkFacts, clearListButton, selectionBar } from "../views/BulkActions.ts";
 import { categoryDialog } from "../views/CategoryDialog.ts";
@@ -47,6 +66,8 @@ import { compactSort } from "../views/CompactSort.ts";
 import { detailsDialog } from "../views/DetailsDialog.ts";
 import { removeDialog } from "../views/RemoveDialog.ts";
 import { listContent, listFacts, listStatus } from "../views/ListBody.ts";
+import { listMenu } from "../views/PointerMenu.ts";
+import { RowRef } from "../views/Row.ts";
 import { AddButtonRef, addFab, SearchRef, topBarItems } from "../views/TopBar.ts";
 import { AddForm } from "./AddForm.ts";
 import {
@@ -56,6 +77,7 @@ import {
   failedOutcome,
   INITIAL,
   Model,
+  pointerMenuId,
   restoreDownloads,
 } from "./model.ts";
 
@@ -68,6 +90,22 @@ const focusAdd = HtmlCommand.focus(AddButtonRef, () => DownloadsMessage.FocusedA
 
 /** Focuses the search field. */
 const focusSearch = HtmlCommand.focus(SearchRef, () => DownloadsMessage.FocusedSearch());
+
+/** Brings a row the keyboard moved to into sight. */
+const scrollToRow = (id: string) =>
+  HtmlCommand.scrollIntoView(RowRef.at(id), () => DownloadsMessage.ScrolledToRow(), {
+    block: "nearest",
+  });
+
+/** Finds where to open the menu of a row the keyboard asked for: under its start. */
+const menuAtRow = (id: string) =>
+  HtmlCommand.measure(RowRef.at(id), (box) =>
+    Option.match(box, {
+      onNone: () => DownloadsMessage.ScrolledToRow(),
+      onSome: ({ left, bottom }) =>
+        DownloadsMessage.OpenedPointerMenu({ id, x: left + 48, y: bottom }),
+    }),
+  );
 
 /** Replaces the address's search part, reporting nothing back. */
 const patch = (
@@ -82,6 +120,17 @@ const moveJob = (jobs: ReadonlyArray<Job>, id: string, before: string | null | u
   const job = jobs.find((each) => each.id === id);
   if (job === undefined || before === undefined) return null;
   return MoveJob.make({ id, before, name: jobName(job) });
+};
+
+/** The rows as they are shown, top to bottom. */
+const displayed = ($: {
+  readonly model: Model;
+  readonly props: { readonly route: DownloadsRoute };
+  readonly queries: { readonly jobs: Parameters<typeof shownNow>[0] };
+}): ReadonlyArray<Job> => {
+  const { route } = $.props;
+  const { sort, dir } = sortOf(route.search);
+  return sortJobs(shownNow($.queries.jobs, route, $.model.query), sort, dir);
 };
 
 /** Says the sign-in is gone when a query finds it so. */
@@ -257,7 +306,87 @@ export const DownloadsNoDeps = Html.component({
     // On a phone, unticking the last card leaves selection mode.
     ToggledRow: ($, { id, checked }) => {
       const selected = toggleRow($.model.selected, id, checked);
-      return $.evolve({ selected: () => selected, selecting: (on) => on && selected.length > 0 });
+      return $.evolve({
+        selected: () => selected,
+        cursor: id,
+        anchor: id,
+        selecting: (on) => on && selected.length > 0,
+      });
+    },
+    // As in a file manager: alone, one more or one less, or everything up to here.
+    ClickedRow: ($, { id, add, range }) => {
+      const { selected, anchor } = $.model;
+      if (range) {
+        const ids = displayed($).map((job) => job.id);
+        return $.evolve({ selected: () => rangeTo(ids, anchor, id), cursor: id });
+      }
+      return $.evolve({
+        selected: () => (add ? toggleRow(selected, id, !selected.includes(id)) : [id]),
+        cursor: id,
+        anchor: id,
+      });
+    },
+    MovedCursor: ($, { to, extend }) => {
+      const jobs = displayed($);
+      const ids = jobs.map((job) => job.id);
+      const id = movedCursor(ids, $.model.cursor, to);
+      const job = jobs.find((one) => one.id === id);
+      if (id === null || job === undefined) return $.model;
+      const selected = extend ? rangeTo(ids, $.model.anchor, id) : [id];
+      return $.evolve({
+        selected: () => selected,
+        cursor: id,
+        anchor: (anchor) => (extend && anchor !== null ? anchor : id),
+        announcement: extend
+          ? `${selected.length} selected, up to ${jobName(job)}.`
+          : `${jobName(job)}, selected.`,
+      }).run(scrollToRow(id));
+    },
+    ScrolledToRow: ($) => $.model,
+    PressedSelectAll: ($) => {
+      const selected = displayed($).map((job) => job.id);
+      return $.evolve({ selected: () => selected, announcement: `${selected.length} selected.` });
+    },
+    PressedDetails: ($) => {
+      const ticked = tickedOf(displayed($), $.model.selected);
+      const job = ticked.find(({ id }) => id === $.model.cursor) ?? ticked[0];
+      return job === undefined ? $.model : $.evolve({ detailsOf: job.id, menuFor: null });
+    },
+    // Pauses what runs or waits; with nothing to pause, resumes.
+    PressedRun: ($) => {
+      const ticked = tickedOf(displayed($), $.model.selected);
+      const action = ticked.some(({ state }) => allows("pause", state)) ? "pause" : "resume";
+      const [first] = ticked;
+      if (first !== undefined && ticked.length === 1) {
+        return allows(action, first.state)
+          ? $.evolve({ actionError: null, trackingEnded: false }).run(
+              ControlJob.make({ id: first.id, action, batch: null }),
+            )
+          : $.model;
+      }
+      const next = planRun($.model, ticked, action);
+      return next === null ? $.model : $.set(next).run(...batchRequests(next.batch));
+    },
+    PressedRemove: ($) => {
+      const ticked = tickedOf(displayed($), $.model.selected);
+      return $.set(askRemoval($.model, ticked, ticked.length === 1 ? "row" : "selected"));
+    },
+    // A right click outside the selection selects that row alone, as a click does.
+    OpenedPointerMenu: ($, { id, x, y }) => {
+      const kept = $.model.selected.includes(id);
+      const count = $.model.pointerMenu.count + 1;
+      return $.evolve({
+        selected: (selected) => (kept ? selected : [id]),
+        cursor: id,
+        anchor: (anchor) => (kept ? anchor : id),
+        pointerMenu: { x, y, count },
+        menuFor: pointerMenuId(count),
+      });
+    },
+    PressedMenuKey: ($) => {
+      const ticked = tickedOf(displayed($), $.model.selected);
+      const job = ticked.find(({ id }) => id === $.model.cursor) ?? ticked[0];
+      return job === undefined ? $.model : $.run(menuAtRow(job.id));
     },
     ToggledAll: ($, { ids, checked }) =>
       $.evolve({ selected: (selected) => toggleAll(selected, ids, checked) }),
@@ -397,6 +526,8 @@ export const DownloadsNoDeps = Html.component({
     const { jobs, info, shown } = facts;
     const ticked = tickedOf(shown, model.selected);
     const bulk: BulkFacts = { shown, ticked, pending: model.batch !== null };
+    // A phone has no keys to press, an empty list nothing for them, and an open menu its own.
+    const keyed = !model.compact && shown.length > 0 && model.menuFor === null;
     const query = model.query.trim();
     const fab = model.compact && !model.selecting && !model.addOpen && model.confirming === null;
 
@@ -431,11 +562,28 @@ export const DownloadsNoDeps = Html.component({
           "aria-label": info.title,
           tabindex: "0",
           "aria-busy": Option.isNone(jobs) ? "true" : undefined,
+          "aria-keyshortcuts": keyed ? LIST_SHORTCUTS : undefined,
         })
+        .on("keydown", (pressed) => (keyed ? listKey(ticked.length)(pressed) : undefined), {
+          preventDefault: true,
+        })
+        // The menu key; a right click beside the rows keeps the browser's menu.
+        .on(
+          "contextmenu",
+          ({ button }) =>
+            keyed && button !== 2 && ticked.length > 0
+              ? DownloadsMessage.PressedMenuKey()
+              : undefined,
+          { preventDefault: true },
+        )
         .children(
           // A hairline that shows under the header once the list has scrolled.
           h.div.class("scroll-edge").attr("aria-hidden", "true"),
-          banners(h, model, facts.unreachable),
+          // Its buttons keep their own keys.
+          h.div
+            .class("contents")
+            .on("keydown", () => undefined)
+            .children(banners(h, model, facts.unreachable)),
           listContent(
             h,
             facts,
@@ -471,6 +619,7 @@ export const DownloadsNoDeps = Html.component({
           LostSession: () => DownloadsMessage.LostSession(),
         },
       }),
+      model.compact ? null : listMenu(h, model, facts.all, route, bulk),
       removeDialog(h, model.confirming),
       detailsDialog(h, model.detailsOf, {
         jobs: facts.all,
