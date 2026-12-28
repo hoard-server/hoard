@@ -667,6 +667,35 @@ describe("A download taken over from Chrome", () => {
       }),
     ));
 
+  test("a late answer about the same link leaves the choices made alone, and says so", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: CAUGHT.url,
+          kind: "link",
+          canBeFile: true,
+          ending: "mp4",
+          suggestedName: "report.pdf",
+          title: CAUGHT.title,
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.loaded("categories", []);
+        s.loaded("disk", { freeBytes: 8_000_000, totalBytes: 9_000_000 });
+        s.loaded("lookup", Lookup.Found({ resolved: TEST_FILE }));
+        s.keepPending("same");
+        s.type(role("textbox", { name: "File name" }), "mine.pdf");
+        s.loaded("same", { job: OLDER, at: 0 });
+        expect(s.current.emitted).toEqual([]);
+        s.expect(role("textbox", { name: "File name" })).toHaveValue("mine.pdf");
+        s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
+      }),
+    ));
+
   test("can't be sent to Hoard while it goes back", () =>
     play({}, () =>
       Effect.gen(function* () {

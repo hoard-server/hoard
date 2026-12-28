@@ -228,6 +228,15 @@ const ConfirmPageModel = Schema.Struct({
 
 type Model = typeof ConfirmPageModel.Type;
 
+/** Whether anything in the form was changed, which must not be lost. */
+const isEdited = (model: Model): boolean =>
+  model.kind !== null ||
+  model.height !== null ||
+  model.category !== null ||
+  model.fileName !== null ||
+  model.subtitles.length > 0 ||
+  model.toggledFiles.length > 0;
+
 /** A link as a file nothing is known about, named after its address. */
 const unknownFile = (suggestedName: string): Resolved => ({
   engine: "aria2",
@@ -530,8 +539,9 @@ export const ConfirmPageNoDeps = Html.component({
     FailedGiveBack: ($, { reason }) => $.evolve({ error: () => reason }),
     ClickedOpenSettings: ($) => $.run(OpenSettings.make()),
     // One taken over from Chrome is not left for another: it may still go back.
+    // Nor is a form with choices made in it: a notice says so there.
     FoundRunning: ($, { jobId }) =>
-      $.props.again || $.props.caught || $.model.sent
+      $.props.again || $.props.caught || $.model.sent || isEdited($.model)
         ? $.model
         : $.emit(ConfirmPageEvents.FoundRunning({ jobId })),
     ClickedShowSame: ($, { jobId }) => $.run(OpenDashboard.make({ download: jobId })),
@@ -545,8 +555,9 @@ export const ConfirmPageNoDeps = Html.component({
     const categories = Option.getOrNull(AsyncResult.value(h.queries.categories));
     const freeBytes = Option.getOrNull(AsyncResult.value(h.queries.disk))?.freeBytes ?? null;
     const same = Option.getOrNull(AsyncResult.value(h.queries.same));
-    // The window follows one still under way, unless it is wanted twice or came from Chrome.
-    const before = same !== null && (isFinished(same.job.state) || props.caught) ? same : null;
+    // The window follows one still under way, unless this one may not be left for it.
+    const stays = props.caught || (!props.again && isEdited(model));
+    const before = same !== null && (isFinished(same.job.state) || stays) ? same : null;
     /** For a link that needs no lookup to be saved. */
     const asFile = props.canBeFile
       ? button(h, {

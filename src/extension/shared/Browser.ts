@@ -31,7 +31,7 @@ import {
   type Settings,
 } from "./Settings.ts";
 import type { PageMessage } from "./pageMessages.ts";
-import { pageOf, type FoundStream, pickedFrom, type StreamPick } from "./streams.ts";
+import { type FoundStream, pickedFrom, type StreamPick } from "./streams.ts";
 import { isDownloadable } from "./url.ts";
 import { heightFor, type WindowStep } from "./windowSize.ts";
 
@@ -238,7 +238,7 @@ export class ActiveTab extends Context.Service<
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         const url = tab?.url;
         if (url === undefined || !isDownloadable(url)) return false;
-        if (shown !== null && pageOf(url) !== pageOf(shown)) return false;
+        if (shown !== null && url !== shown) return false;
         const [storeId, partitionKey, frames] = await Promise.all([
           storeOf(tab?.id),
           // The page is the tab's top frame.

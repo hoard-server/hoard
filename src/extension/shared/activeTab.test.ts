@@ -37,5 +37,8 @@ test("a page picked by its name is sent as itself; the page button also looks fo
 });
 
 test("a tab that went on to another page sends nothing", async () => {
-  expect(await send("https://videos.example/watch/6")).toEqual({ sent: false, stored: "[]" });
+  // On some sites a field like `t` names the video, so any difference counts.
+  for (const shown of ["https://videos.example/watch/6", `${PAGE}?t=2`]) {
+    expect(await send(shown)).toEqual({ sent: false, stored: "[]" });
+  }
 });

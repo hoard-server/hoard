@@ -34,11 +34,10 @@ const keyOf = (address: string): string => {
  * ended, and the newest of those. `null` when there is none.
  */
 export const sameDownload = (jobs: ReadonlyArray<Job>, url: string): Job | null => {
-  // The extension sends an address without its fragment, so the list has it that way.
-  const key = keyOf(url.replace(/#.*$/s, ""));
-  if (key === "") return null;
+  // The dashboard adds an address as it was written, this extension without its fragment.
+  const keys = [keyOf(url), keyOf(url.replace(/#.*$/s, ""))].filter((key) => key !== "");
   const same = jobs
-    .filter((job) => keyOf(job.url) === key)
+    .filter((job) => keys.includes(keyOf(job.url)))
     .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   return same.find(({ state }) => !isFinished(state)) ?? same[0] ?? null;
 };

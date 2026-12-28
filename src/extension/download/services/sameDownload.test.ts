@@ -51,6 +51,7 @@ test("elsewhere the whole address counts, but its #section", () => {
   expect(sameDownload(day, "https://a.example/export?time=2026-01-02")).toBeNull();
   const route = [job("c", "https://a.example/#/files/1")];
   expect(sameDownload(route, "https://a.example/#/files/2")).toBeNull();
+  expect(sameDownload(route, "https://a.example/#/files/1")?.id).toBe("c");
   // Sent from here, the list has it without its route.
   const sent = [job("d", "https://a.example/")];
   expect(sameDownload(sent, "https://a.example/#/files/1")?.id).toBe("d");
