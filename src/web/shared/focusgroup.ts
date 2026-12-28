@@ -3,7 +3,8 @@
  * `focusgroup` attribute gives it, for browsers that lack it, and the menu
  * behaviour no browser gives by itself.
  *
- * The views mark a toolbar with `focusgroup="toolbar wrap"` and a menu with
+ * The views mark a toolbar with `focusgroup="toolbar wrap"`, tabs with
+ * `focusgroup="tablist nomemory"` and a menu with
  * `focusgroup="menu nomemory"` on the element inside its popover. Where the
  * browser has `focusgroup`, it moves focus with the arrow keys and keeps one
  * tab stop; elsewhere {@link installFocusgroupFallback} does, with listeners
@@ -64,6 +65,13 @@ const settleToolbar = (group: Element): void => {
     item.tabIndex = index === stop ? 0 : -1;
     item.toggleAttribute(STOP, index === stop);
   });
+};
+
+/** Puts the tab stop of a tablist on its selected tab, where focus must land. */
+const settleTabs = (group: Element): void => {
+  for (const tab of controlsOf(group)) {
+    tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1;
+  }
 };
 
 /** The tokens of a group's `focusgroup` attribute. */
@@ -194,6 +202,7 @@ export const installFocusgroupFallback = (document: Document): (() => void) => {
   const settleAll = () => {
     pending = false;
     for (const group of document.querySelectorAll('[focusgroup~="toolbar"]')) settleToolbar(group);
+    for (const group of document.querySelectorAll('[focusgroup~="tablist"]')) settleTabs(group);
   };
   const observer = native
     ? null
@@ -206,7 +215,7 @@ export const installFocusgroupFallback = (document: Document): (() => void) => {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["disabled", "hidden", "class", "style"],
+    attributeFilter: ["disabled", "hidden", "class", "style", "aria-selected"],
   });
   if (!native) settleAll();
 

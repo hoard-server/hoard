@@ -34,7 +34,7 @@ import type { ApiError } from "../domain/ApiError.ts";
 import { Notice } from "../ui/Notice.ts";
 import { FOCUS } from "../ui/tokens.ts";
 import { panel, PHONE, topBar, viewHeader } from "./shell/Panel.ts";
-import { DEFAULT_PREFS, Prefs, SavePrefs, Theme } from "./shell/Preferences.ts";
+import { DEFAULT_PREFS, DetailsLayout, Prefs, SavePrefs, Theme } from "./shell/Preferences.ts";
 import { downloadSections, inSettings, settingsSections } from "./shell/Nav.ts";
 import { sidebar } from "./shell/Sidebar.ts";
 import { speedCard, type SpeedFacts, SpeedToggleRef } from "./shell/SpeedCard.ts";
@@ -69,6 +69,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   FocusedSpeedCard: {},
   /** Show speed indicator, on the Speed & queue page. */
   ChangedShowSpeed: { shown: Schema.Boolean },
+  /** The downloads page's details panel was opened, closed, moved or resized. */
+  ChangedDetails: { layout: DetailsLayout },
   ChangedWidth: { narrow: Schema.Boolean },
   ChangedPhone: { phone: Schema.Boolean },
 });
@@ -114,6 +116,7 @@ const Model = Schema.Struct({
   openMenu: Schema.NullOr(Schema.String),
   showSpeed: Prefs.fields.showSpeed,
   speedOpen: Prefs.fields.speedOpen,
+  details: Prefs.fields.details,
   /** A phone-sized window, where the speed card starts closed. */
   phone: Schema.Boolean,
   /** Total speed, one sample per poll, newest last. */
@@ -130,6 +133,7 @@ const prefsOf = (model: typeof Model.Type, change: Partial<Prefs>): Prefs => ({
   folded: change.folded ?? model.folded,
   showSpeed: change.showSpeed ?? model.showSpeed,
   speedOpen: change.speedOpen ?? model.speedOpen,
+  details: change.details ?? model.details,
 });
 
 /** Whether the speed card is open: as chosen, else open but on a phone. */
@@ -204,6 +208,7 @@ export const ShellNoDeps = Html.component({
       folded: prefs.folded,
       showSpeed: prefs.showSpeed,
       speedOpen: prefs.speedOpen,
+      details: prefs.details,
       phone: false,
       drawer: false,
       openMenu: null,
@@ -282,6 +287,12 @@ export const ShellNoDeps = Html.component({
     ChangedShowSpeed: ($, { shown }) => {
       const prefs = prefsOf($.model, { showSpeed: shown });
       return $.evolve({ showSpeed: shown })
+        .run(SavePrefs.make(prefs))
+        .emit(ShellEvents.ChangedPrefs({ prefs }));
+    },
+    ChangedDetails: ($, { layout }) => {
+      const prefs = prefsOf($.model, { details: layout });
+      return $.evolve({ details: () => layout })
         .run(SavePrefs.make(prefs))
         .emit(ShellEvents.ChangedPrefs({ prefs }));
     },
@@ -395,8 +406,15 @@ export const ShellNoDeps = Html.component({
               Downloads: (downloads) =>
                 Downloads(h, {
                   key: "downloads",
-                  props: { route: downloads, speedInStatus: !model.showSpeed },
-                  onEmit: pageEvents,
+                  props: {
+                    route: downloads,
+                    speedInStatus: !model.showSpeed,
+                    details: model.details,
+                  },
+                  onEmit: {
+                    ...pageEvents,
+                    ChangedDetails: ({ layout }) => ShellMessage.ChangedDetails({ layout }),
+                  },
                 }),
               Keys: () => Keys(h, { key: "keys", onEmit: pageEvents }),
               Settings: () => SettingsPage(h, { key: "settings", onEmit: settingsEvents }),

@@ -1,6 +1,6 @@
 /**
  * The person's choices for this browser: the colour scheme, the sidebar (a
- * narrow rail, folded sections) and the speed card. Kept in `localStorage`, so
+ * narrow rail, folded sections), the speed card and the details panel. Kept in `localStorage`, so
  * they outlive a sign-out, and in a service, so tests need no browser.
  */
 import { Context, Effect, Layer, Option, Schema } from "effect";
@@ -12,6 +12,35 @@ export const Theme = Schema.Literals(["system", "light", "dark"]);
 /** Decoded form of {@link Theme}. */
 export type Theme = typeof Theme.Type;
 
+/** The least and most a details panel may measure, in pixels; the page also keeps room for the list. */
+export const PANEL_SIZE = { min: 140, max: 2000 } as const;
+
+const PanelSize = Schema.Finite.check(
+  Schema.isBetween({ minimum: PANEL_SIZE.min, maximum: PANEL_SIZE.max }),
+);
+
+/** The details of a download beside the list: whether they show, where, and how large. */
+export const DetailsLayout = Schema.Struct({
+  open: Schema.Boolean,
+  /** Under the list, or at its right where the window is wide enough. */
+  side: Schema.Literals(["bottom", "right"]),
+  /** Its height under the list, in pixels. */
+  height: PanelSize,
+  /** Its width at the right, in pixels. */
+  width: PanelSize,
+});
+
+/** Decoded form of {@link DetailsLayout}. */
+export type DetailsLayout = typeof DetailsLayout.Type;
+
+/** The details as a new browser has them: closed, and under the list once opened. */
+export const DEFAULT_DETAILS: DetailsLayout = {
+  open: false,
+  side: "bottom",
+  height: 288,
+  width: 416,
+};
+
 /** Everything kept. `folded` lists the sidebar sections folded, by key. */
 export const Prefs = Schema.Struct({
   theme: Theme,
@@ -21,6 +50,8 @@ export const Prefs = Schema.Struct({
   showSpeed: Schema.Boolean,
   /** The speed card is open, or closed to its round button; `null` until chosen: closed on phones. */
   speedOpen: Schema.NullOr(Schema.Boolean),
+  /** The details panel of the downloads page. */
+  details: DetailsLayout,
 });
 
 /** Decoded form of {@link Prefs}. */
@@ -33,6 +64,7 @@ export const DEFAULT_PREFS: Prefs = {
   folded: [],
   showSpeed: true,
   speedOpen: null,
+  details: DEFAULT_DETAILS,
 };
 
 /** The `localStorage` keys. The theme key is read by the inline script in `index.html` too. */
@@ -42,6 +74,7 @@ export const STORAGE_KEYS = {
   folded: "hoard:folded",
   showSpeed: "hoard:speed",
   speedOpen: "hoard:speed-card",
+  details: "hoard:details",
 } as const;
 
 /** The parts of `localStorage` used here, so a test can pass a map. */
@@ -57,6 +90,12 @@ const decodeTheme = Schema.decodeUnknownOption(Theme);
 const FoldedJson = Schema.fromJsonString(Prefs.fields.folded);
 const decodeFolded = Schema.decodeUnknownOption(FoldedJson);
 const encodeFolded = Schema.encodeSync(FoldedJson);
+
+/** The details panel as stored: a JSON object. */
+const DetailsJson = Schema.fromJsonString(DetailsLayout);
+const decodeDetails = Schema.decodeUnknownOption(DetailsJson);
+const encodeDetails = Schema.encodeSync(DetailsJson);
+const DEFAULT_DETAILS_JSON = encodeDetails(DEFAULT_DETAILS);
 
 /**
  * A storage that never throws. Reaching `localStorage` itself can throw (a
@@ -107,6 +146,10 @@ export const readPrefs = (storage: KeyValues | undefined): Prefs => {
       folded: Option.getOrElse(decodeFolded(storage.getItem(STORAGE_KEYS.folded)), () => []),
       showSpeed: storage.getItem(STORAGE_KEYS.showSpeed) !== "hidden",
       speedOpen: card === "open" ? true : card === "closed" ? false : null,
+      details: Option.getOrElse(
+        decodeDetails(storage.getItem(STORAGE_KEYS.details)),
+        () => DEFAULT_DETAILS,
+      ),
     };
   } catch {
     return DEFAULT_PREFS;
@@ -115,7 +158,7 @@ export const readPrefs = (storage: KeyValues | undefined): Prefs => {
 
 /**
  * Stores the choices. A default (`system`, an open sidebar, no folded section, a
- * speed card shown and never opened or closed) removes its entry rather than pin a value.
+ * speed card shown and never opened or closed, details as they come) removes its entry rather than pin a value.
  */
 export const writePrefs = (storage: KeyValues, prefs: Prefs): void => {
   if (prefs.theme === "system") storage.removeItem(STORAGE_KEYS.theme);
@@ -128,6 +171,9 @@ export const writePrefs = (storage: KeyValues, prefs: Prefs): void => {
   else storage.setItem(STORAGE_KEYS.showSpeed, "hidden");
   if (prefs.speedOpen === null) storage.removeItem(STORAGE_KEYS.speedOpen);
   else storage.setItem(STORAGE_KEYS.speedOpen, prefs.speedOpen ? "open" : "closed");
+  const details = encodeDetails(prefs.details);
+  if (details === DEFAULT_DETAILS_JSON) storage.removeItem(STORAGE_KEYS.details);
+  else storage.setItem(STORAGE_KEYS.details, details);
 };
 
 /**

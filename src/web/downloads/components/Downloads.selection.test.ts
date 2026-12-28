@@ -144,7 +144,7 @@ describe("Downloads: With selected", () => {
       }),
     ));
 
-  test("Remove selected… asks with the numbers; Keep sends nothing", () =>
+  test("Remove selected… asks with the numbers; Cancel sends nothing", () =>
     play({ jobs: EVERY_STATE }, (server, page) =>
       Effect.gen(function* () {
         yield* eventually(page.expect(jobRows).toHaveCount(5));
@@ -156,15 +156,15 @@ describe("Downloads: With selected", () => {
         yield* page
           .expect(Locator.attr("data-removal"))
           .toHaveText(
-            "3 jobs: 1 finished, 2 unfinished, which will be stopped. Partly downloaded files are deleted.",
+            "3 downloads leave the list: 1 finished and 2 unfinished. The unfinished ones are stopped. Finished files stay on the server. Partly downloaded files are deleted.",
           );
         for (const name of ["ubuntu.iso", "queued.zip", "done.pdf"]) {
           yield* page.expect(Locator.inside(dialog, Locator.text(name))).toExist();
         }
         yield* page
-          .expect(role("checkbox", { name: "Also delete their files from the server" }))
+          .expect(role("checkbox", { name: "Also delete the finished file from the server" }))
           .toBeChecked(false);
-        yield* page.click(button("Keep downloads"));
+        yield* page.click(button("Cancel"));
         expect(sent(server.requests, /^DELETE/)).toEqual([]);
 
         yield* page.click(withSelected);
@@ -194,7 +194,9 @@ describe("Downloads: With selected", () => {
         yield* page.click(withSelected);
         yield* page.click(button("Remove selected…"));
         yield* page.expect(removeDialog("Remove 2 selected downloads?")).toExist();
-        const deleteFiles = role("checkbox", { name: "Also delete their files from the server" });
+        const deleteFiles = role("checkbox", {
+          name: "Also delete the finished file from the server",
+        });
         yield* page.expect(deleteFiles).toBeChecked(false);
         yield* page.click(deleteFiles);
         yield* page.click(button("Remove 2 downloads"));
@@ -243,13 +245,16 @@ describe("Downloads: Clear list", () => {
           yield* page
             .expect(Locator.attr("data-removal"))
             .toHaveText(
-              "6 jobs: 2 finished, 4 unfinished, which will be stopped. Partly downloaded files are deleted.",
+              "3 downloads leave the list: 2 finished and 1 failed. 3 unfinished ones stay. Finished files stay on the server. Partly downloaded files are deleted.",
             );
-          const deleteFiles = role("checkbox", { name: "Also delete their files from the server" });
-          yield* page.expect(deleteFiles).toBeChecked(false);
+          yield* page.click(role("checkbox", { name: /^Include unfinished downloads/ }));
           yield* page
-            .expect(Locator.text("Only the 2 finished jobs have files to delete."))
-            .toExist();
+            .expect(Locator.attr("data-removal"))
+            .toHaveText(/^6 downloads leave the list/);
+          const deleteFiles = role("checkbox", {
+            name: "Also delete the finished files from the server",
+          });
+          yield* page.expect(deleteFiles).toBeChecked(false);
           yield* page.click(deleteFiles);
           yield* page.click(button("Clear list"));
           yield* eventually(
@@ -272,12 +277,34 @@ describe("Downloads: Clear list", () => {
         }),
     ));
 
+  test("leaves what is not finished, unless told to take it too", () =>
+    play({ jobs: EVERY_STATE }, (server, page) =>
+      Effect.gen(function* () {
+        yield* eventually(page.expect(jobRows).toHaveCount(5));
+        yield* page.click(button("Clear list…"));
+        yield* page.click(button("Clear list"));
+        yield* eventually(page.expect(jobRows).toHaveCount(3));
+        expect(sent(server.requests, /^DELETE/)).toEqual([
+          "DELETE /api/jobs/done?deleteFile=false",
+          "DELETE /api/jobs/failed?deleteFile=false",
+        ]);
+        // Only unfinished ones are left: there is nothing to clear until the box is ticked.
+        yield* page.click(button("Clear list…"));
+        yield* page.expect(button("Clear list")).toHaveAttribute("aria-disabled", "true");
+        yield* page.click(role("checkbox", { name: /^Include unfinished downloads/ }));
+        yield* page.click(button("Clear list"));
+        yield* eventually(page.expect(jobRows).toHaveCount(0));
+      }),
+    ));
+
   test("on Finished it clears only the finished ones", () =>
     play({ jobs: EVERY_STATE, view: "finished" }, (server, page) =>
       Effect.gen(function* () {
         yield* eventually(page.expect(jobRows).toHaveCount(1));
         yield* page.click(button("Clear list…"));
-        yield* page.expect(Locator.attr("data-removal")).toHaveText("1 finished job.");
+        yield* page
+          .expect(Locator.attr("data-removal"))
+          .toHaveText("1 download leaves the list: 1 finished. Finished files stay on the server.");
         yield* page.click(button("Clear list"));
         yield* eventually(
           page.expect(Locator.attr("data-report")).toHaveText("Removed 1 job. Kept: 1."),

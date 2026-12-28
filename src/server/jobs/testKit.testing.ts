@@ -9,6 +9,7 @@ import {
   type JobCreator,
   type JobLogEntry,
   JobNotFound,
+  type JobSpeed,
   LIMITS,
   type UrlRefused,
 } from "../../domain/Job.ts";
@@ -228,13 +229,15 @@ export const fakeLookup = (
 export const memoryRepository = () => {
   const records = new Map<string, JobRecord>();
   const logs = new Map<string, ReadonlyArray<JobLogEntry>>();
+  const speeds = new Map<string, JobSpeed>();
   let entries = 0;
   /**
    * After `skip` good calls of `list`, the next `fail` ones die, and so do the
    * next `updates` calls of `update`, the next `removes` calls of `remove` and
-   * the next `finds` calls of `find` and the next `logs` calls of `appendLog`.
+   * the next `finds` calls of `find`, the next `logs` calls of `appendLog` and
+   * the next `speeds` calls of `saveSpeed`.
    */
-  const faults = { skip: 0, fail: 0, updates: 0, removes: 0, finds: 0, logs: 0 };
+  const faults = { skip: 0, fail: 0, updates: 0, removes: 0, finds: 0, logs: 0, speeds: 0 };
   /** How often `find` was called. */
   const calls = { find: 0 };
   const layer = Layer.succeed(JobRepository, {
@@ -291,6 +294,15 @@ export const memoryRepository = () => {
         );
       }),
     log: (id) => Effect.sync(() => logs.get(id) ?? []),
+    saveSpeed: (id, speed) =>
+      Effect.sync(() => {
+        if (faults.speeds > 0) {
+          faults.speeds -= 1;
+          throw new Error("Storage is unavailable");
+        }
+        speeds.set(id, speed);
+      }),
+    speed: (id) => Effect.sync(() => Option.fromUndefinedOr(speeds.get(id))),
     remove: (id) =>
       Effect.suspend(() => {
         if (faults.removes > 0) {
@@ -298,10 +310,11 @@ export const memoryRepository = () => {
           return Effect.die(new Error("Storage is unavailable"));
         }
         logs.delete(id);
+        speeds.delete(id);
         return Effect.succeed(records.delete(id));
       }),
   });
-  return { records, faults, calls, layer };
+  return { records, speeds, faults, calls, layer };
 };
 
 /**

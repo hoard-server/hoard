@@ -1,4 +1,6 @@
 /** The cells of a job's row that only show: its state, its bar and numbers, and where it comes from. */
+import type { Html } from "effect/ui/html";
+
 import type { Job, JobState } from "../../../domain/Job.ts";
 import { icon, type IconName } from "../../../ui/icons.ts";
 import { meter, percentOf } from "../../../ui/Meter.ts";
@@ -27,7 +29,7 @@ export const none = (h: H, words: string) =>
   );
 
 /** The state as an icon and a word; `place` is a card's place in the queue, a table's has a column. */
-export const statusLabel = (h: H, state: JobState, place: number | null = null) => {
+export const statusLabel = <M>(h: Html.H<M>, state: JobState, place: number | null = null) => {
   const look = STATE_LOOK[state];
   return h.span
     .class(`inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${look.tone}`)

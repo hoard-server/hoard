@@ -68,6 +68,27 @@
   }
 }
 
+/*
+ * A hand over everything a click does something to. Tailwind leaves controls
+ * with the arrow. In the base layer, so a utility or a component that says
+ * otherwise, such as a control that is off or a handle to drag, still wins.
+ */
+@layer base {
+  :is(button, summary, select, [role="button"], input:is([type="checkbox"], [type="radio"])),
+  input:is([type="file"], [type="color"], [type="range"]),
+  label:has(input:is([type="checkbox"], [type="radio"])),
+  input:is([type="checkbox"], [type="radio"]) + label {
+    cursor: pointer;
+  }
+
+  :is(button, select, input):disabled,
+  [aria-disabled="true"],
+  label:has(input:disabled),
+  input:disabled + label {
+    cursor: not-allowed;
+  }
+}
+
 @layer components {
   /*
    * The native modal dialogs. The browser gives focus handling, the inert

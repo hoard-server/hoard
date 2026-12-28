@@ -237,6 +237,26 @@ describe("JobRepository", () => {
     expect(await run(JobRepository.use((jobs) => jobs.log("two")))).toHaveLength(1);
   });
 
+  test("keeps each job's last speed across reopen, and deletes it with the job", async () => {
+    const speed = { stepMs: 2000, points: [5, 0, 7], peakBps: 9, averageBps: 4, activeMs: 5500 };
+    await run(
+      Effect.gen(function* () {
+        const jobs = yield* JobRepository;
+        yield* jobs.insert(record("one"));
+        yield* jobs.insert(record("two"));
+        yield* jobs.saveSpeed("one", { ...speed, points: [1], activeMs: 1000 });
+        yield* jobs.saveSpeed("one", speed);
+        yield* jobs.saveSpeed("two", speed);
+      }),
+    );
+    const speedOf = (id: string) => run(JobRepository.use((jobs) => jobs.speed(id)));
+    expect(await speedOf("one")).toEqual(Option.some(speed));
+
+    await run(JobRepository.use((jobs) => jobs.remove("one")));
+    expect(await speedOf("one")).toEqual(Option.none());
+    expect(await speedOf("two")).toEqual(Option.some(speed));
+  });
+
   test("warns when a reader keeps deleted cookies in the write-ahead log", async () => {
     const sqlite = openDatabase(databasePath);
     sqlite.run("PRAGMA busy_timeout = 50");

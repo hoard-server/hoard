@@ -153,7 +153,7 @@ describe("Downloads: on a phone", () => {
         yield* page.click(button("Close search"));
         yield* page.expect(search).toBeAbsent();
         yield* page.expect(jobRows).toHaveCount(5);
-        yield* page.press("/");
+        yield* page.press("f", { ctrl: true });
         yield* page.expect(search).toBeFocused();
       }),
     ));
@@ -233,7 +233,9 @@ describe("Downloads: a phone's bulk actions", () => {
         const bar = Locator.className("selection-bar");
         yield* page.click(Locator.inside(bar, withSelected));
         yield* page.click(button("Remove selected…"));
-        yield* page.click(role("checkbox", { name: "Also delete the file from the server" }));
+        yield* page.click(
+          role("checkbox", { name: "Also delete the finished file from the server" }),
+        );
         yield* page.click(button("Remove 1 download"));
         yield* eventually(
           page.expect(Locator.attr("data-report")).toHaveText("Removed 1 job. Files deleted: 1."),

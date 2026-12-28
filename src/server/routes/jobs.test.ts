@@ -20,6 +20,7 @@ import {
   testRuntime,
 } from "../testing.ts";
 import { fakeLookup, TEST_PAGE } from "../jobs/testKit.testing.ts";
+import { NO_SPEED } from "../jobs/speedHistory.ts";
 
 const job: Job = {
   id: "j1",
@@ -54,6 +55,7 @@ const paused = () => {
         create: () => Effect.die("unused"),
         get: () => Effect.succeed(job),
         log: () => Effect.succeed([]),
+        speed: () => Effect.succeed(NO_SPEED),
         list: Effect.succeed([job]),
         pause: () => Effect.die("unused"),
         resume: () => Effect.die("unused"),
@@ -163,6 +165,7 @@ describe("request limits", () => {
             },
             get: () => Effect.succeed(job),
             log: () => Effect.succeed([]),
+            speed: () => Effect.succeed(NO_SPEED),
             list: Effect.succeed([job]),
             pause: () => Effect.die("unused"),
             resume: () => Effect.die("unused"),
@@ -308,6 +311,7 @@ describe("looking an address up", () => {
           create: () => Effect.die("unused"),
           get: () => Effect.die("unused"),
           log: () => Effect.die("unused"),
+          speed: () => Effect.die("unused"),
           list: Effect.die("unused"),
           pause: () => Effect.die("unused"),
           resume: () => Effect.die("unused"),
@@ -561,6 +565,7 @@ describe("removing a job", () => {
           create: () => Effect.die("unused"),
           get: () => Effect.succeed(job),
           log: () => Effect.succeed([]),
+          speed: () => Effect.succeed(NO_SPEED),
           list: Effect.succeed([job]),
           pause: () => Effect.die("unused"),
           resume: () => Effect.die("unused"),
@@ -678,5 +683,25 @@ describe("a job's log", () => {
     expect(await log.json()).toEqual([]);
     expect((await call(app, `/api/jobs/${id}/log`, { key: "hk_wrong" })).status).toBe(401);
     expect((await call(app, "/api/jobs/gone/log", { key: TEST_KEY })).status).toBe(404);
+  });
+});
+
+describe("a job's speed", () => {
+  test("needs a key or the admin, and answers 404 for no such job", async () => {
+    const app = createApp(testRuntime());
+    const body = { url: "https://files.example/a" };
+    const created = await call(app, "/api/jobs", { method: "POST", key: TEST_KEY, body });
+    const { id } = (await created.json()) as { id: string };
+    const speed = await call(app, `/api/jobs/${id}/speed`, { key: TEST_KEY });
+    expect(speed.status).toBe(200);
+    expect(await speed.json()).toEqual({
+      stepMs: 1000,
+      points: [],
+      peakBps: 0,
+      averageBps: 0,
+      activeMs: 0,
+    });
+    expect((await call(app, `/api/jobs/${id}/speed`, { key: "hk_wrong" })).status).toBe(401);
+    expect((await call(app, "/api/jobs/gone/speed", { key: TEST_KEY })).status).toBe(404);
   });
 });

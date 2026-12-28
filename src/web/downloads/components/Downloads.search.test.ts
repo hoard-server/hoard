@@ -48,15 +48,23 @@ describe("Downloads: search", () => {
       }),
     ));
 
-  test("/ and Ctrl+K go to the search field", () =>
+  test("Ctrl+F goes to the search field, and from there it is the browser's own find", () =>
     play({ jobs: EVERY_STATE }, (_, page) =>
       Effect.gen(function* () {
         yield* eventually(page.expect(jobRows).toHaveCount(5));
-        yield* page.press("/");
+        yield* page.press("f", { ctrl: true });
+        yield* page.expect(search).toBeFocused();
+        yield* page.press("f", { ctrl: true });
+        yield* page.expectIgnored();
+        yield* page.blur(search);
+        yield* page.press("f", { meta: true });
         yield* page.expect(search).toBeFocused();
         yield* page.blur(search);
+        // Kept free for something else.
+        yield* page.press("/");
+        yield* page.expectIgnored();
         yield* page.press("k", { ctrl: true });
-        yield* page.expect(search).toBeFocused();
+        yield* page.expectIgnored();
       }),
     ));
 });

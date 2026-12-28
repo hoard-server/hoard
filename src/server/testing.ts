@@ -38,6 +38,7 @@ import { type Storage, storageContext } from "./db/index.ts";
 import { migrateDatabase } from "./db/migrate.ts";
 import { admins, apiKeys } from "./db/schema.ts";
 import { lastPlace, placesAfterMove } from "../domain/queue.ts";
+import { NO_SPEED } from "./jobs/speedHistory.ts";
 import { fakeLookup } from "./jobs/testKit.testing.ts";
 import { Jobs } from "./ports/Jobs.ts";
 import type { PageLookup } from "./ports/PageLookup.ts";
@@ -487,6 +488,7 @@ const fakeJobs = Layer.sync(Jobs, () => {
       }),
     get,
     log: (id) => Effect.as(get(id), []),
+    speed: (id) => Effect.as(get(id), NO_SPEED),
     diskSpace: Effect.succeed(TEST_DISK),
     list: Effect.sync(() => [...jobs.values()].reverse()),
     pause: (id) => change(id, ["queued", "downloading"], "paused"),

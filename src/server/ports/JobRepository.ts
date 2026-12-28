@@ -1,6 +1,6 @@
 import { Context, type Effect, type Option } from "effect";
 
-import type { Job, JobLogEntry, JobNotFound } from "../../domain/Job.ts";
+import type { Job, JobLogEntry, JobNotFound, JobSpeed } from "../../domain/Job.ts";
 
 /** A job as stored: the public fields plus what the engine needs. */
 export interface JobRecord extends Omit<Job, "pieces"> {
@@ -47,7 +47,11 @@ export class JobRepository extends Context.Service<
     appendLog(id: string, entry: Omit<JobLogEntry, "id">): Effect.Effect<void>;
     /** The job's log, oldest first; empty for a job that is gone. */
     log(id: string): Effect.Effect<ReadonlyArray<JobLogEntry>>;
-    /** Deletes the job's record, cookies and log included. `false` when there was none. */
+    /** Stores how fast the job downloaded, in place of what was kept before. The job must exist. */
+    saveSpeed(id: string, speed: JobSpeed): Effect.Effect<void>;
+    /** How fast the job downloaded, if that was ever kept. */
+    speed(id: string): Effect.Effect<Option.Option<JobSpeed>>;
+    /** Deletes the job's record, its cookies, log and speed included. `false` when there was none. */
     remove(id: string): Effect.Effect<boolean>;
   }
 >()("hoard/JobRepository") {}

@@ -153,6 +153,10 @@ const jobEvents = (changes: Stream.Stream<Job, JobNotFound>) => {
  * `GET /api/jobs/:id/log` answers what happened to a job, oldest first, as
  * `JobLogEntry`s, the newest `LIMITS.logEntries` of them; 404 when it is gone.
  *
+ * `GET /api/jobs/:id/speed` answers how fast a job downloaded, as `JobSpeed`: up
+ * to now for a running one, without points for one that never kept any; 404
+ * when it is gone.
+ *
  * `POST /api/jobs/:id/move` `{before}` moves a waiting job in the queue, to just
  * before the job `before` names or to the end for `null`: 404 when either is
  * gone, 409 `InvalidJobState` when the job is no longer waiting.
@@ -216,6 +220,12 @@ export const jobRoutes = (access: Access) =>
     .get("/jobs/:id/log", async ({ request, set, params, status }) => {
       const result = await access.authorize({ request, set }, "caller", () =>
         Jobs.use((jobs) => jobs.log(params.id)),
+      );
+      return result.ok ? result.value : status(result.code, result.body);
+    })
+    .get("/jobs/:id/speed", async ({ request, set, params, status }) => {
+      const result = await access.authorize({ request, set }, "caller", () =>
+        Jobs.use((jobs) => jobs.speed(params.id)),
       );
       return result.ok ? result.value : status(result.code, result.body);
     })

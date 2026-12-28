@@ -9,6 +9,7 @@ import type {
   Job,
   JobCreator,
   JobLogEntry,
+  JobSpeed,
   JobNotFound,
   RemovedJob,
   UrlRefused,
@@ -35,6 +36,8 @@ export class Jobs extends Context.Service<
     get(id: string): Effect.Effect<Job, JobNotFound>;
     /** What happened to the job, oldest first: the newest `LIMITS.logEntries` entries. */
     log(id: string): Effect.Effect<ReadonlyArray<JobLogEntry>, JobNotFound>;
+    /** How fast the job downloaded, up to now for a running one; no points if never kept. */
+    speed(id: string): Effect.Effect<JobSpeed, JobNotFound>;
     /** Newest first. */
     readonly list: Effect.Effect<ReadonlyArray<Job>>;
     pause(id: string): Effect.Effect<Job, JobNotFound | InvalidJobState>;

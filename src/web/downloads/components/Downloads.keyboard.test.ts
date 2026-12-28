@@ -9,7 +9,7 @@ import { button, inRow, jobRows, order, play, removeDialog, role, row, tick } fr
 
 const list = role("region", { name: "All downloads" });
 const selected = Locator.and(jobRows, Locator.attr("data-selected"));
-const details = role("dialog", { name: "Download details" });
+const details = role("region", { name: "Download details" });
 const pointer = Locator.className("menu-at-pointer");
 const inMenu = (name: string) => Locator.inside(pointer, button(name));
 const RIGHT = { button: 2, x: 200, y: 120 };
@@ -90,7 +90,12 @@ describe("Downloads: keys", () => {
         yield* page.fire(row("queued.zip"), "click", {});
         yield* page.keydown(list, "Enter");
         yield* page.expect(details).toExist();
-        yield* page.click(Locator.inside(details, button("Done")));
+        // It follows the list's cursor.
+        yield* page.expect(Locator.inside(details, Locator.text("queued.zip"))).toExist();
+        yield* page.keydown(list, "ArrowDown");
+        yield* page.expect(Locator.inside(details, Locator.text("queued.zip"))).toBeAbsent();
+        yield* page.keydown(list, "ArrowUp");
+        yield* page.expect(Locator.inside(details, Locator.text("queued.zip"))).toExist();
 
         yield* page.keydown(list, " ");
         yield* eventually(page.expect(inRow("queued.zip", Locator.text("Paused"))).toExist());

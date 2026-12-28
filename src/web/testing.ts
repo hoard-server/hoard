@@ -43,6 +43,7 @@ import { BatchDeadline } from "./downloads/components/model.ts";
 import { Clipboard } from "./shared/CopyButton.ts";
 import { type Prefs, Preferences } from "./shell/Preferences.ts";
 import { lastPlace, placesAfterMove } from "../domain/queue.ts";
+import { NO_SPEED } from "../server/jobs/speedHistory.ts";
 import { fakeLookup } from "../server/jobs/testKit.testing.ts";
 
 /** Ids of the keys every test database holds, in the order they were made. */
@@ -169,6 +170,19 @@ const seededJobs = (seed: ReadonlyArray<Job>, missing: ReadonlySet<string>, disk
           { id: 1, at, level: "info" as const, text: "Added to the queue" },
           ...(error === null ? [] : [{ id: 2, at, level: "error" as const, text: error }]),
         ]),
+      // One that downloads or has downloaded: three seconds and a half, fastest in the third.
+      speed: (id) =>
+        Effect.map(get(id), ({ state }) =>
+          state === "downloading" || state === "done"
+            ? {
+                stepMs: 1000,
+                points: [1_000_000, 2_000_000, 4_000_000, 3_000_000],
+                peakBps: 4_200_000,
+                averageBps: 2_428_571,
+                activeMs: 3500,
+              }
+            : NO_SPEED,
+        ),
       list: Effect.sync(() => [...jobs.values()].reverse()),
       diskSpace: Effect.succeed(disk),
       pause: (id) => change(id, (state) => unfinished(state) && state !== "paused", "paused"),

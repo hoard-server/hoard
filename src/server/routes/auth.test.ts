@@ -30,6 +30,7 @@ import {
   testRuntime,
 } from "../testing.ts";
 import { fakeLookup } from "../jobs/testKit.testing.ts";
+import { NO_SPEED } from "../jobs/speedHistory.ts";
 
 type App = ReturnType<typeof createApp>;
 
@@ -545,6 +546,7 @@ describe("progress streams of a session", () => {
           create: () => Effect.die("unused"),
           get: () => Effect.succeed(job),
           log: () => Effect.succeed([]),
+          speed: () => Effect.succeed(NO_SPEED),
           list: Effect.succeed([job]),
           pause: () => Effect.die("unused"),
           resume: () => Effect.die("unused"),
@@ -851,6 +853,7 @@ describe("progress streams and a second connection to the database", () => {
           create: () => Effect.die("unused"),
           get: () => Effect.succeed(streamJob),
           log: () => Effect.succeed([]),
+          speed: () => Effect.succeed(NO_SPEED),
           list: Effect.succeed([streamJob]),
           pause: () => Effect.die("unused"),
           resume: () => Effect.die("unused"),

@@ -61,6 +61,7 @@ const setup = (
     sort?: boolean;
     secret?: string;
     lookup?: Parameters<typeof fakeLookup>[0];
+    speedStoreMillis?: number;
   } = {},
 ) => {
   const downloadDir = mkdtempSync(join(tmpdir(), "hoard-core-"));
@@ -93,6 +94,9 @@ const setup = (
         secret,
         resolveRetryMillis: 5,
         storageRetryMillis: 5,
+        ...(options.speedStoreMillis === undefined
+          ? {}
+          : { speedStoreMillis: options.speedStoreMillis }),
       }).pipe(
         Layer.provide(engine.layer),
         Layer.provide(pages.layer),
@@ -1700,6 +1704,85 @@ describe("a job's log", () => {
 
     await jobs.run((service) => service.remove(id, { deleteFile: false }));
     const gone = await jobs.run((service) => Effect.flip(service.log(id)));
+    expect(gone._tag).toBe("JobNotFound");
+  });
+});
+
+describe("a job's speed", () => {
+  type Core = ReturnType<typeof setup>;
+  type Running = ReturnType<Core["start"]>;
+  const speedOf = (jobs: Running, id: string) => jobs.run((service) => service.speed(id));
+
+  /** Reports `speedBps` a little later, and waits until it counts. */
+  const report = async ({ engine }: Core, jobs: Running, id: string, speedBps: number) => {
+    await eventually(() => engine.running.has(id));
+    const { activeMs } = await speedOf(jobs, id);
+    await Bun.sleep(20);
+    engine.progress(id, { fileName: null, sizeBytes: null, doneBytes: speedBps, speedBps });
+    await jobs.until(id, (job) => job.speedBps === speedBps);
+    const speed = await speedOf(jobs, id);
+    expect(speed.activeMs).toBeGreaterThan(activeMs);
+    return speed;
+  };
+
+  test("is told while it downloads, before anything is stored", async () => {
+    const core = setup();
+    const jobs = core.start();
+    const { id } = await core.create(jobs, "a.bin");
+    expect((await speedOf(jobs, id)).points).toEqual([]);
+    const speed = await report(core, jobs, id, 500);
+    expect(speed).toMatchObject({ points: [500], peakBps: 500, averageBps: 500 });
+    expect(core.repository.speeds.size).toBe(0);
+  });
+
+  test("is stored now and then, so a crash loses little", async () => {
+    const core = setup({ speedStoreMillis: 1 });
+    const jobs = core.start();
+    const { id } = await core.create(jobs, "a.bin");
+    await report(core, jobs, id, 500);
+    expect(core.repository.speeds.get(id)?.peakBps).toBe(500);
+  });
+
+  test("goes on after a pause and a restart, without the time between", async () => {
+    const core = setup();
+    const first = core.start();
+    const { id } = await core.create(first, "a.bin");
+    const before = await report(core, first, id, 900);
+    await first.run((service) => service.pause(id));
+    expect(core.repository.speeds.get(id)).toEqual(before);
+    await Bun.sleep(100);
+    const resumed = Date.now();
+    await first.run((service) => service.resume(id));
+    const after = await report(core, first, id, 300);
+    expect(after.peakBps).toBe(900);
+    expect(after.averageBps).toBeLessThan(900);
+    expect(after.averageBps).toBeGreaterThan(300);
+    expect(after.activeMs - before.activeMs).toBeLessThanOrEqual(Date.now() - resumed);
+
+    await first.dispose();
+    const second = core.start();
+    await eventually(() => core.engine.running.has(id));
+    core.engine.complete(id);
+    await second.until(id, (job) => job.state === "done");
+    expect(await speedOf(second, id)).toEqual(after);
+  });
+
+  test("goes with its job, and storage that refuses it never harms the download", async () => {
+    const core = setup({ speedStoreMillis: 1 });
+    const logs = captureLogs();
+    const jobs = core.start();
+    core.repository.faults.speeds = 2;
+    const { id } = await core.create(jobs, "a.bin");
+    const speed = await report(core, jobs, id, 700);
+    core.engine.complete(id);
+    await jobs.until(id, (job) => job.state === "done");
+    expect(logs()).toContain("its speed was not stored");
+    // Both writes were refused: it is still told, from memory.
+    expect(core.repository.speeds.size).toBe(0);
+    expect(await speedOf(jobs, id)).toEqual(speed);
+
+    await jobs.run((service) => service.remove(id, { deleteFile: false }));
+    const gone = await jobs.run((service) => Effect.flip(service.speed(id)));
     expect(gone._tag).toBe("JobNotFound");
   });
 });

@@ -14,6 +14,7 @@ import sql10 from "./migrations/0010_job_log.sql" with { type: "text" };
 import sql11 from "./migrations/0011_job_origin.sql" with { type: "text" };
 import sql12 from "./migrations/0012_plugin_log.sql" with { type: "text" };
 import sql13 from "./migrations/0013_job_pieces.sql" with { type: "text" };
+import sql14 from "./migrations/0014_job_speed.sql" with { type: "text" };
 
 /** Drizzle's journal, in the order migrations apply. */
 export const embeddedJournal = journal;
@@ -34,4 +35,5 @@ export const embeddedSql: Readonly<Record<string, string>> = {
   "0011_job_origin": sql11,
   "0012_plugin_log": sql12,
   "0013_job_pieces": sql13,
+  "0014_job_speed": sql14,
 };

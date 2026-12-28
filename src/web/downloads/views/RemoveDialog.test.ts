@@ -1,72 +1,109 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Removal } from "../components/model.ts";
-import { removalSummary, removalWords } from "./RemoveDialog.ts";
+import { removalWords } from "./RemoveDialog.ts";
 
 const removal = (fields: Partial<Removal>): Removal => ({
   ids: ["a"],
   names: ["a.iso"],
   finishedIds: [],
+  unfinishedIds: [],
+  includeUnfinished: false,
   scope: "row",
   deleteFiles: false,
   ...fields,
 });
 
-describe("removalSummary", () => {
-  test("states the numbers: how many, finished, and unfinished which stop", () => {
-    expect(removalSummary(12, 9)).toBe("12 jobs: 9 finished, 3 unfinished, which will be stopped.");
-    expect(removalSummary(4, 4)).toBe("4 jobs, all finished.");
-    expect(removalSummary(3, 0)).toBe("3 jobs, all unfinished, which will be stopped.");
-    expect(removalSummary(1, 1)).toBe("1 finished job.");
-    expect(removalSummary(1, 0)).toBe("1 unfinished job, which will be stopped.");
-  });
-});
-
-describe("removalWords", () => {
-  test("one unfinished row: it stops, no checkbox", () => {
-    expect(removalWords(removal({}))).toEqual({
+describe("one row", () => {
+  test("unfinished: it stops, and no box is offered", () => {
+    expect(removalWords(removal({ unfinishedIds: ["a"] }))).toEqual({
       title: "Remove this download?",
       text: "a.iso is stopped and leaves the list. Its partly downloaded file is deleted.",
       confirm: "Remove download",
-      keep: "Keep download",
       deleteFiles: null,
-      deleteHint: null,
+      includeUnfinished: null,
       many: false,
     });
   });
 
-  test("one finished row: it leaves the list, and the checkbox offers its file", () => {
+  test("failed: nothing is left to stop, and its partial file goes", () => {
+    expect(removalWords(removal({})).text).toBe(
+      "a.iso leaves the list. Its partly downloaded file is deleted.",
+    );
+  });
+
+  test("finished: it leaves the list, and the box offers its file", () => {
     const words = removalWords(removal({ finishedIds: ["a"] }));
     expect(words.text).toBe("a.iso leaves the list.");
     expect(words.deleteFiles).toBe("Also delete the file from the server");
   });
+});
 
-  test("Clear list counts, offers their files, and says which have one", () => {
-    const words = removalWords(
-      removal({
-        ids: ["a", "b", "c"],
-        names: ["a", "b", "c"],
-        finishedIds: ["a", "b"],
-        scope: "view",
-      }),
-    );
-    expect(words).toEqual({
+describe("Clear list", () => {
+  const all = {
+    ids: ["a", "b", "c", "d"],
+    names: ["a", "b", "c", "d"],
+    finishedIds: ["a", "b"],
+    unfinishedIds: ["d"],
+    scope: "view",
+  } as const;
+
+  test("leaves the unfinished ones, and says what goes and what stays", () => {
+    expect(removalWords(removal(all))).toEqual({
       title: "Clear the list?",
-      text: "3 jobs: 2 finished, 1 unfinished, which will be stopped. Partly downloaded files are deleted.",
+      text: "3 downloads leave the list: 2 finished and 1 failed. 1 unfinished one stays. Finished files stay on the server. Partly downloaded files are deleted.",
       confirm: "Clear list",
-      keep: "Keep downloads",
-      deleteFiles: "Also delete their files from the server",
-      deleteHint: "Only the 2 finished jobs have files to delete.",
+      deleteFiles: "Also delete the finished files from the server",
+      includeUnfinished:
+        "Include the unfinished download (it is stopped and its partly downloaded file deleted)",
       many: true,
     });
   });
 
-  test("Remove selected names how many; no checkbox when none is finished", () => {
-    const words = removalWords(
-      removal({ ids: ["a", "b"], names: ["a", "b"], finishedIds: [], scope: "selected" }),
+  test("with the boxes ticked it takes everything, and no file stays", () => {
+    const words = removalWords(removal({ ...all, includeUnfinished: true, deleteFiles: true }));
+    expect(words.text).toBe(
+      "4 downloads leave the list: 2 finished, 1 failed, and 1 unfinished. The unfinished one is stopped. Partly downloaded files are deleted.",
     );
-    expect(words.title).toBe("Remove 2 selected downloads?");
-    expect(words.confirm).toBe("Remove 2 downloads");
-    expect(words.deleteFiles).toBeNull();
   });
+
+  test("with only unfinished ones nothing goes until the box is ticked", () => {
+    const only = removal({
+      ids: ["a", "b"],
+      names: ["a", "b"],
+      unfinishedIds: ["a", "b"],
+      scope: "view",
+    });
+    expect(removalWords(only).text).toBe(
+      "Nothing here is finished or failed. 2 unfinished ones stay.",
+    );
+    expect(removalWords(only).includeUnfinished).toBe(
+      "Include unfinished downloads (2 are stopped and their partly downloaded files deleted)",
+    );
+    expect(removalWords(only).deleteFiles).toBeNull();
+  });
+
+  test("without unfinished ones there is no box for them", () => {
+    expect(
+      removalWords(removal({ finishedIds: ["a"], scope: "view" })).includeUnfinished,
+    ).toBeNull();
+  });
+});
+
+test("Remove selected takes what is selected, unfinished ones too, without asking for them", () => {
+  const words = removalWords(
+    removal({
+      ids: ["a", "b"],
+      names: ["a", "b"],
+      unfinishedIds: ["a", "b"],
+      scope: "selected",
+    }),
+  );
+  expect(words.title).toBe("Remove 2 selected downloads?");
+  expect(words.text).toBe(
+    "2 downloads leave the list: 2 unfinished. The unfinished ones are stopped. Partly downloaded files are deleted.",
+  );
+  expect(words.confirm).toBe("Remove 2 downloads");
+  expect(words.includeUnfinished).toBeNull();
+  expect(words.deleteFiles).toBeNull();
 });

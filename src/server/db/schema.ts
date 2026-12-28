@@ -70,6 +70,18 @@ export const jobLog = sqliteTable(
   (table) => [index("job_log_job").on(table.jobId, table.id)],
 );
 
+/** How fast each job downloaded, as `JobSpeed`; deleted with it. */
+export const jobSpeed = sqliteTable("job_speed", {
+  jobId: text("job_id")
+    .primaryKey()
+    .references(() => jobs.id, { onDelete: "cascade" }),
+  stepMs: integer("step_ms").notNull(),
+  points: text("points", { mode: "json" }).$type<ReadonlyArray<number>>().notNull(),
+  peakBps: integer("peak_bps").notNull(),
+  averageBps: integer("average_bps").notNull(),
+  activeMs: integer("active_ms").notNull(),
+});
+
 /**
  * What came of asking each plugin; deleted with the plugin. The job is named
  * without a foreign key: its removal says nothing about the plugin.

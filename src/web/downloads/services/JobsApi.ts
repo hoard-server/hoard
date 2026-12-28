@@ -6,6 +6,7 @@ import type { DiskSpace } from "../../../domain/DiskSpace.ts";
 import {
   type Job,
   type JobLogEntry,
+  type JobSpeed,
   type JobEngine,
   type Media,
   type RemovedJob,
@@ -83,6 +84,8 @@ export class JobsApi extends Context.Service<
     readonly disk: Effect.Effect<DiskSpace, ApiError>;
     /** What happened to a job, oldest first. */
     log(id: string): Effect.Effect<ReadonlyArray<JobLogEntry>, ApiError>;
+    /** How fast a job downloaded, from its start. */
+    speed(id: string): Effect.Effect<JobSpeed, ApiError>;
     create(input: NewJob): Effect.Effect<Job, ApiError>;
     /** Looks an address up: a page with what can be taken from it, or a file with its size. */
     resolve(url: string): Effect.Effect<Resolved, ApiError>;
@@ -107,6 +110,7 @@ export class JobsApi extends Context.Service<
         list: request(() => client.api.jobs.get()),
         disk: request(() => client.api.disk.get()),
         log: (id) => request(() => client.api.jobs({ id }).log.get()),
+        speed: (id) => request(() => client.api.jobs({ id }).speed.get()),
         create: ({ url, fileName, category, engine, media }) => {
           const name = fileName.trim();
           return request(

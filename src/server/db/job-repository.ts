@@ -5,7 +5,7 @@ import { Effect, Option } from "effect";
 import { JobNotFound, LIMITS } from "../../domain/Job.ts";
 import type { JobPatch, JobRecord, JobRepository } from "../ports/JobRepository.ts";
 import { bestEffort } from "./best-effort.ts";
-import { jobLog, jobs } from "./schema.ts";
+import { jobLog, jobs, jobSpeed } from "./schema.ts";
 
 /** A stored row without its ordering column. */
 const toRecord = ({ seq: _seq, ...record }: typeof jobs.$inferSelect): JobRecord => record;
@@ -135,11 +135,27 @@ export const makeJobRepository = (db: BunSQLiteDatabase): JobRepository["Service
           .all(),
       ),
 
+    saveSpeed: (id, speed) =>
+      Effect.sync(() => {
+        db.insert(jobSpeed)
+          .values({ ...speed, jobId: id })
+          .onConflictDoUpdate({ target: jobSpeed.jobId, set: speed })
+          .run();
+      }),
+
+    speed: (id) =>
+      Effect.sync(() => {
+        const { jobId: _jobId, ...columns } = getTableColumns(jobSpeed);
+        const [row] = db.select(columns).from(jobSpeed).where(eq(jobSpeed.jobId, id)).all();
+        return Option.fromUndefinedOr(row);
+      }),
+
     remove: (id) =>
       Effect.suspend(() => {
         const [row] = db.transaction((tx) => {
           // Not left to the foreign key: SQLite enforces none unless a connection asks for it.
           tx.delete(jobLog).where(eq(jobLog.jobId, id)).run();
+          tx.delete(jobSpeed).where(eq(jobSpeed.jobId, id)).run();
           return tx.delete(jobs).where(eq(jobs.id, id)).returning({ cookies: jobs.cookies }).all();
         });
         if (!row) return Effect.succeed(false);

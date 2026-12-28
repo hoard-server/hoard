@@ -326,6 +326,321 @@
     gap: 0.75rem 1.5rem;
   }
 
+  .speed-facts {
+    grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), max-content));
+    gap: 0.5rem 2rem;
+    margin-block-end: 1.125rem;
+  }
+
+  /* ---------------------------------------------------------------------
+   * The list and the details of a download: one under the other, or side
+   * by side. The list keeps some room however large the details are.
+   * ------------------------------------------------------------------- */
+
+  .split {
+    display: grid;
+    min-block-size: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+
+    &:has(> .details-panel[data-side="bottom"]) {
+      grid-template-rows: minmax(9rem, 1fr) minmax(0, max-content);
+    }
+
+    &:has(> .details-panel[data-side="right"]) {
+      grid-template-columns: minmax(22rem, 1fr) minmax(0, max-content);
+    }
+  }
+
+  .details-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    min-inline-size: 0;
+    background: var(--surface);
+    container-name: details;
+    /* The speed card stands on it. */
+    anchor-name: --details;
+
+    &[data-side="bottom"] {
+      block-size: var(--details-size);
+      max-block-size: 100%;
+      border-block-start: 1px solid var(--hairline);
+    }
+
+    &[data-side="right"] {
+      inline-size: var(--details-size);
+      max-inline-size: 100%;
+      border-inline-start: 1px solid var(--hairline);
+    }
+  }
+
+  /* The edge that resizes it: a thin line to see, a wider strip to hold. */
+  .details-edge {
+    position: absolute;
+    z-index: 5;
+    /* A finger drags it, rather than scrolling the page. */
+    touch-action: none;
+    user-select: none;
+
+    &::after {
+      content: "";
+      position: absolute;
+      margin: auto;
+      border-radius: 1rem;
+      background: transparent;
+    }
+
+    [data-side="bottom"] > & {
+      inset: -0.3125rem 0 auto;
+      block-size: 0.625rem;
+      cursor: row-resize;
+    }
+
+    [data-side="bottom"] > &::after {
+      inset: 0;
+      block-size: 3px;
+    }
+
+    [data-side="right"] > & {
+      inset: 0 auto 0 -0.3125rem;
+      inline-size: 0.625rem;
+      cursor: col-resize;
+    }
+
+    [data-side="right"] > &::after {
+      inset: 0;
+      inline-size: 3px;
+    }
+
+    &:hover::after,
+    &[data-dragging]::after {
+      background: light-dark(#059669, #34d399);
+    }
+
+    &:focus-visible {
+      outline: none;
+    }
+
+    &:focus-visible::after {
+      outline: 2px solid light-dark(#059669, #34d399);
+      outline-offset: 1px;
+    }
+
+    @media (pointer: coarse) {
+      [data-side="bottom"] > & {
+        inset-block-start: -0.75rem;
+        block-size: 1.5rem;
+      }
+
+      [data-side="right"] > & {
+        inset-inline-start: -0.75rem;
+        inline-size: 1.5rem;
+      }
+    }
+  }
+
+  /* One row where it fits; at the right the name and the buttons go above the tabs. */
+  .details-head {
+    display: grid;
+    grid-template: "tabs name actions" auto / auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 1rem;
+    padding-inline: 1rem 0.5rem;
+    border-block-end: 1px solid var(--hairline);
+
+    :is(.details-sheet, [data-side="right"]) > & {
+      grid-template:
+        "name actions" auto
+        "tabs tabs" auto
+        / minmax(0, 1fr) auto;
+    }
+
+    .details-sheet > & {
+      padding-inline: 0;
+    }
+  }
+
+  .details-name {
+    grid-area: name;
+    min-inline-size: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+
+  .details-actions {
+    grid-area: actions;
+    display: flex;
+    justify-self: end;
+  }
+
+  .details-tabs {
+    grid-area: tabs;
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .details-tab {
+    position: relative;
+    flex: none;
+    min-block-size: 2.5rem;
+    padding-inline: 0.75rem;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: light-dark(#475569, #94a3b8);
+
+    &:hover {
+      color: light-dark(#0f172a, #f1f5f9);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    &[aria-selected="true"] {
+      color: light-dark(#047857, #34d399);
+
+      /* A border, which forced colours keep. */
+      &::after {
+        content: "";
+        position: absolute;
+        inset: auto 0.75rem 0;
+        border-block-end: 2px solid light-dark(#047857, #34d399);
+      }
+    }
+
+    @media (pointer: coarse) {
+      min-block-size: 2.75rem;
+    }
+  }
+
+  .details-body {
+    position: relative;
+    flex: 1;
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0.875rem 1rem 1rem;
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    /* The panel scrolls, so the log in it does not. */
+    & .log {
+      max-block-size: none;
+      overflow: visible;
+    }
+
+    .details-sheet > & {
+      padding-inline: 0;
+      overflow: visible;
+    }
+  }
+
+  /* A panel holds the graph at its own height; it never gets too low to read. */
+  .details-panel .details-body:has(.speed-chart) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .speed-chart {
+    display: grid;
+    flex: 1;
+    grid-template: "y plot" minmax(6rem, 1fr) "corner x" auto / auto minmax(0, 1fr);
+    gap: 0.375rem 0.625rem;
+    min-block-size: 7.5rem;
+    max-block-size: 20rem;
+    font-size: 0.6875rem;
+    color: light-dark(#64748b, #94a3b8);
+    font-variant-numeric: tabular-nums;
+
+    .details-sheet & {
+      block-size: 11rem;
+    }
+  }
+
+  .speed-axis-y {
+    grid-area: y;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-end;
+    /* The words sit level with the lines they name. */
+    margin-block: -0.5em;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .speed-axis-x {
+    grid-area: x;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .speed-plot {
+    grid-area: plot;
+    position: relative;
+    border-radius: 0.125rem;
+    cursor: crosshair;
+    background:
+      linear-gradient(var(--hairline), var(--hairline)) top / 100% 1px no-repeat,
+      linear-gradient(var(--hairline), var(--hairline)) center / 100% 1px no-repeat,
+      linear-gradient(var(--hairline), var(--hairline)) bottom / 100% 1px no-repeat;
+  }
+
+  .speed-line {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+  }
+
+  /* The moment pointed at: a line down the plot, a dot on the speed, and both in words. */
+  .speed-moment {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: var(--at);
+    border-inline-start: 1px solid light-dark(#94a3b8, #64748b);
+    pointer-events: none;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset-block-start: var(--top);
+      inset-inline-start: -0.5px;
+      inline-size: 0.5rem;
+      block-size: 0.5rem;
+      border-radius: 50%;
+      translate: -50% -50%;
+      background: light-dark(#059669, #34d399);
+      box-shadow: 0 0 0 2px var(--surface);
+    }
+  }
+
+  .speed-tip {
+    position: absolute;
+    inset-block-start: 0.25rem;
+    inset-inline-start: 0.5rem;
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid light-dark(#e2e8f0, #263041);
+    border-radius: 0.375rem;
+    background: var(--surface);
+    color: light-dark(#0f172a, #f1f5f9);
+    font-size: 0.75rem;
+    white-space: nowrap;
+
+    [data-end] > & {
+      inset-inline: auto 0.5rem;
+    }
+  }
+
   .log {
     max-block-size: 18rem;
     overflow-y: auto;
@@ -466,6 +781,17 @@
       0 2px 6px -2px rgb(15 23 42 / 0.12);
   }
 
+  /* Clear of the details: above them, or beside them. */
+  @supports (inset-block-end: anchor(--details top)) {
+    .shell:has(.details-panel[data-side="bottom"]) .speed-float {
+      inset-block-end: calc(anchor(--details top, 2.25rem) + 0.75rem);
+    }
+
+    .shell:has(.details-panel[data-side="right"]) .speed-float {
+      inset-inline-end: calc(anchor(--details left, 0px) + 1rem);
+    }
+  }
+
   .speed-card {
     inline-size: 14.5rem;
     padding: 0.75rem 0.875rem 0.625rem;
@@ -537,7 +863,7 @@
   .search-input {
     inline-size: 100%;
     min-block-size: 2.5rem;
-    padding: 0.5rem 2.25rem 0.5rem 2.25rem;
+    padding: 0.5rem 3.75rem 0.5rem 2.25rem;
     border: 1px solid light-dark(#e2e8f0, #1e293b);
     border-radius: 0.625rem;
     background: var(--surface-sunken);
@@ -554,7 +880,7 @@
       background: var(--surface);
     }
 
-    /* The `/` hint steps aside while there is text or focus. */
+    /* The Ctrl+F hint steps aside while there is text or focus. */
     &:is(:focus, :not(:placeholder-shown)) + .search-kbd {
       opacity: 0;
     }

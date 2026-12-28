@@ -65,7 +65,7 @@ describe("Downloads: row actions", () => {
       }),
     ));
 
-  test("removing an unfinished job asks first, with no checkbox; Keep changes nothing", () =>
+  test("removing an unfinished job asks first, with no checkbox; Cancel changes nothing", () =>
     play({ jobs: EVERY_STATE }, (server, page) =>
       Effect.gen(function* () {
         const dialog = role("dialog", { name: "Remove this download?" });
@@ -77,7 +77,7 @@ describe("Downloads: row actions", () => {
           .expect(Locator.inside(dialog, Locator.text("queued.zip is stopped", { exact: false })))
           .toExist();
         yield* page.expect(Locator.inside(dialog, role("checkbox"))).toBeAbsent();
-        yield* page.click(button("Keep download"));
+        yield* page.click(button("Cancel"));
         yield* page.expect(dialog).toBeAbsent();
         expect(server.requests.filter((r) => r.startsWith("DELETE"))).toEqual([]);
 
