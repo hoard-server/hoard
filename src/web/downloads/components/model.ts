@@ -194,7 +194,10 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
   ToggledMenu: { id: Schema.String, open: Schema.Boolean },
   /** A row's name, or Details… in its menu. */
   ClickedDetails: { id: Schema.String },
+  /** The details panel was closed by its button. */
   ClosedDetails: {},
+  /** A phone's details dialog closed; it may say so only after the window has become wide. */
+  ClosedDetailsDialog: {},
   /** The header's button that shows or hides the details panel. */
   ClickedDetailsPanel: {},
   /** The panel was moved to another side, or resized. */
@@ -256,7 +259,7 @@ export const Model = Schema.Struct({
   categorizing: Schema.NullOr(Schema.Struct({ id: Schema.String, category: Schema.String })),
   /** On a phone, the job whose details dialog is open. */
   detailsOf: Schema.NullOr(Schema.String),
-  /** Elsewhere, the details panel: it follows the cursor while open. */
+  /** Elsewhere, the details panel: it follows the cursor while open. {@link panelLayout} reads it. */
   details: DetailsLayout,
   /** A bulk action in flight: its targets, and each result as it comes back. */
   batch: Schema.NullOr(Batch),
@@ -361,3 +364,15 @@ export const restoreDownloads = (model: Model): Model => ({
   batch: null,
   trackingEnded: model.trackingEnded || model.batch !== null,
 });
+
+/**
+ * How the details panel is laid out. The page's parent keeps the choice, so
+ * what it says comes first: a Model that Back brings back may hold an old one.
+ */
+export const panelLayout = ({
+  model,
+  props,
+}: {
+  readonly model: Pick<Model, "details">;
+  readonly props: { readonly details?: DetailsLayout | undefined };
+}): DetailsLayout => props.details ?? model.details;

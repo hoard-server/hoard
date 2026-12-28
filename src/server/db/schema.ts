@@ -78,6 +78,7 @@ export const jobSpeed = sqliteTable("job_speed", {
   stepMs: integer("step_ms").notNull(),
   points: text("points", { mode: "json" }).$type<ReadonlyArray<number>>().notNull(),
   peakBps: integer("peak_bps").notNull(),
+  /** With its fraction, which SQLite keeps: a paused download goes on from it. */
   averageBps: integer("average_bps").notNull(),
   activeMs: integer("active_ms").notNull(),
 });

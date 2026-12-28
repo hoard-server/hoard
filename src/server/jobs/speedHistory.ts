@@ -66,13 +66,16 @@ export class SpeedHistory {
     }
   }
 
-  /** The history so far, in whole numbers. */
+  /**
+   * The history so far. The average is not rounded: the total is told from it
+   * when a paused download goes on.
+   */
   snapshot(): JobSpeed {
     return {
       stepMs: this.stepMs,
       points: this.parts.map(bpsOf),
       peakBps: Math.round(this.peakBps),
-      averageBps: bpsOf(this.total),
+      averageBps: this.total.ms === 0 ? 0 : (this.total.bytes * 1000) / this.total.ms,
       activeMs: this.total.ms,
     };
   }

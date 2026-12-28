@@ -75,7 +75,11 @@ export const SpeedChart = Html.component({
     FocusedPlot: ($) => $.evolve({ chosen: $.props.speed.points.length - 1 }),
     SteppedOnPlot: ($, { by }) => {
       const last = $.props.speed.points.length - 1;
-      return $.evolve({ chosen: Math.min(last, Math.max(0, ($.model.chosen ?? last) + by)) });
+      // A pointer resting on the plot gives way to the keys, until it moves again.
+      return $.evolve({
+        x: null,
+        chosen: Math.min(last, Math.max(0, ($.model.chosen ?? last) + by)),
+      });
     },
   },
   view: (h, model) => {

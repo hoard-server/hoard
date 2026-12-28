@@ -80,6 +80,7 @@ import {
   failedOutcome,
   INITIAL,
   Model,
+  panelLayout,
   pointerMenuId,
   restoreDownloads,
 } from "./model.ts";
@@ -156,7 +157,7 @@ const DownloadsDef = Html.component({
     route: DownloadsRoute,
     /** The speed card is hidden: the status bar shows the total speed instead. */
     speedInStatus: Schema.optional(Schema.Boolean),
-    /** The details panel as it was left; read once, as the page mounts. */
+    /** The details panel as this browser keeps it; without it the page keeps its own. */
     details: Schema.optional(DetailsLayout),
   }),
   model: Model,
@@ -188,9 +189,9 @@ const showDetails = (id: string) =>
       anchor: id,
       selected: (selected) => (selected.includes(id) ? selected : [id]),
     }).run(scrollToRow(id));
-    return $.model.details.open
+    return panelLayout($).open
       ? next
-      : $.combine(() => next, layOutDetails({ ...$.model.details, open: true }));
+      : $.combine(() => next, layOutDetails({ ...panelLayout($), open: true }));
   });
 
 /** The downloads page, without its Layers, for tests. */
@@ -462,6 +463,8 @@ export const DownloadsNoDeps = DownloadsDef.make({
         searchOpen: false,
         selecting: (on) => on && compact,
         pressing: null,
+        // A phone's empty search field is gone, and a field taken away may not say it lost the focus.
+        searching: (on) => on && !(compact && $.model.query === ""),
       }),
     ClickedSelect: ($) =>
       $.model.selecting
@@ -494,13 +497,13 @@ export const DownloadsNoDeps = DownloadsDef.make({
           ? $.evolve({ menuFor: null })
           : $.model,
     ClickedDetails: ($, { id }) => $.combine(showDetails(id)),
-    // A phone's dialog gives the focus back by itself; the panel's button takes it here.
     ClosedDetails: ($) =>
-      $.model.compact
-        ? $.evolve({ detailsOf: null })
-        : $.combine(layOutDetails({ ...$.model.details, open: false })).run(focusDetailsToggle),
+      $.combine(layOutDetails({ ...panelLayout($), open: false })).run(focusDetailsToggle),
+    // The dialog gives the focus back by itself.
+    ClosedDetailsDialog: ($) =>
+      $.model.detailsOf === null ? $.model : $.evolve({ detailsOf: null }),
     ClickedDetailsPanel: ($) =>
-      $.combine(layOutDetails({ ...$.model.details, open: !$.model.details.open })),
+      $.combine(layOutDetails({ ...panelLayout($), open: !panelLayout($).open })),
     ChangedDetailsLayout: ($, { layout }) => $.combine(layOutDetails(layout)),
     FocusedDetailsToggle: ($) => $.model,
     ClickedCategory: ($, { id }) => {
@@ -578,6 +581,7 @@ export const DownloadsNoDeps = DownloadsDef.make({
   ],
   view: (h, model) => {
     const route = h.props.route;
+    const panelShown = panelLayout({ model, props: h.props });
     // None until the keys have loaded, so no job is marked as from a deleted key meanwhile.
     const keys = AsyncResult.value(h.queries.keys);
     const limit = Option.getOrNull(
@@ -648,7 +652,7 @@ export const DownloadsNoDeps = DownloadsDef.make({
               ref: DetailsToggleRef,
               label: "Details panel",
               icon: "panelBottom",
-              pressed: model.details.open,
+              pressed: panelShown.open,
               onClick: DownloadsMessage.ClickedDetailsPanel(),
             }),
         // A phone keeps it in the top bar's More menu.
@@ -697,7 +701,7 @@ export const DownloadsNoDeps = DownloadsDef.make({
                 h.isRunning(SetCategory, { id }),
             ),
           ),
-        !model.compact && model.details.open ? details(model.cursor, model.details) : null,
+        !model.compact && panelShown.open ? details(model.cursor, panelShown) : null,
       ),
       model.compact && (model.selecting || ticked.length > 0)
         ? selectionBar(h, model, bulk)
@@ -728,7 +732,7 @@ export const DownloadsNoDeps = DownloadsDef.make({
         titleId: h.id("details-title"),
         title: "Download details",
         open: model.detailsOf !== null,
-        onClose: DownloadsMessage.ClosedDetails(),
+        onClose: DownloadsMessage.ClosedDetailsDialog(),
         className: "details-dialog",
       }).children(
         model.detailsOf === null ? null : details(model.detailsOf, null),
@@ -737,7 +741,7 @@ export const DownloadsNoDeps = DownloadsDef.make({
             kind: "text",
             tone: "primary",
             label: "Done",
-            onClick: DownloadsMessage.ClosedDetails(),
+            onClick: DownloadsMessage.ClosedDetailsDialog(),
           }),
         ),
       ),

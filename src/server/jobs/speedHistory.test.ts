@@ -25,7 +25,7 @@ describe("SpeedHistory", () => {
       stepMs: 1000,
       points: [400, 600],
       peakBps: 600,
-      averageBps: 467,
+      averageBps: 700_000 / 1500,
       activeMs: 1500,
     });
   });
@@ -42,7 +42,7 @@ describe("SpeedHistory", () => {
     expect(points.slice(0, 2)).toEqual([1, 3]);
     expect(points.at(-1)).toBe(1000);
     expect(peakBps).toBe(1000);
-    expect(averageBps).toBe(Math.round(((299 * 300) / 2 + 1000) / 301));
+    expect(averageBps).toBeCloseTo(((299 * 300) / 2 + 1000) / 301, 9);
 
     for (let hour = 0; hour < 48; hour++) history.add(3_600_000, 50);
     const long = history.snapshot();
@@ -58,6 +58,18 @@ describe("SpeedHistory", () => {
     for (const history of [whole, resumed]) history.add(1500, 800);
     expect(resumed.snapshot()).toEqual(whole.snapshot());
     expect(resumed.snapshot().points).toEqual([400, 400, 600, 800]);
+  });
+
+  test("keeps the same average however often it is stopped", () => {
+    const whole = new SpeedHistory();
+    let resumed = new SpeedHistory();
+    for (const bps of [100, 101, 101, 7, 8, 8]) {
+      whole.add(1000, bps);
+      resumed = new SpeedHistory(resumed.snapshot());
+      resumed.add(1000, bps);
+    }
+    expect(resumed.snapshot().averageBps).toBeCloseTo(whole.snapshot().averageBps, 9);
+    expect(whole.snapshot().averageBps).toBeCloseTo(325 / 6, 9);
   });
 });
 

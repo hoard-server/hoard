@@ -6,9 +6,12 @@ import { Locator } from "effect/ui/testing";
 
 import { Jobs } from "../../../server/ports/Jobs.ts";
 import { EVERY_STATE, eventually, job } from "../../testing.ts";
+import { PHONE } from "../../shell/Panel.ts";
+import { DEFAULT_DETAILS } from "../../shell/Preferences.ts";
 import { button, inRow, menuItem, more, play, role, row } from "../testing.ts";
 import { mediaWords, sizeWords } from "../views/DetailsTabs.ts";
 import { ROOMY } from "./Details.ts";
+import { panelLayout } from "./model.ts";
 
 const panel = role("region", { name: "Download details" });
 const inPanel = (locator: Locator.Locator) => Locator.inside(panel, locator);
@@ -246,6 +249,28 @@ describe("Downloads: details on a phone", () => {
         yield* page.expect(dialog).toBeAbsent();
       }),
     ));
+
+  test("a dialog that says it closed once the window is wide leaves the panel open", () =>
+    play({ jobs: EVERY_STATE }, (_, page) =>
+      Effect.gen(function* () {
+        yield* eventually(page.expect(row("done.pdf")).toExist());
+        yield* page.click(toggle);
+        yield* TestMediaQueries.set(PHONE, true);
+        yield* page.click(more("done.pdf"));
+        yield* page.click(menuItem("done.pdf", "Details…"));
+        const open = Locator.and(Locator.tag("dialog"), Locator.className("details-dialog"));
+        yield* TestMediaQueries.set(PHONE, false);
+        yield* page.fire(open, "close");
+        yield* page.expect(panel).toExist();
+        yield* page.expect(toggle).toHaveAttribute("aria-pressed", "true");
+      }),
+    ));
+});
+
+test("the details follow what this browser keeps, not an older page that Back brings back", () => {
+  const kept = { ...DEFAULT_DETAILS, open: true, height: 400 };
+  expect(panelLayout({ model: { details: DEFAULT_DETAILS }, props: { details: kept } })).toBe(kept);
+  expect(panelLayout({ model: { details: kept }, props: {} })).toBe(kept);
 });
 
 test("what a job takes, and how much has arrived, in words", () => {

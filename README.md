@@ -123,8 +123,8 @@ There is no cancelled state any more: Remove takes a job off the list, and the `
 is gone. Jobs cancelled with an earlier release are deleted when the database migrates (their
 partial files were deleted when they were cancelled).
 
-In the dashboard, Remove is in each row's menu and in With selected; Clear list… removes every
-job the view shows. Each asks first, with "Also delete the file(s) from the server" unticked,
+In the dashboard, Remove is in each row's menu and in With selected; Clear list… removes what is
+finished or failed in the view, and the rest too if you tick its box. Each asks first, with "Also delete the file(s) from the server" unticked,
 and the report afterwards counts what happened to the files.
 
 File handling works as in other download managers. Two downloads never share a file name: when
