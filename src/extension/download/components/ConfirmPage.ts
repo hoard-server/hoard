@@ -222,7 +222,7 @@ const ConfirmPageModel = Schema.Struct({
   /** Subtitle files whose tick was changed; see {@link isTicked}. */
   toggledFiles: Schema.Array(Schema.String),
   error: Schema.NullOr(Schema.String),
-  /** The form was sent: this window follows that download, and no other. */
+  /** The form was sent, or refused, and says why: the window follows no other download. */
   sent: Schema.Boolean,
 });
 
@@ -551,7 +551,7 @@ export const ConfirmPageNoDeps = Html.component({
         : $.emit(ConfirmPageEvents.FoundRunning({ jobId })),
     ClickedShowSame: ($, { jobId }) => $.run(OpenDashboard.make({ download: jobId })),
     SucceededAddPage: ($, { jobId, notice }) => $.emit(ConfirmPageEvents.Added({ jobId, notice })),
-    FailedAddPage: ($, { reason }) => $.evolve({ error: () => reason, sent: false }),
+    FailedAddPage: ($, { reason }) => $.evolve({ error: () => reason }),
   },
   view: (h, model) => {
     const { props } = h;

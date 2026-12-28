@@ -639,7 +639,7 @@ describe("A download taken over from Chrome", () => {
       }),
     ));
 
-  test("an answer after a refused send still shows the download under way", () =>
+  test("an answer after a refused send keeps the reason, and tells of the download under way", () =>
     play({}, () =>
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
@@ -663,7 +663,9 @@ describe("A download taken over from Chrome", () => {
         s.click(download);
         s.resolve(AddPage, ConfirmPageMessage.FailedAddPage({ reason: "No answer" }));
         s.loaded("same", { job: OLDER, at: 0 });
-        s.emitted(ConfirmPageEvents.FoundRunning({ jobId: OLDER.id }));
+        expect(s.current.emitted).toEqual([]);
+        s.expect(role("alert")).toHaveText("No answer");
+        s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
       }),
     ));
 
@@ -773,6 +775,10 @@ describe("A download taken over from Chrome", () => {
             jobId: null,
             notice: null,
           });
+          yield* window.expect(Locator.attr("data-loading", "in-line")).toExist();
+          const first = asked;
+          yield* TestClock.adjust("10 seconds");
+          expect(asked).toBeGreaterThan(first);
           yield* window.click(role("button", { name: "Download as a file" }));
           yield* window.expect(download).toExist();
           const before = asked;
