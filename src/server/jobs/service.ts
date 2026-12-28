@@ -133,6 +133,7 @@ const toJob = (record: JobRecord | ListedJob): Job => ({
     : { pieces: record.pieces }),
   error: record.error,
   createdAt: record.createdAt,
+  finishedAt: record.finishedAt,
   createdBy: record.createdBy,
   createdByKeyId: record.createdByKeyId,
   queuePosition: record.queuePosition,
@@ -606,7 +607,13 @@ export const jobCoreLayer = (
       ) =>
         recordOutcome(
           id,
-          ending("done", { ...file, sizeBytes, doneBytes: sizeBytes, error: null }),
+          ending("done", {
+            ...file,
+            sizeBytes,
+            doneBytes: sizeBytes,
+            error: null,
+            finishedAt: new Date().toISOString(),
+          }),
         );
 
       /** The bytes are kept: resuming goes on from them, or tries to publish them again. */
@@ -910,6 +917,7 @@ export const jobCoreLayer = (
               pieces: null,
               error: null,
               createdAt: new Date().toISOString(),
+              finishedAt: null,
               referer: originOnly(input.referer),
               origin: input.origin ?? null,
               userAgent: input.userAgent ?? null,

@@ -1,0 +1,1 @@
+ALTER TABLE `jobs` ADD `finished_at` text;

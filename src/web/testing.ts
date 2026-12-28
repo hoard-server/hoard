@@ -65,6 +65,7 @@ export const job = (fields: Partial<Job> & Pick<Job, "id">): Job => ({
   speedBps: 0,
   error: null,
   createdAt: "2026-12-20T10:00:00.000Z",
+  finishedAt: null,
   createdBy: "dashboard",
   createdByKeyId: null,
   queuePosition: 1,

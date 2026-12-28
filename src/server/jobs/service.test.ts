@@ -136,6 +136,7 @@ describe("creating a job", () => {
       "engine",
       "error",
       "fileName",
+      "finishedAt",
       "folder",
       "id",
       "media",
@@ -298,6 +299,9 @@ describe("running jobs", () => {
     ]);
     expect(seen.at(-1)).toMatchObject({ fileName: "a (1).bin", speedBps: 0, error: null });
     expect(repository.records.get(job.id)?.cookies).toBeNull();
+    const { createdAt, finishedAt } = await jobs.run((service) => service.get(job.id));
+    expect(Date.parse(finishedAt ?? "")).toBeGreaterThanOrEqual(Date.parse(createdAt));
+    expect(Date.parse(finishedAt ?? "")).toBeLessThanOrEqual(Date.now());
     // What the engine kept is dropped once the outcome is stored.
     await eventually(() => engine.discarded.includes(job.id));
 

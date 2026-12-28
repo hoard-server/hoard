@@ -4,27 +4,31 @@ import type { Job } from "../../../domain/Job.ts";
 import { CATEGORY_LOOK } from "../../../ui/categoryLook.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { icon, type IconName } from "../../../ui/icons.ts";
-import {
-  formatAdded,
-  formatBytes,
-  formatDateTime,
-  formatEta,
-  formatSpeed,
-} from "../../shared/format.ts";
 import { menu, type MenuItem } from "../../shared/Menu.ts";
 import { jobName } from "../../shared/parts.ts";
 import { DownloadsMessage, type H } from "../components/model.ts";
 import { allows, hasProgress } from "../list.ts";
+import {
+  CARD_COLUMNS,
+  COLUMN_INFO,
+  type ColumnKey,
+  DEFAULT_LIST,
+  shownColumns,
+} from "../listLayout.ts";
 import { tickKey } from "../listKeys.ts";
 import { Html } from "effect/ui/html";
 import { scrollingName } from "./JobName.ts";
-import { metaLine, none, progressCell, statusLabel } from "./RowCells.ts";
+import { columnCell, metaLine, none } from "./RowCells.ts";
 
 /** What a row needs besides its job. */
 export interface RowContext {
   readonly source: string | null;
   /** The job's category; `null` until they have loaded. */
   readonly category: Category | null;
+  /** Its name for the Category column; empty until they have loaded. */
+  readonly categoryName: string;
+  /** The table's columns between the name and the buttons, in order. */
+  readonly columns: ReadonlyArray<ColumnKey>;
   readonly now: number;
   readonly selected: boolean;
   /** A pause, resume or removal of this job is in flight. */
@@ -88,22 +92,25 @@ const queueItems = (id: string, queue: QueuePlace | null) => {
  * and touch, so assistive technology is not told of it.
  */
 const queueCell = (h: H, job: Job, queue: QueuePlace | null) =>
-  h.td.class("c-queue").children(
-    queue === null
-      ? none(h, "Not waiting")
-      : h.span.class("queue-cell").children(
-          h.span.class("queue-number").children(String(queue.place)),
-          queue.ordered
-            ? h.span
-                .class("queue-handle")
-                .attrs({ "aria-hidden": "true", title: "Drag to change the order" })
-                .draggable({ [QUEUE_DRAG]: job.id }, { effectAllowed: "move" })
-                .on("dragstart", DownloadsMessage.StartedDrag({ id: job.id }))
-                .on("dragend", DownloadsMessage.EndedDrag())
-                .children(icon(h, "drag", { size: "size-4" }))
-            : null,
-        ),
-  );
+  h.td
+    .key("queue")
+    .class("c-queue")
+    .children(
+      queue === null
+        ? none(h, "Not waiting")
+        : h.span.class("queue-cell").children(
+            h.span.class("queue-number").children(String(queue.place)),
+            queue.ordered
+              ? h.span
+                  .class("queue-handle")
+                  .attrs({ "aria-hidden": "true", title: "Drag to change the order" })
+                  .draggable({ [QUEUE_DRAG]: job.id }, { effectAllowed: "move" })
+                  .on("dragstart", DownloadsMessage.StartedDrag({ id: job.id }))
+                  .on("dragend", DownloadsMessage.EndedDrag())
+                  .children(icon(h, "drag", { size: "size-4" }))
+              : null,
+          ),
+    );
 
 /** The state's main action, shown on hover or focus: pause or resume. */
 const mainAction = (h: H, job: Job, name: string, busy: boolean) => {
@@ -211,8 +218,6 @@ export const jobRow = (h: H, job: Job, context: RowContext) => {
   const name = jobName(job);
   const kind = CATEGORY_LOOK[context.category?.icon ?? "file"];
   const kindName = context.category?.name ?? "File";
-  const moving = job.state === "downloading";
-  const eta = moving ? formatEta(job.sizeBytes, job.doneBytes, job.speedBps) : null;
   const nameId = h.id("job", job.id);
   const failed = job.state === "failed" && job.error !== null;
 
@@ -267,6 +272,18 @@ export const jobRow = (h: H, job: Job, context: RowContext) => {
     ? held.on("pointermove", ({ x, y }) => DownloadsMessage.MovedPointer({ x, y }))
     : held;
   const { queue } = context;
+  /** One column's cell; `spare` for one only a card shows. */
+  const cell = (key: ColumnKey, spare: boolean) =>
+    h.td
+      .key(key)
+      .class(
+        `c-${key}`,
+        COLUMN_INFO[key].end === true && "is-end",
+        spare && "card-only",
+        COLUMN_INFO[key].card !== true && "table-only",
+      )
+      .attr("data-empty", key === "size" && job.sizeBytes === null ? "" : undefined)
+      .children(columnCell(h, job, key, context));
   // In the queue's order a waiting row takes another one's drop.
   const target =
     queue?.ordered === true
@@ -282,7 +299,7 @@ export const jobRow = (h: H, job: Job, context: RowContext) => {
     // The label around the box is the touch target, 44 px on touch screens.
     context.checkless
       ? null
-      : controls(h.td.class("c-check"))
+      : controls(h.td.key("check").class("c-check"))
           .on("keydown", tickKey, { preventDefault: true })
           .children(
             h.label.class("check-target").children(
@@ -296,41 +313,27 @@ export const jobRow = (h: H, job: Job, context: RowContext) => {
             ),
           ),
     context.queueColumn ? queueCell(h, job, queue) : null,
-    h.td.class("c-tile").children(
-      h.span
-        .class(`file-tile ring-1 ring-inset ${kind.tint}`)
-        .attrs({ role: "img", "aria-label": kindName, title: kindName })
-        .children(icon(h, kind.icon, { size: "size-4.5" })),
-    ),
     h.td
+      .key("tile")
+      .class("c-tile")
+      .children(
+        h.span
+          .class(`file-tile ring-1 ring-inset ${kind.tint}`)
+          .attrs({ role: "img", "aria-label": kindName, title: kindName })
+          .children(icon(h, kind.icon, { size: "size-4.5" })),
+      ),
+    h.td
+      .key("name")
       .class("c-name")
       .children(
         h.p.class(NAME).attrs({ id: nameId, title: name }).children(scrollingName(h, name)),
         metaLine(h, job, context.source, failed),
       ),
-    h.td
-      .class("c-size")
-      .attr("data-empty", job.sizeBytes === null ? "" : undefined)
-      .children(job.sizeBytes === null ? none(h, "Unknown size") : formatBytes(job.sizeBytes)),
-    h.td
-      .class("c-status")
-      .children(
-        statusLabel(h, job.state, context.queueColumn ? (context.queue?.place ?? null) : null),
-      ),
-    h.td
-      .class("c-progress")
-      .children(hasProgress(job) ? progressCell(h, job, name) : none(h, "Not started")),
-    h.td.class("c-speed").children(moving ? formatSpeed(job.speedBps) : none(h, "Not moving")),
-    h.td.class("c-eta").children(eta === null ? none(h, "Unknown") : eta),
-    h.td
-      .class("c-added")
-      .children(
-        h.time
-          .attrs({ datetime: job.createdAt, title: formatDateTime(job.createdAt) })
-          .children(formatAdded(job.createdAt, context.now)),
-      ),
+    ...context.columns.map((key) => cell(key, false)),
+    // What a card shows of the columns the table does not have.
+    ...CARD_COLUMNS.filter((key) => !context.columns.includes(key)).map((key) => cell(key, true)),
     // Its buttons and menu keep their own keys.
-    controls(h.td.class("c-actions"))
+    controls(h.td.key("actions").class("c-actions"))
       .on("keydown", () => undefined)
       .children(
         h.div
@@ -345,22 +348,29 @@ export const jobRow = (h: H, job: Job, context: RowContext) => {
 
 /** A row of grey bars while the first list loads. */
 export const skeletonRow = (h: H, index: number) =>
-  h.tr
-    .key(`skeleton:${index}`)
-    .children(
-      h.td.class("c-check").children(h.span.class("bone size-4 rounded")),
-      h.td.class("c-tile").children(h.span.class("bone file-tile")),
+  h.tr.key(`skeleton:${index}`).children(
+    h.td.key("check").class("c-check").children(h.span.class("bone size-4 rounded")),
+    h.td.key("tile").class("c-tile").children(h.span.class("bone file-tile")),
+    h.td
+      .key("name")
+      .class("c-name")
+      .children(
+        h.span.class("bone block h-3.5 rounded").style({ width: `${55 + ((index * 17) % 35)}%` }),
+        h.span.class("bone mt-2 block h-3 w-2/5 rounded"),
+      ),
+    shownColumns(DEFAULT_LIST.columns).map(({ key }) =>
       h.td
-        .class("c-name")
+        .key(key)
+        .class(`c-${key}`)
         .children(
-          h.span.class("bone block h-3.5 rounded").style({ width: `${55 + ((index * 17) % 35)}%` }),
-          h.span.class("bone mt-2 block h-3 w-2/5 rounded"),
+          h.span.class(
+            key === "progress"
+              ? "bone block h-1.5 w-full rounded-full"
+              : COLUMN_INFO[key].end === true
+                ? "bone ml-auto block h-3 w-10 rounded"
+                : "bone block h-3 w-20 rounded",
+          ),
         ),
-      h.td.class("c-size").children(h.span.class("bone ml-auto block h-3 w-12 rounded")),
-      h.td.class("c-status").children(h.span.class("bone block h-3 w-20 rounded")),
-      h.td.class("c-progress").children(h.span.class("bone block h-1.5 w-full rounded-full")),
-      h.td.class("c-speed").children(h.span.class("bone ml-auto block h-3 w-10 rounded")),
-      h.td.class("c-eta").children(h.span.class("bone ml-auto block h-3 w-10 rounded")),
-      h.td.class("c-added").children(h.span.class("bone ml-auto block h-3 w-12 rounded")),
-      h.td.class("c-actions"),
-    );
+    ),
+    h.td.key("actions").class("c-actions"),
+  );

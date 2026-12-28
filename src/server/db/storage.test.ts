@@ -74,6 +74,7 @@ const record = (id: string, fields: Partial<JobRecord> = {}): JobRecord => ({
   cookies: new TextEncoder().encode("sealed-cookie-marker"),
   createdBy: "laptop",
   createdByKeyId: 1,
+  finishedAt: null,
   queuePosition: 1,
   ...fields,
 });
@@ -162,6 +163,7 @@ describe("JobRepository", () => {
           createdAt: "2030-01-01T00:00:00.000Z",
           createdBy: "dashboard",
           createdByKeyId: null,
+          finishedAt: null,
           queuePosition: 1,
         });
         return yield* jobs.update("one", other);

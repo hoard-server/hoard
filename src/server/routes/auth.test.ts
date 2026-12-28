@@ -524,6 +524,7 @@ describe("progress streams of a session", () => {
     createdAt: "2026-01-01T00:00:00.000Z",
     createdBy: "dashboard",
     createdByKeyId: null,
+    finishedAt: null,
     queuePosition: 1,
   };
   /**
@@ -886,6 +887,7 @@ describe("progress streams and a second connection to the database", () => {
     createdAt: "2026-01-01T00:00:00.000Z",
     createdBy: "dashboard",
     createdByKeyId: null,
+    finishedAt: null,
     queuePosition: 1,
   };
 

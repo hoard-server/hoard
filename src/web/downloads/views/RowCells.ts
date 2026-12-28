@@ -4,9 +4,17 @@ import type { Html } from "effect/ui/html";
 import type { Job, JobState } from "../../../domain/Job.ts";
 import { icon, type IconName } from "../../../ui/icons.ts";
 import { meter, percentOf } from "../../../ui/Meter.ts";
-import { formatBytes, formatEta, formatSpeed } from "../../shared/format.ts";
-import { jobHost, STATE_LABEL } from "../../shared/parts.ts";
+import {
+  formatAdded,
+  formatBytes,
+  formatDateTime,
+  formatEta,
+  formatSpeed,
+} from "../../shared/format.ts";
+import { ENGINE_NAME, jobHost, jobName, STATE_LABEL } from "../../shared/parts.ts";
 import type { H } from "../components/model.ts";
+import { hasProgress } from "../list.ts";
+import type { ColumnKey } from "../listLayout.ts";
 
 /** Each state's icon and colour, so the column reads by shape, colour and word. */
 const STATE_LOOK: Readonly<
@@ -42,7 +50,7 @@ export const statusLabel = <M>(h: Html.H<M>, state: JobState, place: number | nu
     );
 };
 
-/** The bar and its numbers. */
+/** The bar, and the numbers a card shows with it: the table has columns for those. */
 export const progressCell = (h: H, job: Job, name: string) => {
   const percent = percentOf(job);
   const moving = job.state === "downloading";
@@ -60,9 +68,7 @@ export const progressCell = (h: H, job: Job, name: string) => {
     quiet
       ? null
       : h.p
-          .class(
-            "progress-numbers flex justify-between gap-2 text-xs text-slate-500 tabular-nums dark:text-slate-400",
-          )
+          .class("progress-numbers text-xs text-slate-500 tabular-nums dark:text-slate-400")
           .children(
             h.span
               .class("font-medium text-slate-700 dark:text-slate-200")
@@ -89,6 +95,62 @@ export const progressCell = (h: H, job: Job, name: string) => {
       thin: true,
     }),
   );
+};
+
+/** What {@link columnCell} needs besides its job. */
+export interface CellContext {
+  readonly now: number;
+  readonly categoryName: string;
+  readonly queue: { readonly place: number } | null;
+  readonly queueColumn: boolean;
+}
+
+/** A moment, short, with the whole of it as its tooltip. */
+const moment = (h: H, iso: string, now: number) =>
+  h.time.attrs({ datetime: iso, title: formatDateTime(iso) }).children(formatAdded(iso, now));
+
+/** Text that may be cut short, whole in its tooltip. */
+const cut = (h: H, text: string) =>
+  h.span.class("block truncate").attr("title", text).children(text);
+
+/** What a job's row says in a column. */
+export const columnCell = (h: H, job: Job, key: ColumnKey, context: CellContext) => {
+  const moving = job.state === "downloading";
+  switch (key) {
+    case "size":
+      return job.sizeBytes === null ? none(h, "Unknown size") : formatBytes(job.sizeBytes);
+    case "downloaded":
+      return job.doneBytes === 0 ? none(h, "Nothing yet") : formatBytes(job.doneBytes);
+    case "status":
+      return statusLabel(h, job.state, context.queueColumn ? (context.queue?.place ?? null) : null);
+    case "percent": {
+      const percent = hasProgress(job) ? percentOf(job) : null;
+      return percent === null
+        ? none(h, hasProgress(job) ? "Unknown" : "Not started")
+        : `${percent}%`;
+    }
+    case "progress":
+      return hasProgress(job) ? progressCell(h, job, jobName(job)) : none(h, "Not started");
+    case "speed":
+      return moving ? formatSpeed(job.speedBps) : none(h, "Not moving");
+    case "eta":
+      return (
+        (moving ? formatEta(job.sizeBytes, job.doneBytes, job.speedBps) : null) ??
+        none(h, "Unknown")
+      );
+    case "added":
+      return moment(h, job.createdAt, context.now);
+    case "finished":
+      return job.finishedAt === null
+        ? none(h, "Not finished")
+        : moment(h, job.finishedAt, context.now);
+    case "site":
+      return cut(h, jobHost(job));
+    case "category":
+      return cut(h, context.categoryName);
+    case "engine":
+      return cut(h, ENGINE_NAME[job.engine]);
+  }
 };
 
 /**

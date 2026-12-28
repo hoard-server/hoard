@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { DEFAULT_LIST, moveColumn, showColumn } from "../downloads/listLayout.ts";
 import {
   DEFAULT_PREFS,
   browserStorage,
@@ -78,6 +79,33 @@ describe("preferences", () => {
     expect(readPrefs(storage)).toEqual({ ...DEFAULT_PREFS, details });
     for (const stored of ["open", '{"open":true}', JSON.stringify({ ...details, height: 1 })]) {
       storage.setItem(STORAGE_KEYS.details, stored);
+      expect(readPrefs(storage)).toEqual(DEFAULT_PREFS);
+    }
+    writePrefs(storage, DEFAULT_PREFS);
+    expect(storage.map.size).toBe(0);
+  });
+
+  test("the list's layout round-trips; an older one gets the newer columns, nonsense is the default", () => {
+    const storage = memory();
+    const list = {
+      columns: moveColumn(showColumn(DEFAULT_LIST.columns, "site", true), "site", "size"),
+      rows: "small",
+      group: "date",
+    } as const;
+    writePrefs(storage, { ...DEFAULT_PREFS, list });
+    expect(readPrefs(storage)).toEqual({ ...DEFAULT_PREFS, list });
+    storage.setItem(STORAGE_KEYS.list, JSON.stringify({ ...list, columns: [list.columns[0]] }));
+    expect(readPrefs(storage).list.columns).toEqual([
+      ...list.columns.slice(0, 1),
+      ...DEFAULT_LIST.columns.filter(({ key }) => key !== "site"),
+    ]);
+    const narrow = [{ key: "size", shown: true, width: 1 }];
+    for (const stored of [
+      "small",
+      '{"rows":"small"}',
+      JSON.stringify({ ...list, columns: narrow }),
+    ]) {
+      storage.setItem(STORAGE_KEYS.list, stored);
       expect(readPrefs(storage)).toEqual(DEFAULT_PREFS);
     }
     writePrefs(storage, DEFAULT_PREFS);

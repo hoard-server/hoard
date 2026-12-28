@@ -10,6 +10,7 @@ import type { Html } from "effect/ui/html";
 
 import { Job, RemovedFile } from "../../../domain/Job.ts";
 import { DEFAULT_DETAILS, DetailsLayout } from "../../shell/Preferences.ts";
+import { DEFAULT_LIST, ListLayout } from "../listLayout.ts";
 import { SortDirection, SortKey } from "../sort.ts";
 
 /** A change of state the user can ask for. */
@@ -200,6 +201,10 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
   /** The panel was moved to another side, or resized. */
   ChangedDetailsLayout: { layout: DetailsLayout },
   FocusedDetailsToggle: {},
+  /** The columns, rows or groups were changed; `announcement` says so in words. */
+  ChangedListLayout: { layout: ListLayout, announcement: Schema.String },
+  /** The head moved or resized its columns. */
+  ChangedColumns: { columns: ListLayout.fields.columns, announcement: Schema.String },
   /** Category…, in a row's menu. */
   ClickedCategory: { id: Schema.String },
   /** A category picked in the dialog, not saved yet. */
@@ -239,6 +244,8 @@ export const DownloadsEvents = UiSchema.TaggedEnum({
   OpenedNavigation: {},
   /** The details panel was opened, closed, moved or resized: kept for the next visit. */
   ChangedDetails: { layout: DetailsLayout },
+  /** The columns, rows or groups of the list were changed: kept for the next visit. */
+  ChangedList: { layout: ListLayout },
 });
 
 /** The downloads page's Model. Fetched jobs live in the query, never here. */
@@ -258,6 +265,8 @@ export const Model = Schema.Struct({
   detailsOf: Schema.NullOr(Schema.String),
   /** Elsewhere, the details panel: it follows the cursor while open. */
   details: DetailsLayout,
+  /** The columns, rows and groups; a phone has its own, {@link layoutOf}. */
+  list: ListLayout,
   /** A bulk action in flight: its targets, and each result as it comes back. */
   batch: Schema.NullOr(Batch),
   /** What the last bulk action came to, until the next action. */
@@ -321,6 +330,7 @@ export const INITIAL: Model = {
   categorizing: null,
   detailsOf: null,
   details: DEFAULT_DETAILS,
+  list: DEFAULT_LIST,
   batch: null,
   report: null,
   batchCount: 0,
@@ -361,3 +371,7 @@ export const restoreDownloads = (model: Model): Model => ({
   batch: null,
   trackingEnded: model.trackingEnded || model.batch !== null,
 });
+
+/** How the list is laid out now: a phone's cards stay as they come. */
+export const layoutOf = ({ compact, list }: Pick<Model, "compact" | "list">): ListLayout =>
+  compact ? DEFAULT_LIST : list;

@@ -2,7 +2,14 @@
 import type { DownloadsRoute } from "../../routes.ts";
 import { menu } from "../../shared/Menu.ts";
 import { DownloadsMessage, type H, type Model } from "../components/model.ts";
-import { FIRST_DIRECTION, SORT_LABEL, SortDirection, sortKeysOf, sortOf } from "../sort.ts";
+import {
+  CARD_SORTS,
+  FIRST_DIRECTION,
+  SORT_LABEL,
+  SortDirection,
+  sortKeysOf,
+  sortOf,
+} from "../sort.ts";
 
 /** The id of the sort control's menu, among the rows' menus. */
 export const SORT_MENU = "::sort";
@@ -25,14 +32,16 @@ export const compactSort = (h: H, model: Model, route: DownloadsRoute) => {
         icon: dir === "asc" ? "sortAscending" : "sortDescending",
       },
       items: [
-        ...sortKeysOf(route.search.view).map((key) => ({
-          label: SORT_LABEL[key],
-          checked: key === sort,
-          onClick: DownloadsMessage.ChoseSort({
-            key,
-            dir: key === sort ? dir : FIRST_DIRECTION[key],
-          }),
-        })),
+        ...sortKeysOf(route.search.view)
+          .filter((key) => CARD_SORTS.has(key))
+          .map((key) => ({
+            label: SORT_LABEL[key],
+            checked: key === sort,
+            onClick: DownloadsMessage.ChoseSort({
+              key,
+              dir: key === sort ? dir : FIRST_DIRECTION[key],
+            }),
+          })),
         // The queue has one order only.
         ...(sort === "queue" ? [] : SortDirection.literals).map((each, index) => ({
           label: each === "asc" ? "Ascending" : "Descending",

@@ -74,6 +74,7 @@ import {
   SearchX,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Star,
   Store,
   Sun,
@@ -174,6 +175,8 @@ export const ICONS = {
   tools: Wrench,
   unfinished: CircleDashed,
   verified: ShieldCheck,
+  /** How the downloads list is shown. */
+  view: SlidersHorizontal,
 } satisfies Readonly<Record<string, IconNode>>;
 
 /** The name of an icon in {@link ICONS}. */

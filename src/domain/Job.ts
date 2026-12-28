@@ -174,6 +174,8 @@ export const Job = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   /** ISO 8601. */
   createdAt: Schema.String,
+  /** When its file was in place, as ISO 8601; `null` until then. */
+  finishedAt: Schema.NullOr(Schema.String),
   /**
    * Who added the job, for display only: a key name or `dashboard`; `null` for
    * jobs from before this was recorded. The job does not depend on it.
