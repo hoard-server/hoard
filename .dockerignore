@@ -12,6 +12,9 @@ node_modules
 docs
 deploy
 src/spikes
+# For development only: were the server to import one, the image would not build.
+src/scripts/e2e
+src/scripts/mock
 **/*.test.ts
 **/*.testing.ts
 **/testing.ts

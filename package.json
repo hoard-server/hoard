@@ -30,7 +30,8 @@
     "prepare": "effect-tsgo patch --typescript --no-oxlint",
     "db:generate": "drizzle-kit generate && bun src/server/db/embed-migrations.ts",
     "build:extension": "bun src/extension/build.ts",
-    "e2e": "bun src/scripts/e2e/run.ts"
+    "e2e": "bun src/scripts/e2e/run.ts",
+    "mock": "bun src/scripts/mock/run.ts"
   },
   "dependencies": {
     "@elysiajs/eden": "^1.4.9",

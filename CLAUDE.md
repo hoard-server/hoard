@@ -34,4 +34,5 @@ Phase 1 ships only as a Docker image.
 - `bun run test` runs every test, four files at a time; `bun test <path>` runs some. GitHub runs every check on each pull request (`.github/workflows/checks.yml`)
 - `bun run build` writes `dist/hoard`
 - `src/scripts/fetch-aria2.sh` puts `aria2c` in `.tools/` without installing it
+- `bun run mock` starts the mock site (`src/scripts/mock/`) with every kind of download; the end-to-end test uses it. Nothing that ships may import it
 - `bun run dev`: the owner runs this; do not start the server unasked

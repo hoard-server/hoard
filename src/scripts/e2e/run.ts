@@ -2,7 +2,7 @@
  * End-to-end test: extension -> compiled Hoard -> aria2 -> disk.
  *
  * A headless Chromium loads the built extension, which sends a download from a
- * login-protected fixture site to the compiled `dist/hoard`, which hands it to
+ * login on the mock site (`../mock/`) to the compiled `dist/hoard`, which hands it to
  * aria2. The run starts with no `HOARD_SECRET` and sets the server up as a
  * person does (setup key, admin, key). It then covers cookie and referer
  * hand-over, pause, resume, a restart mid-download, a byte-for-byte match,
@@ -10,7 +10,8 @@
  * stream while the key's download still completes intact, removing jobs with
  * and without their files, a speed limit set through the settings API that
  * reaches aria2 and slows the download, a streaming-site job that runs yt-dlp
- * (skipped without yt-dlp and ffmpeg in `.tools/`), and that no cookie or key
+ * (skipped without yt-dlp and ffmpeg in `.tools/`), every kind of download the
+ * mock site lists with an ending, and that no cookie or key
  * reaches the server log or the database.
  *
  * Run it with `bun run e2e`; add `--build` to build `dist/hoard` and
@@ -19,7 +20,7 @@
  * (`ARIA2C_PATH`, else `.tools/aria2/aria2c`, else the PATH).
  *
  * This is a test harness, not production code: it spawns processes, binds
- * loopback ports and serves a fixture site. Everything lives in a fresh
+ * loopback ports and serves the mock site. Everything lives in a fresh
  * temporary folder that is removed at the end; set `HOARD_E2E_KEEP=1` to keep it.
  * It is named `run.ts` so that `bun test` does not pick it up.
  */
@@ -44,7 +45,11 @@ import {
   type Worker,
 } from "playwright-core";
 import packageJson from "../../../package.json" with { type: "json" };
-import { LoginSite } from "./fixture.ts";
+import { checkCases } from "./cases.ts";
+import { SIZES } from "../mock/cases.ts";
+import { contentOf } from "../mock/content.ts";
+import { makeMedia, SUBTITLES } from "../mock/media.ts";
+import { MockSite } from "../mock/site.ts";
 import {
   aria2Running,
   containsText,
@@ -66,9 +71,9 @@ import {
   type MediaTools,
   waitForAria2Exit,
 } from "./harness.ts";
+import { SIMULTANEOUS } from "../../domain/Settings.ts";
 import { LANDSCAPE_PROGRESS } from "../../extension/shared/windowSize.ts";
 
-const FILE_BYTES = 24 * 1024 * 1024;
 const FILE_PATH = "/files/report.bin";
 
 /** What the test reads from the `jobs` table. */
@@ -82,13 +87,6 @@ interface Manifest {
   readonly host_permissions?: readonly string[];
   readonly permissions: readonly string[];
 }
-
-/** A file of random bytes, so a shifted or repeated range is noticed. */
-const randomFile = (size: number): Uint8Array => {
-  const data = new Uint8Array(size);
-  for (let at = 0; at < size; at += 65536) crypto.getRandomValues(data.subarray(at, at + 65536));
-  return data;
-};
 
 /** The permission bits of a file. */
 const modeOf = (path: string): number => statSync(path).mode & 0o777;
@@ -229,9 +227,6 @@ const clickDownload = async (
   await popup.waitForLoadState();
   return popup;
 };
-
-/** The subtitle file the stream's page loads. */
-const SUBTITLES = "WEBVTT\n\n00:00.000 --> 00:02.000\nHello\n";
 
 /**
  * Copies the server's capture rules, turns "Capture downloads" on and clicks a
@@ -457,30 +452,36 @@ const reopened = async (popup: Page, what: Locator, name: string): Promise<void>
   fail(`the popup never showed "${name}"`);
 };
 
+/** What {@link saveFound} downloads. */
+interface Found {
+  readonly url: string;
+  /** The player's document, once it has loaded everything. */
+  readonly loaded: (site: Page) => Locator;
+  /** The file or stream the popup lists. */
+  readonly name: string;
+  readonly subtitle: string;
+}
+
 /**
- * Opens a page whose player, a frame in a frame on another host, plays a plain
- * video file, and downloads that from the popup. "Find streams" is on already.
+ * Opens a page that plays a video, and downloads that from the popup with its
+ * subtitle. "Find streams" is on already.
  */
-const findFile = async (context: BrowserContext, base: string, url: string): Promise<void> => {
+const saveFound = async (context: BrowserContext, base: string, found: Found): Promise<void> => {
   const site = await context.newPage();
-  await site.goto(url);
-  await site
-    .frameLocator("iframe")
-    .frameLocator("iframe")
-    .locator("body[data-loaded]")
-    .waitFor({ timeout: 10_000 });
+  await site.goto(found.url);
+  await found.loaded(site).waitFor({ timeout: 10_000 });
   const popup = await context.newPage();
   await popup.goto(`${base}/popup/index.html`);
   // The popup opened as a page asks for the active tab, which must be the site's.
   await site.bringToFront();
-  const film = popup.getByRole("button", { name: "Download film.mp4" });
-  await reopened(popup, film, "film.mp4");
+  const button = popup.getByRole("button", { name: `Download ${found.name}` });
+  await reopened(popup, button, found.name);
   const opened = context.waitForEvent("page", { timeout: 10_000 });
-  await film.click({ timeout: 10_000 });
+  await button.click({ timeout: 10_000 });
   const window = await opened;
-  await window.getByRole("checkbox", { name: "ENG.srt", checked: true }).waitFor({
-    timeout: 60_000,
-  });
+  await window
+    .getByRole("checkbox", { name: found.subtitle, checked: true })
+    .waitFor({ timeout: 60_000 });
   await window.getByRole("button", { name: /^(Download|Start)/ }).click();
   await window.getByRole("status").filter({ hasText: "Done" }).waitFor({ timeout: 60_000 });
   for (const page of [window, site, popup]) await page.close();
@@ -526,12 +527,16 @@ const scenario = async (workdir: string, tools: Tools) => {
   const cwd = join(workdir, "cwd");
   mkdirSync(cwd);
 
-  const data = randomFile(FILE_BYTES);
-  const site = new LoginSite(data);
+  const data = contentOf(0, SIZES.file);
+  // Real videos for the streaming-site steps; without ffmpeg they are skipped.
+  const media = join(workdir, "media");
+  mkdirSync(media);
+  if (tools.media) await makeMedia(tools.media.ffmpeg, media);
+  const site = new MockSite(tools.media ? { media } : {});
   hideSecret(site.cookieValue);
   const siteUrl = await site.start();
-
-  let mediaSite: ReturnType<typeof Bun.serve> | undefined;
+  /** The requests for the file behind the login, so far. */
+  const fileRequests = () => site.seen.filter((request) => request.path === FILE_PATH);
 
   const port = freePort();
   const address = `http://127.0.0.1:${port}`;
@@ -571,106 +576,6 @@ const scenario = async (workdir: string, tools: Tools) => {
 
   let context: BrowserContext | undefined;
   try {
-    // A real clip, served as a streaming site's video file is, for the yt-dlp step.
-    if (tools.media) {
-      const clip = join(workdir, "clip.mp4");
-      const made = Bun.spawnSync([
-        tools.media.ffmpeg,
-        ...["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=25"],
-        ...["-f", "lavfi", "-i", "sine=duration=3", "-c:v", "libx264", "-c:a", "aac", "-shortest"],
-        clip,
-      ]);
-      if (made.exitCode !== 0) fail("ffmpeg could not make the clip for the yt-dlp step");
-      // The same clip as a stream, with its main address and one quality.
-      const cut = Bun.spawnSync(
-        [
-          tools.media.ffmpeg,
-          ...["-loglevel", "error", "-i", clip, "-c", "copy", "-f", "hls", "-hls_time", "1"],
-          ...["-hls_list_size", "0", "-master_pl_name", "master.m3u8", "quality.m3u8"],
-        ],
-        { cwd: workdir },
-      );
-      if (cut.exitCode !== 0) fail("ffmpeg could not cut the clip into a stream");
-      // The same clip, as large as a film rather than a preview: MP4 allows an empty box at its end.
-      const film = join(workdir, "film.mp4");
-      const padding = Buffer.alloc(1_500_000);
-      padding.writeUInt32BE(padding.length, 0);
-      padding.write("free", 4, "latin1");
-      await Bun.write(film, new Blob([await Bun.file(clip).arrayBuffer(), padding]));
-      mediaSite = Bun.serve({
-        port: 0,
-        hostname: "127.0.0.1",
-        // A page with the clip in it, as a site shows a video; anything else is the clip itself.
-        fetch: (request) => {
-          const { pathname } = new URL(request.url);
-          const html = (body: string) =>
-            new Response(body, { headers: { "content-type": "text/html" } });
-          if (pathname === "/watch/page.html") {
-            return html(
-              '<html><head><title>E2E concert</title></head><body><video src="/watch/clip.mp4"></video></body></html>',
-            );
-          }
-          // Loads what a player would: the stream, one quality of it, and subtitles.
-          if (pathname === "/stream/page.html") {
-            return html(
-              `<html><head><title>E2E film</title></head><body><script type="module">
-                for (const file of ["master.m3u8", "quality.m3u8", "en.vtt"]) {
-                  await fetch("http://localhost:" + location.port + "/stream/" + file);
-                }
-                document.title = "E2E film";
-                document.body.dataset.loaded = "";
-              </script></body></html>`,
-            );
-          }
-          // A player two frames deep, which plays a file that is only had with its token.
-          const other = `http://localhost:${mediaSite?.port}/player`;
-          if (pathname === "/player/page.html") {
-            return html(
-              `<html><head><title>E2E show | 127.0.0.1</title></head><body><iframe src="${other}/outer.html"></iframe></body></html>`,
-            );
-          }
-          if (pathname === "/player/outer.html") {
-            return html(`<iframe src="${other}/inner.html"></iframe>`);
-          }
-          if (pathname === "/player/inner.html") {
-            return html(
-              `<body><video src="film.mp4?verify=1"></video><script type="module">
-                await fetch("ENG.srt");
-                const video = document.querySelector("video");
-                if (video.readyState < 1) {
-                  await new Promise((done) => video.addEventListener("loadedmetadata", done));
-                }
-                document.body.dataset.loaded = "";
-              </script></body>`,
-            );
-          }
-          if (pathname === "/player/ENG.srt") {
-            return new Response(SUBTITLES, {
-              headers: { "content-type": "application/octet-stream" },
-            });
-          }
-          if (pathname === "/player/film.mp4") {
-            return new URL(request.url).searchParams.get("verify") === "1"
-              ? new Response(Bun.file(film), { headers: { "content-type": "video/mp4" } })
-              : new Response("", { status: 403 });
-          }
-          // The stream is on another host, which answers only a request that says it is the player's.
-          const player = `http://127.0.0.1:${mediaSite?.port}`;
-          const cors = { "access-control-allow-origin": player };
-          if (pathname.startsWith("/stream/") && request.headers.get("origin") !== player) {
-            return new Response("", { status: 403 });
-          }
-          if (pathname === "/stream/en.vtt") {
-            return new Response(SUBTITLES, { headers: { ...cors, "content-type": "text/vtt" } });
-          }
-          const piece = /^\/stream\/((?:master|quality\d*)\.(?:m3u8|ts))$/.exec(pathname)?.[1];
-          if (piece !== undefined) {
-            return new Response(Bun.file(join(workdir, piece)), { headers: cors });
-          }
-          return new Response(Bun.file(clip), { headers: { "content-type": "video/mp4" } });
-        },
-      });
-    }
     // No HOARD_SECRET and no key made beforehand: a first start has nothing to prepare.
     await hoard.start();
     step("compiled server is up on an empty folder, with no HOARD_SECRET");
@@ -774,9 +679,8 @@ const scenario = async (workdir: string, tools: Tools) => {
     const second = await progress(popup);
     note(`progress: ${first} -> ${second}`);
     if (first === second) fail("the window shows no live progress");
-    const fileRequests = () => site.seen.filter((request) => request.path.startsWith("/files/"));
     if (fileRequests().length === 0 || fileRequests().some((request) => !request.authorised)) {
-      fail(`requests without cookie or referer: ${JSON.stringify(site.seen)}`);
+      fail(`requests without cookie or referer: ${JSON.stringify(fileRequests())}`);
     }
     step("downloading behind the login with cookie and referer");
 
@@ -784,16 +688,16 @@ const scenario = async (workdir: string, tools: Tools) => {
     await status(popup).filter({ hasText: "Paused" }).waitFor();
     await titled(popup, "Hoard: Paused");
     await popup.waitForTimeout(1500);
-    const beforeResume = site.seen.length;
+    const beforeResume = fileRequests().length;
     await popup.waitForTimeout(1500);
-    if (site.seen.length !== beforeResume) fail("the site was asked for data while paused");
+    if (fileRequests().length !== beforeResume) fail("the site was asked for data while paused");
     note(`partial after pause: ${(await partialSizes(downloads)).join(", ")}`);
     step("pause stops the transfer");
 
     await popup.getByRole("button", { name: "Resume" }).click();
     await status(popup).filter({ hasText: "Downloading" }).waitFor();
     await popup.waitForTimeout(3000);
-    const resumed = site.seen.slice(beforeResume);
+    const resumed = fileRequests().slice(beforeResume);
     if (!resumed.some((request) => request.range && !request.range.startsWith("bytes=0-"))) {
       fail(`resume did not use a range: ${JSON.stringify(resumed)}`);
     }
@@ -813,7 +717,7 @@ const scenario = async (workdir: string, tools: Tools) => {
       }
     }
     // Counted after the stop, so only the restarted server's requests are checked.
-    const beforeRestart = site.seen.length;
+    const beforeRestart = fileRequests().length;
     const secretBefore = readFileSync(join(dataDir, "secret.key"), "utf8");
     await hoard.start();
     if (readFileSync(join(dataDir, "secret.key"), "utf8") !== secretBefore) {
@@ -831,7 +735,11 @@ const scenario = async (workdir: string, tools: Tools) => {
     note(`final window status: ${await status(popup).textContent()}`);
     await titled(popup, "Hoard: Downloaded");
     step("the window's title follows the download: confirm, downloading, paused, downloaded");
-    if (!site.seen.slice(beforeRestart).some((r) => r.range && !r.range.startsWith("bytes=0-"))) {
+    if (
+      !fileRequests()
+        .slice(beforeRestart)
+        .some((r) => r.range && !r.range.startsWith("bytes=0-"))
+    ) {
       fail("the restart did not use a range");
     }
     const saved = await Bun.file(join(downloads, "Programs/report.bin")).bytes();
@@ -1120,14 +1028,14 @@ const scenario = async (workdir: string, tools: Tools) => {
     else await remove(caughtJob.id, true);
     step("a link clicked in Chrome is taken over, with the rules synced from the server");
 
-    if (mediaSite === undefined) {
+    if (tools.media === null) {
       note("skipped the streaming-site step: run src/scripts/fetch-tools.sh for yt-dlp and ffmpeg");
     } else {
       const streamed = await fetch(`${address}/api/jobs`, {
         method: "POST",
         headers: { ...asKey, "content-type": "application/json" },
         body: JSON.stringify({
-          url: `http://127.0.0.1:${mediaSite.port}/watch/clip.mp4`,
+          url: `${siteUrl}/watch/clip.mp4`,
           engine: "ytdlp",
           media: { kind: "video", maxHeight: 720 },
         }),
@@ -1153,7 +1061,7 @@ const scenario = async (workdir: string, tools: Tools) => {
 
       // "Send page to Hoard", as the right-click on a page fires it, with capture paused:
       // a page sent by hand is never paused.
-      const pageUrl = `http://127.0.0.1:${mediaSite.port}/watch/page.html`;
+      const pageUrl = `${siteUrl}/watch/page.html`;
       const video = await context.newPage();
       await video.goto(pageUrl);
       const popupPage = await context.newPage();
@@ -1183,7 +1091,7 @@ const scenario = async (workdir: string, tools: Tools) => {
       await sentWindow.getByRole("status").filter({ hasText: "Done" }).waitFor({ timeout: 60_000 });
       const pageJobs: Array<{ engine: string; fileName: string | null; state: string }> =
         await fetch(`${address}/api/jobs`, { headers: asKey }).then((r) => r.json());
-      const pageJob = pageJobs.find((job) => job.fileName?.startsWith("E2E concert"));
+      const pageJob = pageJobs.find((job) => job.fileName?.startsWith("Mock concert"));
       if (pageJob?.engine !== "ytdlp" || pageJob.state !== "done") {
         fail(`the sent page's job is ${JSON.stringify(pageJob)}`);
       }
@@ -1198,8 +1106,8 @@ const scenario = async (workdir: string, tools: Tools) => {
       await finishByItself(context, worker, base, `${pageUrl}?again`, `${siteUrl}/library`);
       step("with the switches on, a finished download shows a notification and closes its window");
 
-      await findStream(context, base, `http://127.0.0.1:${mediaSite.port}/stream/page.html`);
-      const saved = join(downloads, "Video/E2E film");
+      await findStream(context, base, `${siteUrl}/stream/page.html`);
+      const saved = join(downloads, "Video/Mock film");
       if (!existsSync(`${saved}.mp4`)) fail("the stream saved no video");
       for (let tries = 0; tries < 50 && !existsSync(`${saved}.en.vtt`); tries += 1) {
         await Bun.sleep(200);
@@ -1209,9 +1117,30 @@ const scenario = async (workdir: string, tools: Tools) => {
       }
       step("a stream found on a page is saved from the popup, with its subtitles beside it");
 
-      await findFile(context, base, `http://127.0.0.1:${mediaSite.port}/player/page.html`);
+      await saveFound(context, base, {
+        url: `${siteUrl}/dash/page.html`,
+        loaded: (page) => page.locator("body[data-loaded]"),
+        name: "film.mpd",
+        subtitle: "en.vtt",
+      });
+      const series = join(downloads, "Video/Mock series");
+      if (!existsSync(`${series}.mp4`)) fail("the DASH stream saved no video");
+      for (let tries = 0; tries < 50 && !existsSync(`${series}.en.vtt`); tries += 1) {
+        await Bun.sleep(200);
+      }
+      if (!existsSync(`${series}.en.vtt`)) fail("the DASH stream saved no subtitles");
+      step("a DASH stream, picture and sound apart, is saved with its subtitles beside it");
+
+      // The player is a frame in a frame on another host.
+      await saveFound(context, base, {
+        url: `${siteUrl}/player/page.html`,
+        loaded: (page) =>
+          page.frameLocator("iframe").frameLocator("iframe").locator("body[data-loaded]"),
+        name: "film.mp4",
+        subtitle: "ENG.srt",
+      });
       // Named without the site's own name, which the page's title ends with.
-      const show = join(downloads, "Video/E2E show");
+      const show = join(downloads, "Video/Mock show");
       if (!existsSync(`${show}.mp4`)) fail("the video file was not saved under its page's title");
       for (let tries = 0; tries < 50 && !existsSync(`${show}.ENG.srt`); tries += 1) {
         await Bun.sleep(200);
@@ -1228,6 +1157,15 @@ const scenario = async (workdir: string, tools: Tools) => {
       await pressed.close();
       step("the button on a video opens the window for that video, and stays where it is dragged");
     }
+
+    const quick = await fetch(`${address}/api/settings`, {
+      method: "PATCH",
+      headers: asAdmin,
+      body: JSON.stringify({ simultaneousDownloads: SIMULTANEOUS.max }),
+    });
+    if (!quick.ok) fail(`setting how many downloads run at once answered ${quick.status}`);
+    const checked = await checkCases({ address, key, siteUrl, downloads });
+    step(`${checked} kinds of downloads end as the mock site's page says`);
 
     const secret = readFileSync(join(dataDir, "secret.key"), "utf8").trim();
     for (const secretText of [site.cookieValue, key, temp, secret, ADMIN.password]) {
@@ -1248,7 +1186,6 @@ const scenario = async (workdir: string, tools: Tools) => {
     // The folder is removed next, so wait for the aria2 that the killed Hoard leaves behind.
     if (!(await waitForAria2Exit(workdir))) stopAria2(workdir);
     await site.close();
-    await mediaSite?.stop(true);
   }
 };
 

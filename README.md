@@ -415,15 +415,16 @@ Two switches under **Download window** in the extension's settings, both off unt
 ## End-to-end test
 
 `bun run e2e` drives the real thing: a headless Chromium loads the built
-extension, which sends a download from a login-protected fixture site to the
+extension, which sends a download from behind a login on the mock site (below) to the
 compiled `dist/hoard`, which runs aria2. It checks cookie and referer
 hand-over, pause, resume, a restart mid-download, a byte-for-byte match,
 removing a download from the extension's window, a refused 30 MB body without a key, key deletion closing a live
 stream while that key's download still completes intact, removing jobs with and
 without their files, a speed limit set through the settings API that reaches
 aria2 and slows the download (and turning it off and applying it), a download taken over
-from Chrome, a stream found on a page and saved with its subtitles, the button on a video, a finished
-download that notifies and closes its window, and that no
+from Chrome, HLS and DASH streams found on a page and saved with their subtitles, the button on a video, a finished
+download that notifies and closes its window, that every kind of download on the mock site
+ends as its page says, and that no
 cookie or key leaks into the server log.
 
 ```sh
@@ -438,6 +439,28 @@ the newest one in Playwright's cache. Branded Chrome 137 and newer ignores
 Everything runs in a fresh temporary folder, on free loopback ports, and is
 removed at the end (`HOARD_E2E_KEEP=1` keeps the folder). It is not part of
 `bun test`. The code is in `src/scripts/e2e/`.
+
+## Mock site
+
+`bun run mock` starts a small site to try Hoard on, at <http://127.0.0.1:5070>. Its page lists
+every kind of download with what the site does and what Hoard does with it: fast, slow and huge
+files, files of unknown size or that cannot be resumed, a dozen for the queue, odd names, logins,
+redirects, links that expire, errors, dropped connections, and pages that play HLS, DASH and MP4
+videos. The videos need ffmpeg, from `src/scripts/fetch-tools.sh` or the PATH.
+
+```sh
+bun run mock                  # only this computer reaches it
+bun run mock --host 0.0.0.0   # other computers and a Hoard in Docker do too
+bun run mock --port 6000      # its videos' other host is on the next port, 6001
+```
+
+Hoard refuses private addresses, so name the host you open the site at in `ALLOWED_HOSTS`: for a
+Hoard run from source, `ALLOWED_HOSTS=127.0.0.1,localhost`. In a container those names mean the
+container itself, so open the site at the computer's network address and name that.
+
+The site is for development only. It is in neither the executable, the extension nor the Docker
+image, and a test fails if one of them ever includes it. The end-to-end test downloads from it, so
+a case whose result changes must be changed in `src/scripts/mock/cases.ts` too.
 
 ## License
 
