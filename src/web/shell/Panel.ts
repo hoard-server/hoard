@@ -1,6 +1,7 @@
 /**
- * The parts of the main panel every page draws, top to bottom: the top bar,
- * the view header, the scrolling content and the status bar. Plain view
+ * The parts of the main panel, top to bottom: the header, the scrolling content
+ * and the status bar. The downloads have a bar of controls over their title; every
+ * other page has one {@link pageHeader} for both. Plain view
  * functions, so a page keeps its own Model and only shares the look.
  */
 import type { Renderer, View } from "effect/ui";
@@ -14,35 +15,35 @@ import { AppRoute } from "../routes.ts";
 /** A phone-sized window, where pages use their compact top bar. `styles.css` uses the same width. */
 export const PHONE = "(width < 40rem)";
 
-/** The panel's rows: top bar, view header, content, status bar. */
+/** The panel's rows: top bar and view header, or the page header; content; status bar. */
 export const panel = <M, R>(h: Html.H<M>, ...children: ReadonlyArray<View.Input<M, R>>) =>
   h.div.class("panel-body").children(...children);
 
+/** Opens the navigation drawer. CSS hides it once the sidebar shows. */
+const navToggle = <M>(h: Html.H<M>, openNavigation: M) =>
+  h.div.class("nav-toggle").children(
+    button(h, {
+      kind: "icon",
+      ghost: true,
+      label: "Open navigation",
+      icon: "menu",
+      onClick: openNavigation,
+      attrs: { "aria-haspopup": "dialog" },
+    }),
+  );
+
 /**
- * The top bar. On a narrow screen it starts with the button that opens the
+ * The downloads' top bar. On a narrow screen it starts with the button that opens the
  * navigation drawer; CSS hides that button once the sidebar shows.
  */
 export const topBar = <M>(
   h: Html.H<M>,
   openNavigation: M,
   ...children: ReadonlyArray<View.Input<M, never>>
-) =>
-  h.header.class("top-bar").children(
-    h.div.class("nav-toggle").children(
-      button(h, {
-        kind: "icon",
-        ghost: true,
-        label: "Open navigation",
-        icon: "menu",
-        onClick: openNavigation,
-        attrs: { "aria-haspopup": "dialog" },
-      }),
-    ),
-    ...children,
-  );
+) => h.header.class("top-bar").children(navToggle(h, openNavigation), ...children);
 
 /** On a narrow screen, a settings page's way back to the list of them; the sidebar has the menu elsewhere. */
-export const settingsLink = <M>(h: Html.H<M>) =>
+const settingsLink = <M>(h: Html.H<M>) =>
   h.a
     .class(
       `settings-link min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-700 dark:text-slate-200 pointer-coarse:min-h-11 ${FOCUS}`,
@@ -56,27 +57,74 @@ export const separator = <M>(h: Html.H<M>) =>
     .class("mx-1 h-5 w-px shrink-0 bg-slate-200 dark:bg-slate-700")
     .attrs({ role: "separator", "aria-orientation": "vertical" });
 
-/** The view's title as the page's `h1`, and a summary line under it. */
+/** The page's title as its `h1`, and a summary line under it. */
+const titleBlock = <M>(h: Html.H<M>, title: string, summary: View.Input<M, never>) =>
+  h.div
+    .class("page-title min-w-0")
+    .children(
+      h.h1.class("truncate text-xl font-semibold tracking-tight").children(title),
+      summary === null
+        ? null
+        : h.p
+            .class("mt-0.5 truncate text-sm text-slate-500 tabular-nums dark:text-slate-400")
+            .children(summary),
+    );
+
+/** What {@link pageHeader} draws. */
+export interface PageHeaderOptions<M> {
+  readonly openNavigation: M;
+  readonly title: string;
+  readonly summary?: string | null;
+  /**
+   * The way back: `settings`, shown where the sidebar is not; a link to
+   * another page, always shown; or none.
+   */
+  readonly back?: "settings" | { readonly href: string; readonly label: string };
+  /** The page's own buttons, at the end of the title's line. */
+  readonly actions?: ReadonlyArray<View.Input<M, never>>;
+}
+
+/**
+ * The header of every page but the downloads: the title, with the page's
+ * buttons at the far end of its line. On a phone the way back and the buttons
+ * share a line above the title.
+ */
+export const pageHeader = <M>(h: Html.H<M>, options: PageHeaderOptions<M>) => {
+  const { back, actions = [] } = options;
+  return h.header
+    .class("page-header")
+    .attr("data-back", typeof back === "object" ? "" : undefined)
+    .children(
+      h.div.class("page-nav").children(
+        navToggle(h, options.openNavigation),
+        back === "settings" ? settingsLink(h) : null,
+        typeof back === "object"
+          ? h.a
+              .class(
+                `inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-700 dark:text-slate-200 pointer-coarse:min-h-11 ${FOCUS}`,
+              )
+              .attr("href", back.href)
+              .children(icon(h, "back", { size: "size-4" }), back.label)
+          : null,
+      ),
+      titleBlock(h, options.title, options.summary ?? null),
+      h.div.class("page-actions").children(...actions),
+    );
+};
+
+/** The downloads' title and summary, with their view options at the end. */
 export const viewHeader = <M>(
   h: Html.H<M>,
   title: string,
   summary: View.Input<M, never>,
   ...aside: ReadonlyArray<View.Input<M, never>>
 ) =>
-  h.div.class("view-header").children(
-    h.div
-      .class("min-w-0")
-      .children(
-        h.h1.class("truncate text-xl font-semibold tracking-tight").children(title),
-        summary === null
-          ? null
-          : h.p
-              .class("mt-0.5 truncate text-sm text-slate-500 tabular-nums dark:text-slate-400")
-              .children(summary),
-      ),
-    // Kept for later: view options sit here.
-    h.div.class("ml-auto flex shrink-0 items-center gap-2").children(...aside),
-  );
+  h.div
+    .class("view-header")
+    .children(
+      titleBlock(h, title, summary),
+      h.div.class("ml-auto flex shrink-0 items-center gap-2").children(...aside),
+    );
 
 /** The bottom line of the panel: small and muted, left and right. */
 export const statusBar = <M>(

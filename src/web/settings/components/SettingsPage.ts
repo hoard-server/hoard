@@ -9,7 +9,7 @@ import { ListKeys } from "../../keys/queries/ListKeys.ts";
 import { KeysApi } from "../../keys/services/KeysApi.ts";
 import { AppRoute } from "../../routes.ts";
 import { settingsSections } from "../../shell/Nav.ts";
-import { panel, topBar, viewHeader } from "../../shell/Panel.ts";
+import { pageHeader, panel } from "../../shell/Panel.ts";
 import { SettingsEvents } from "./model.ts";
 
 /** Facts the Settings page reacts to. */
@@ -37,8 +37,12 @@ export const SettingsPageNoDeps = Html.component({
     );
     return panel(
       h,
-      topBar(h, SettingsPageMessage.ClickedOpenNavigation()),
-      viewHeader(h, "Settings", "How Hoard downloads, and who may use it."),
+      pageHeader(h, {
+        openNavigation: SettingsPageMessage.ClickedOpenNavigation(),
+
+        title: "Settings",
+        summary: "How Hoard downloads, and who may use it.",
+      }),
       h.div
         .class("list-scroller")
         .attrs({ role: "region", "aria-label": "Settings", tabindex: "0" })

@@ -107,13 +107,30 @@ describe("Shell: the sidebar", () => {
         yield* eventually(page.expect(role("heading", { name: "API keys", level: 1 })).toExist());
         yield* eventually(page.expect(link("API keys 2")).toHaveAttribute("aria-current", "page"));
         yield* page
-          .expect(Locator.inside(Locator.className("top-bar"), button("New key")))
+          .expect(Locator.inside(Locator.className("page-actions"), button("New key")))
           .toExist();
         yield* page.expect(Locator.text("Server up")).toExist();
         // The version the server runs, beside its state.
         yield* eventually(
           page.expect(Locator.inside(sidebar, Locator.attr("data-version"))).toHaveText(VERSION),
         );
+      }),
+    ));
+
+  test("a settings page has one header, with its title and its buttons in it", () =>
+    run({ jobs: EVERY_STATE, url: "/settings/categories" }, () =>
+      Effect.gen(function* () {
+        const page = yield* mountApp;
+        const header = Locator.className("page-header");
+        yield* eventually(
+          page
+            .expect(Locator.inside(header, role("heading", { name: "Categories", level: 1 })))
+            .toExist(),
+        );
+        yield* page.expect(Locator.inside(header, button("New category"))).toExist();
+        yield* page.expect(Locator.inside(header, link("Settings"))).toExist();
+        // No second bar over the title.
+        yield* page.expect(Locator.className("top-bar")).toHaveCount(0);
       }),
     ));
 

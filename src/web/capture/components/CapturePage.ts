@@ -21,7 +21,7 @@ import { liveRegion, Notice } from "../../../ui/Notice.ts";
 import { CARD, HINT } from "../../../ui/tokens.ts";
 import { waiting } from "../../shared/parts.ts";
 import { isSignedOut } from "../../shared/request.ts";
-import { panel, settingsLink, topBar, viewHeader } from "../../shell/Panel.ts";
+import { pageHeader, panel } from "../../shell/Panel.ts";
 import { GetCaptureRules } from "../queries/GetCaptureRules.ts";
 import { CaptureApi } from "../services/CaptureApi.ts";
 
@@ -143,8 +143,12 @@ export const CapturePageNoDeps = Html.component({
     const shown = draft ?? kept;
     return panel(
       h,
-      topBar(h, CaptureMessage.ClickedOpenNavigation(), settingsLink(h)),
-      viewHeader(h, "Browser capture", "Which downloads the browser extension takes over."),
+      pageHeader(h, {
+        openNavigation: CaptureMessage.ClickedOpenNavigation(),
+        back: "settings",
+        title: "Browser capture",
+        summary: "Which downloads the browser extension takes over.",
+      }),
       h.div
         .class("list-scroller")
         .attrs({ role: "region", "aria-label": "Browser capture", tabindex: "0" })
