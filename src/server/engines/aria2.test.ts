@@ -104,7 +104,8 @@ interface SetupOptions {
 }
 
 const setup = (options: SetupOptions = {}) => {
-  const downloadDir = mkdtempSync(join(root, "downloads-"));
+  // Not ASCII, as a real one may be: aria2 names the folder in what Hoard reads.
+  const downloadDir = mkdtempSync(join(root, "ダウンロード-"));
   const repository = memoryRepository();
   const settings = memorySettings({
     simultaneousDownloads: options.concurrency ?? 3,
@@ -252,6 +253,16 @@ describe("aria2 downloads", () => {
     expect(fixture.seen.filter(({ path }) => path === "/status/429").length).toBe(5);
   });
 
+  test("does not take a number in the address for the site's answer", async () => {
+    for (const status of [429, 403]) {
+      const job = await download(setup().start(), url(`/status/400?status=${status}`), {
+        userAgent: "Mozilla/5.0",
+      });
+      expect(job).toMatchObject({ state: "failed", error: "The server answered with an error" });
+    }
+    expect(fixture.seen.filter(({ path }) => path === "/status/400").length).toBe(2);
+  });
+
   test("shortens a name from the site that is too long for a file", async () => {
     const { start, file } = setup();
     const long = `${"long-".repeat(60)}name.mkv`;
@@ -261,6 +272,61 @@ describe("aria2 downloads", () => {
     expect(job.fileName).toMatch(/^(?:long-)+.*\.mkv$/);
     expect(Buffer.byteLength(job.fileName ?? "")).toBeLessThanOrEqual(200);
     expect(Bun.hash(file(job.fileName ?? ""))).toBe(Bun.hash(content(3000)));
+  });
+
+  test("counts a Japanese name in bytes, and cuts it between characters", async () => {
+    const { start, file } = setup();
+    // 100 characters, 300 bytes.
+    const cd = encodeURIComponent(`${"漢".repeat(99)}字.mkv`);
+    const job = await download(start(), url(`/file/7?size=3000&cd=${cd}`));
+
+    expect(job).toMatchObject({ state: "done", error: null });
+    // 65 characters of 3 bytes and the ending are 199 bytes; one more would not fit in 200.
+    expect(job.fileName).toBe(`${"漢".repeat(65)}.mkv`);
+    expect(Bun.hash(file(job.fileName ?? ""))).toBe(Bun.hash(content(3000)));
+  });
+
+  /** An aria2c on a disk that takes names of at most `most` bytes, as encrypted shares do. */
+  const onStrictDisk = (most: number) => {
+    const path = join(mkdtempSync(join(root, "strict-")), "aria2c");
+    writeFileSync(
+      path,
+      `#!/bin/sh
+if [ "$1" = --version ]; then exec "${ARIA2C}" --version; fi
+input=$(cat)
+name=$(printf '%s\\n' "$input" | sed -n 's/^  out=//p')
+if [ "\${#name}" -gt ${most} ]; then
+  echo "  -> errNum=36 errorCode=16 Failed to open the file $PWD/$name, cause: File name too long"
+  exit 16
+fi
+printf '%s\\n' "$input" | "${ARIA2C}" "$@"
+`,
+      { mode: 0o755 },
+    );
+    return path;
+  };
+
+  test("shortens a name further on a disk that takes less than usual", async () => {
+    const { start, file } = setup({ aria2cPath: onStrictDisk(143) });
+    const job = await download(start(), url("/file/7?size=3000"), {
+      fileName: `${"n".repeat(180)}.mkv`,
+    });
+
+    expect(job).toMatchObject({ state: "done", error: null });
+    expect(job.fileName).toBe(`${"n".repeat(116)}.mkv`);
+    expect(Bun.hash(file(job.fileName ?? ""))).toBe(Bun.hash(content(3000)));
+  });
+
+  test("says that a path is too long when no shorter name helps", async () => {
+    const jobs = setup({ aria2cPath: onStrictDisk(3) }).start();
+    const job = await download(jobs, url("/file/7?size=3000"), { fileName: "film.mkv" });
+
+    expect(job).toMatchObject({
+      state: "failed",
+      error: "The file's name or path is too long for the disk",
+    });
+    const log = await jobs.run((service) => service.log(job.id));
+    expect(log.some(({ text }) => text.includes("shortened"))).toBe(false);
   });
 
   test("says why a file that cannot be continued keeps failing", async () => {

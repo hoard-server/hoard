@@ -111,7 +111,13 @@ export const startFixture = async (tls?: { readonly key: Buffer; readonly cert: 
       "content-length": to - from,
       ...(range ? { "content-range": `bytes ${from}-${to - 1}/${data.length}` } : {}),
       ...(query.get("norange") ? {} : { "accept-ranges": "bytes" }),
-      ...(disposition ? { "content-disposition": `attachment; filename="${disposition}"` } : {}),
+      ...(disposition
+        ? {
+            "content-disposition": /^[ -~]*$/.test(disposition)
+              ? `attachment; filename="${disposition}"`
+              : `attachment; filename*=UTF-8''${encodeURIComponent(disposition)}`,
+          }
+        : {}),
     });
 
     if (query.get("cut")) {

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { Effect, Layer, Queue, Stream } from "effect";
 
-import { sanitizeFileName } from "../jobs/fileName.ts";
+import { sanitizeFileName, SHORT_NAME_BYTES } from "../jobs/fileName.ts";
 import { HostGuard } from "../jobs/hostGuard.ts";
 import {
   DownloadEngine,
@@ -143,7 +143,7 @@ interface Outcome {
   readonly forbidden: boolean;
   /** The site answered 429: too many requests. */
   readonly limited: boolean;
-  /** The name the site gave, when it is too long for a file. */
+  /** The file's name, when the disk refused it as too long. */
   readonly longName: string | null;
 }
 
@@ -252,9 +252,10 @@ const launch = (
   let longName: string | null = null;
   const cannotOpen = `Failed to open the file ${staging}/`;
   const report = (line: string) => {
-    // How aria2 words an answer it cannot use.
-    if (/\bstatus=403\b/.test(line)) forbidden = true;
-    if (/\bstatus=429\b/.test(line)) limited = true;
+    // How aria2 words an answer it cannot use. Its other lines hold the address, which may say anything.
+    const answered = / not successful\. status=(\d+)$/.exec(line)?.[1];
+    if (answered === "403") forbidden = true;
+    if (answered === "429") limited = true;
     const named = line.indexOf(cannotOpen);
     if (named !== -1 && line.endsWith(", cause: File name too long")) {
       longName = line.slice(named + cannotOpen.length, line.lastIndexOf(", cause: "));
@@ -289,11 +290,13 @@ const launch = (
         longName: null,
       };
     }
+    const refusedName = refusal === null && status === EXIT_CANNOT_CREATE ? longName : null;
     const tooMany = refusal === null && status === EXIT_HTTP_ERROR && limited;
     return {
       failure:
         refusal ??
         (tooMany ? "The site says there were too many requests" : undefined) ??
+        (refusedName === null ? undefined : "The file's name or path is too long for the disk") ??
         EXIT_REASONS[status] ??
         session.unreachable() ??
         `aria2 failed with status ${status}`,
@@ -301,7 +304,7 @@ const launch = (
       cannotResume: refusal === null && status === EXIT_CANNOT_RESUME,
       forbidden: refusal === null && forbidden,
       limited: tooMany,
-      longName: refusal === null && status === EXIT_CANNOT_CREATE ? longName : null,
+      longName: refusedName,
     };
   })();
 
@@ -413,9 +416,16 @@ const make = (options: Aria2Options, proxy: GuardProxy): DownloadEngine["Service
             asked = { ...request, userAgent: null };
             outcome = yield* run(asked);
           }
-          if (outcome.longName !== null) {
-            note("info", "The site's name for the file is too long, so it is shortened");
-            asked = { ...asked, fileName: sanitizeFileName(outcome.longName) };
+          // Once for a site's own name, and once more for a disk that takes even less.
+          for (const shorter of [
+            (name: string) => sanitizeFileName(name),
+            (name: string) => sanitizeFileName(name, SHORT_NAME_BYTES),
+          ]) {
+            if (outcome.longName === null) break;
+            const fileName = shorter(outcome.longName);
+            if (fileName === null || fileName === outcome.longName) continue;
+            note("info", "The file's name is too long for the disk, so it is shortened");
+            asked = { ...asked, fileName };
             outcome = yield* run(asked);
           }
           if (outcome.cannotResume) {

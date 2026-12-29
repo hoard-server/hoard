@@ -100,6 +100,12 @@ export const NAMES: ReadonlyArray<{
     },
   },
   {
+    title: "A hundred kanji",
+    header: `attachment; filename*=UTF-8''${encodeURIComponent(`${"漢".repeat(100)}.bin`)}`,
+    expect: "Shortens it too: each takes 3 bytes, so 65 of them and the ending fit in 200.",
+    ending: { state: "done", file: `Programs/${"漢".repeat(65)}.bin`, holds: SIZES.small },
+  },
+  {
     title: "No ending",
     header: 'attachment; filename="README"',
     expect: "Saves it as README, in the folder for everything else.",
