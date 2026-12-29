@@ -14,8 +14,8 @@ export type Ending =
       readonly state: "done";
       /** The saved file, below the download folder. */
       readonly file: string;
-      /** Its size when it is `contentOf(0, bytes)`; absent when the site sends something else. */
-      readonly bytes?: number;
+      /** What is in it: this many bytes of `contentOf`, or this text. */
+      readonly holds: number | string;
     }
   | { readonly state: "failed"; readonly error: string };
 
@@ -56,6 +56,10 @@ export const SIZES = {
   huge: 4 * KB * MB,
 } as const;
 
+/** What the site sends instead of a file that needs a login. */
+export const SIGN_IN_PAGE =
+  '<!doctype html><html lang="en"><title>Sign in</title>Sign in first.</html>';
+
 /** File names a site may send, by the number in their address. */
 export const NAMES: ReadonlyArray<{
   readonly title: string;
@@ -67,7 +71,7 @@ export const NAMES: ReadonlyArray<{
     title: "Japanese and an emoji",
     header: `attachment; filename="fallback.bin"; filename*=UTF-8''${encodeURIComponent("日本語 🎬 ファイル.bin")}`,
     expect: "Keeps the name as it is.",
-    ending: { state: "done", file: "Programs/日本語 🎬 ファイル.bin", bytes: SIZES.small },
+    ending: { state: "done", file: "Programs/日本語 🎬 ファイル.bin", holds: SIZES.small },
   },
   {
     title: "Characters Windows refuses",
@@ -76,14 +80,14 @@ export const NAMES: ReadonlyArray<{
     ending: {
       state: "done",
       file: "Programs/What？ A ＂test＂： 1｜2 ＜3＞.bin",
-      bytes: SIZES.small,
+      holds: SIZES.small,
     },
   },
   {
     title: "A path that leads out of the folder",
     header: `attachment; filename*=UTF-8''${encodeURIComponent("../../../escape.bin")}`,
     expect: "Ignores that name, and saves it inside the download folder as 3.",
-    ending: { state: "done", file: "Other/3", bytes: SIZES.small },
+    ending: { state: "done", file: "Other/3", holds: SIZES.small },
   },
   {
     title: "Three hundred characters",
@@ -96,7 +100,7 @@ export const NAMES: ReadonlyArray<{
     title: "No ending",
     header: 'attachment; filename="README"',
     expect: "Saves it as README, in the folder for everything else.",
-    ending: { state: "done", file: "Other/README", bytes: SIZES.small },
+    ending: { state: "done", file: "Other/README", holds: SIZES.small },
   },
 ];
 
@@ -122,21 +126,21 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         name: "Small file, 64 KB",
         does: "Sends it at once.",
         expect: "Finishes immediately.",
-        ending: { state: "done", file: "Programs/small.bin", bytes: SIZES.small },
+        ending: { state: "done", file: "Programs/small.bin", holds: SIZES.small },
       },
       {
         path: "/files/empty.bin",
         name: "Empty file",
         does: "Sends a file of 0 bytes.",
         expect: "Finishes with an empty file.",
-        ending: { state: "done", file: "Programs/empty.bin", bytes: 0 },
+        ending: { state: "done", file: "Programs/empty.bin", holds: 0 },
       },
       {
         path: "/files/fast.bin",
         name: "Fast file, 100 MB",
         does: "Sends as fast as the connection allows, in as many parts as asked for.",
         expect: "Uses up to 16 connections; the parts bar fills in several places.",
-        ending: { state: "done", file: "Programs/fast.bin", bytes: SIZES.fast },
+        ending: { state: "done", file: "Programs/fast.bin", holds: SIZES.fast },
       },
       {
         path: "/files/huge.bin",
@@ -155,14 +159,14 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         name: "Slow connections, 24 MB",
         does: "Gives each connection 200 KB/s.",
         expect: "Is about 16 times as fast as one connection: over 2 MB/s.",
-        ending: { state: "done", file: "Programs/slow-connections.bin", bytes: SIZES.file },
+        ending: { state: "done", file: "Programs/slow-connections.bin", holds: SIZES.file },
       },
       {
         path: "/files/unknown-size.bin",
         name: "Unknown size, 6 MB",
         does: "Does not say how large the file is, and cannot continue one. Takes six seconds.",
         expect: "Downloads without a percentage, and finishes.",
-        ending: { state: "done", file: "Programs/unknown-size.bin", bytes: SIZES.short },
+        ending: { state: "done", file: "Programs/unknown-size.bin", holds: SIZES.short },
       },
       {
         path: "/files/no-resume.bin",
@@ -175,7 +179,7 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         name: "One connection only, 6 MB",
         does: "Answers 503 to a second connection while the first is open.",
         expect: "Finishes over the one connection it gets.",
-        ending: { state: "done", file: "Programs/one-connection.bin", bytes: SIZES.short },
+        ending: { state: "done", file: "Programs/one-connection.bin", holds: SIZES.short },
       },
     ],
   },
@@ -209,7 +213,7 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
       name: file,
       does: "Sends 64 KB.",
       expect: `Lands in ${folder}.`,
-      ending: { state: "done" as const, file: `${folder}/${file}`, bytes: SIZES.small },
+      ending: { state: "done" as const, file: `${folder}/${file}`, holds: SIZES.small },
     })),
   },
   {
@@ -241,14 +245,14 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         name: "Refuses a browser's name",
         does: "Answers 403 to anything that calls itself a browser.",
         expect: "Tries again under its own name, and finishes. The log says so.",
-        ending: { state: "done", file: "Programs/no-browser.bin", bytes: SIZES.small },
+        ending: { state: "done", file: "Programs/no-browser.bin", holds: SIZES.small },
       },
       {
         path: "/access/redirect/3",
         name: "Three redirects, then another host",
         does: "Leads on three times. The file is on another address of this site.",
         expect: "Follows them, and takes the name from the last one.",
-        ending: { state: "done", file: "Programs/redirected.bin", bytes: SIZES.small },
+        ending: { state: "done", file: "Programs/redirected.bin", holds: SIZES.small },
       },
       {
         path: "/access/redirect/loop",
@@ -277,7 +281,7 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         does: "Answers the first request, and 403 from then on.",
         expect:
           "Works when its address is added directly. Fails once anything has looked at it first, as Chrome and the download window do.",
-        ending: { state: "done", file: "Programs/once.bin", bytes: SIZES.small },
+        ending: { state: "done", file: "Programs/once.bin", holds: SIZES.small },
       },
       {
         path: "/access/form",
@@ -325,7 +329,7 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         name: "503 twice, then the file",
         does: "Answers 503 to the first two requests.",
         expect: "Tries again by itself, and finishes.",
-        ending: { state: "done", file: "Programs/busy.bin", bytes: SIZES.small },
+        ending: { state: "done", file: "Programs/busy.bin", holds: SIZES.small },
       },
       {
         path: "/trouble/429/limited.bin?id={id}",
@@ -339,7 +343,7 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         name: "Connections that drop, 6 MB",
         does: "Cuts every connection after 700 KB.",
         expect: "Continues where each one stopped, and finishes.",
-        ending: { state: "done", file: "Programs/drops.bin", bytes: SIZES.short },
+        ending: { state: "done", file: "Programs/drops.bin", holds: SIZES.short },
       },
       {
         path: "/trouble/cut-short/cut-short.bin",
@@ -359,7 +363,7 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         name: "Web page instead of the file",
         does: "Answers a link to a .zip with a page that asks to sign in.",
         expect: "Saves the page as film.zip: it does not look inside files.",
-        ending: { state: "done", file: "Compressed/film.zip" },
+        ending: { state: "done", file: "Compressed/film.zip", holds: SIGN_IN_PAGE },
       },
     ],
   },

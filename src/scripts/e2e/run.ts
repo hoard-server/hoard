@@ -1128,7 +1128,14 @@ const scenario = async (workdir: string, tools: Tools) => {
       for (let tries = 0; tries < 50 && !existsSync(`${series}.en.vtt`); tries += 1) {
         await Bun.sleep(200);
       }
-      if (!existsSync(`${series}.en.vtt`)) fail("the DASH stream saved no subtitles");
+      if ((await Bun.file(`${series}.en.vtt`).text()) !== SUBTITLES) {
+        fail("the DASH stream's subtitles were not saved beside it");
+      }
+      // ffmpeg names a file's streams, and then complains that it was given nothing to do.
+      const about = Bun.spawnSync([tools.media.ffmpeg, "-i", `${series}.mp4`]).stderr.toString();
+      for (const kind of ["Video:", "Audio:"]) {
+        if (!about.includes(kind)) fail(`the DASH stream was saved without ${kind} ${about}`);
+      }
       step("a DASH stream, picture and sound apart, is saved with its subtitles beside it");
 
       // The player is a frame in a frame on another host.

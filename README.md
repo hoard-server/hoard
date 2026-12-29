@@ -451,7 +451,7 @@ videos. The videos need ffmpeg, from `src/scripts/fetch-tools.sh` or the PATH.
 ```sh
 bun run mock                  # only this computer reaches it
 bun run mock --host 0.0.0.0   # other computers and a Hoard in Docker do too
-bun run mock --port 6000      # its videos' other host is on the next port, 6001
+bun run mock --port 5080      # its videos' other host is on the next port, 5081
 ```
 
 Hoard refuses private addresses, so name the host you open the site at in `ALLOWED_HOSTS`: for a

@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { GROUPS, SIZES } from "./cases.ts";
 import { contentOf } from "./content.ts";
 import { addressOf, indexPage } from "./page.ts";
-import { MockSite } from "./site.ts";
+import { MockSite, otherOriginOf } from "./site.ts";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 
@@ -104,6 +104,18 @@ describe("the site", () => {
       fetch(`${other}/stream/master.m3u8`, { headers: { origin } }).then(({ status }) => status);
     expect(await ask(base)).toBe(200);
     expect(await ask(other)).toBe(403);
+  });
+
+  test("knows its other host at any address and port", () => {
+    const other = (address: string, first: number) =>
+      otherOriginOf(new URL(address), [first, first + 1]);
+    expect(other("http://127.0.0.1:5070/x", 5070)).toBe("http://localhost:5071");
+    expect(other("http://localhost:5071/x", 5070)).toBe("http://127.0.0.1:5070");
+    expect(other("http://192.168.1.2:5070/x", 5070)).toBe("http://192.168.1.2:5071");
+    expect(other("http://[::1]:5070/x", 5070)).toBe("http://[::1]:5071");
+    // Browsers leave port 80 out of an address, and out of the Origin header.
+    expect(other("http://127.0.0.1/x", 80)).toBe("http://localhost:81");
+    expect(other("http://localhost:81/x", 80)).toBe("http://127.0.0.1");
   });
 
   test("its page says when there are no videos", () => {

@@ -78,9 +78,11 @@ export const checkCases = async (input: CasesInput): Promise<number> => {
       wrong.push(`${item.path} saved no file`);
       continue;
     }
-    if (ending.state === "done" && ending.bytes !== undefined) {
+    if (ending.state === "done") {
+      const { holds } = ending;
+      const sent = typeof holds === "string" ? Buffer.from(holds) : contentOf(0, holds);
       const bytes = await Bun.file(path).bytes();
-      if (Buffer.compare(bytes, contentOf(0, ending.bytes)) !== 0) {
+      if (Buffer.compare(bytes, sent) !== 0) {
         wrong.push(`${item.path} differs from the site's file (${bytes.length} bytes)`);
       }
     }

@@ -122,20 +122,26 @@ export interface MediaTools {
 }
 
 /**
- * {@link MediaTools} from `.tools/` in the repository or a folder above it (a
- * worktree's tools may be the main checkout's); `null` when one is missing,
- * and that step is skipped.
+ * A program from `.tools/` in the repository or a folder above it (a worktree's
+ * tools may be the main checkout's); `null` when it is in none.
  */
-export const findMediaTools = (): MediaTools | null => {
+const findLocalTool = (path: string): string | null => {
   for (let folder = REPO_ROOT; folder !== dirname(folder); folder = dirname(folder)) {
-    const tools = {
-      ytdlp: join(folder, ".tools/yt-dlp/yt-dlp"),
-      ffmpeg: join(folder, ".tools/ffmpeg/bin/ffmpeg"),
-      qjs: join(folder, ".tools/quickjs/qjs"),
-    };
-    if (Object.values(tools).every((path) => existsSync(path))) return tools;
+    const found = join(folder, ".tools", path);
+    if (existsSync(found)) return found;
   }
   return null;
+};
+
+/** ffmpeg as `fetch-tools.sh` puts it in `.tools/`; `null` when it is not there. */
+export const findFfmpeg = (): string | null => findLocalTool("ffmpeg/bin/ffmpeg");
+
+/** All of {@link MediaTools}; `null` when one is missing, and that step is skipped. */
+export const findMediaTools = (): MediaTools | null => {
+  const ytdlp = findLocalTool("yt-dlp/yt-dlp");
+  const ffmpeg = findFfmpeg();
+  const qjs = findLocalTool("quickjs/qjs");
+  return ytdlp && ffmpeg && qjs ? { ytdlp, ffmpeg, qjs } : null;
 };
 
 /**

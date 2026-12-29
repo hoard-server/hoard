@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
-import { GROUPS, KINDS, NAMES, SIZES } from "./cases.ts";
+import { GROUPS, KINDS, NAMES, SIGN_IN_PAGE, SIZES } from "./cases.ts";
 import { contentOf } from "./content.ts";
 import { SUBTITLES } from "./media.ts";
 import { indexPage } from "./page.ts";
@@ -70,6 +70,21 @@ const html = (response: ServerResponse, body: string, headers: Record<string, st
 const leadTo = (response: ServerResponse, location: string, status = 302): void =>
   text(response, status, "", { location });
 
+/**
+ * The origin on the other of two ports, seen from `url`, as browsers write it.
+ * On this computer it has another host name too; a network address has only
+ * the other port.
+ */
+export const otherOriginOf = (url: URL, [first, second]: readonly [number, number]): string => {
+  const twins: Readonly<Record<string, string>> = {
+    "127.0.0.1": "localhost",
+    localhost: "127.0.0.1",
+  };
+  // An address leaves the usual port out.
+  const port = Number(url.port || 80) === first ? second : first;
+  return new URL(`http://${twins[url.hostname] ?? url.hostname}:${port}`).origin;
+};
+
 /** A page that loads what a player would, then says so with `data-loaded`. */
 const playerPage = (title: string, other: string, files: ReadonlyArray<string>): string =>
   `<!doctype html><html lang="en"><head><title>${title}</title></head><body><h1>${title}</h1><script type="module">
@@ -135,17 +150,9 @@ export class MockSite {
     );
   }
 
-  /**
-   * The site's other origin, seen from `url`. On this computer it has another
-   * host name too; a network address has only the other port.
-   */
+  /** The site's other origin, seen from `url`. */
   private otherOrigin(url: URL): string {
-    const twins: Readonly<Record<string, string>> = {
-      "127.0.0.1": "localhost",
-      localhost: "127.0.0.1",
-    };
-    const port = Number(url.port) === this.ports[0] ? this.ports[1] : this.ports[0];
-    return `http://${twins[url.hostname] ?? url.hostname}:${port}`;
+    return otherOriginOf(url, this.ports);
   }
 
   /** How many requests there were for `key` before this one. */
@@ -424,14 +431,7 @@ export class MockSite {
         "/trouble/stalls/stalls.bin",
         file({ size: SIZES.short, stop: { after: 1024 * 1024, how: "silent" } }),
       ],
-      [
-        "/trouble/web-page/film.zip",
-        (_, response) =>
-          html(
-            response,
-            '<!doctype html><html lang="en"><title>Sign in</title>Sign in first.</html>',
-          ),
-      ],
+      ["/trouble/web-page/film.zip", (_, response) => html(response, SIGN_IN_PAGE)],
       ...(this.options.media === undefined ? [] : this.mediaRoutes()),
     ]);
   }

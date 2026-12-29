@@ -10,7 +10,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { findMediaTools } from "../e2e/harness.ts";
+import { findFfmpeg } from "../e2e/harness.ts";
 import { makeMedia } from "./media.ts";
 import { MockSite } from "./site.ts";
 
@@ -28,11 +28,20 @@ if (!Number.isInteger(port) || port < 1 || port > 65_534) {
 
 const folder = mkdtempSync(join(tmpdir(), "hoard-mock-"));
 process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit());
+const stopping = new AbortController();
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => stopping.abort());
 
-const ffmpeg = findMediaTools()?.ffmpeg ?? Bun.which("ffmpeg");
-if (ffmpeg) await makeMedia(ffmpeg, folder);
-else console.log("No ffmpeg found, so there are no videos. Run src/scripts/fetch-tools.sh for it.");
+const ffmpeg = findFfmpeg() ?? Bun.which("ffmpeg");
+if (ffmpeg) {
+  await makeMedia(ffmpeg, folder, stopping.signal).catch((error: unknown) => {
+    if (!stopping.signal.aborted) throw error;
+  });
+} else {
+  console.log("No ffmpeg found, so there are no videos. Run src/scripts/fetch-tools.sh for it.");
+}
+
+if (stopping.signal.aborted) process.exit();
+stopping.signal.addEventListener("abort", () => process.exit());
 
 const site = new MockSite({
   host: values.host,
@@ -50,7 +59,9 @@ const hosts = everywhere
       .map(({ address }) => address)
   : [values.host];
 console.log("\nMock site for Hoard:");
-for (const host of hosts) console.log(`  http://${host}:${port}`);
+for (const host of hosts) {
+  console.log(`  http://${host.includes(":") ? `[${host}]` : host}:${port}`);
+}
 console.log(
   "\nHoard refuses private addresses unless ALLOWED_HOSTS names them. To use this site, set",
 );
