@@ -1,7 +1,8 @@
 import { createServer, type IncomingHttpHeaders, type RequestListener } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { createServer as createTcpServer } from "node:net";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 /** A program for the tests that run the real tools: `.tools/` in this folder or one above, else the `PATH`'s. */
@@ -23,6 +24,22 @@ export const MEDIA_TOOLS = {
   FFPROBE: ffmpegPath === null ? null : join(dirname(ffmpegPath), "ffprobe"),
   REAL: findTool("yt-dlp/yt-dlp", "yt-dlp") !== null && ffmpegPath !== null,
 } as const;
+
+/** The files `openPrivateFile` makes, by name; each is deleted at once. */
+const privateFiles = (): ReadonlyArray<string> =>
+  readdirSync(tmpdir()).filter((name) => /^hoard-[0-9a-f-]{36}$/.test(name));
+
+/**
+ * Private files, such as one of cookies, that were left behind. Other test
+ * files run at the same time and make their own, there for an instant: only
+ * one that is still there a moment later counts.
+ */
+export const leftPrivateFiles = async (): Promise<ReadonlyArray<string>> => {
+  const before = privateFiles();
+  await Bun.sleep(50);
+  const now = privateFiles();
+  return before.filter((name) => now.includes(name));
+};
 
 /** One request the fixture received. */
 export interface SeenRequest {

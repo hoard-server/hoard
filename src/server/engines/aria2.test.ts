@@ -35,7 +35,7 @@ import {
   request,
   startJobs,
 } from "../jobs/testKit.testing.ts";
-import { content, startFixture, startTrap } from "./fixture.testing.ts";
+import { content, leftPrivateFiles, startFixture, startTrap } from "./fixture.testing.ts";
 
 setDefaultTimeout(60_000);
 
@@ -78,11 +78,6 @@ const aria2Processes = () =>
         return [];
       }
     });
-
-const cookieFiles = () =>
-  readdirSync(tmpdir()).filter((name) =>
-    /^hoard-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(name),
-  );
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -348,7 +343,7 @@ describe("cookies", () => {
     expect(others).toEqual([]);
     expect(running?.command).not.toMatch(/cookie-secret|url-token|referer-token/);
     expect(running?.environment).not.toContain(SECRET);
-    expect(cookieFiles()).toEqual([]);
+    expect(await leftPrivateFiles()).toEqual([]);
     await jobs.run((service) => service.remove(job.id, { deleteFile: false }));
   });
 });
@@ -686,7 +681,7 @@ describe("pause, restart and remove", () => {
 });
 
 describe("leftovers", () => {
-  test("no cookie file stays in the temporary folder", () => {
-    expect(cookieFiles()).toEqual([]);
+  test("no cookie file stays in the temporary folder", async () => {
+    expect(await leftPrivateFiles()).toEqual([]);
   });
 });
