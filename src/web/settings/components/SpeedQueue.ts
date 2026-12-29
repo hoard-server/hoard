@@ -7,7 +7,7 @@ import type { ServerSettings, SettingsChange } from "../../../domain/Settings.ts
 import { Notice } from "../../../ui/Notice.ts";
 import { plural } from "../../downloads/list.ts";
 import { isSignedOut } from "../../shared/request.ts";
-import { panel, settingsLink, topBar, viewHeader } from "../../shell/Panel.ts";
+import { pageHeader, panel } from "../../shell/Panel.ts";
 import { ApplySettings, SaveSettings } from "../commands.ts";
 import { GetSettings } from "../queries/GetSettings.ts";
 import { SettingsApi } from "../services/SettingsApi.ts";
@@ -233,14 +233,15 @@ export const SpeedQueueNoDeps = Html.component({
       );
     return panel(
       h,
-      topBar(h, SettingsMessage.ClickedOpenNavigation(), settingsLink(h)),
-      viewHeader(
-        h,
-        "Speed & queue",
-        saved === undefined || atOnce === undefined
-          ? "Loading…"
-          : `Each download: ${formatLimit(saved)} · ${atOnce} at once`,
-      ),
+      pageHeader(h, {
+        openNavigation: SettingsMessage.ClickedOpenNavigation(),
+        back: "settings",
+        title: "Speed & queue",
+        summary:
+          saved === undefined || atOnce === undefined
+            ? "Loading…"
+            : `Each download: ${formatLimit(saved)} · ${atOnce} at once`,
+      }),
       h.div
         .class("list-scroller")
         .attrs({ role: "region", "aria-label": "Speed & queue", tabindex: "0" })

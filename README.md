@@ -2,6 +2,12 @@
 
 Self-hosted download manager (tentative name).
 
+To use it, run the Docker image [`deckyfx/hoard`](https://hub.docker.com/r/deckyfx/hoard), as
+[deploy/README.md](deploy/README.md) says. For the Chrome extension, download
+`hoard-extension-<version>.zip` from the [releases](https://github.com/hoard-server/hoard/releases),
+unpack it, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick
+the folder. The rest of this page is for working on Hoard and for the details of what it does.
+
 Needs Bun 1.5.0 or newer: `bun check`, `bun lint` and `bun fmt` are built in.
 Hoard has no TLS of its own. Beyond this machine, put it behind an HTTPS proxy.
 
@@ -461,6 +467,21 @@ container itself, so open the site at the computer's network address and name th
 The site is for development only. It is in neither the executable, the extension nor the Docker
 image, and a test fails if one of them ever includes it. The end-to-end test downloads from it, so
 a case whose result changes must be changed in `src/scripts/mock/cases.ts` too.
+
+## Releases
+
+A release is made by pushing a tag. Set `version` in `package.json`, merge that to main, and then:
+
+```sh
+git switch main && git pull
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Publishing a release with a new tag on GitHub's page does the same. GitHub then checks that the tag
+is on main and has the version of `package.json`, runs every check, builds and tests the image for
+amd64 and arm64, publishes it as `deckyfx/hoard:<version>` and `latest`, and puts the extension in
+the release. A merge alone publishes nothing. When a run fails, start it again. The repository needs
+the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (`.github/workflows/release.yml`).
 
 ## License
 

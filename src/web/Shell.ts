@@ -33,7 +33,7 @@ import { pushSample } from "./shared/Sparkline.ts";
 import type { ApiError } from "../domain/ApiError.ts";
 import { Notice } from "../ui/Notice.ts";
 import { FOCUS } from "../ui/tokens.ts";
-import { panel, PHONE, topBar, viewHeader } from "./shell/Panel.ts";
+import { PHONE, pageHeader, panel } from "./shell/Panel.ts";
 import { ListLayout } from "./downloads/listLayout.ts";
 import { DEFAULT_PREFS, DetailsLayout, Prefs, SavePrefs, Theme } from "./shell/Preferences.ts";
 import { downloadSections, inSettings, settingsSections } from "./shell/Nav.ts";
@@ -159,8 +159,11 @@ const lostSession = (result: AsyncResult.AsyncResult<unknown, ApiError>) =>
 const notFound = (h: H) =>
   panel(
     h,
-    topBar(h, ShellMessage.OpenedDrawer()),
-    viewHeader(h, "Page not found", "This address shows nothing."),
+    pageHeader(h, {
+      openNavigation: ShellMessage.OpenedDrawer(),
+      title: "Page not found",
+      summary: "This address shows nothing.",
+    }),
     h.div
       .class("px-6 py-4")
       .children(

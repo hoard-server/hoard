@@ -6,8 +6,8 @@ Hoard ships as a Docker image only: one compiled executable plus the programs it
 ## Start
 
 ```sh
-docker build -t hoard:latest .          # from the repository root
-cd deploy
+mkdir hoard && cd hoard
+curl -fsSLO https://raw.githubusercontent.com/hoard-server/hoard/main/deploy/compose.yaml
 docker compose up -d
 docker compose logs hoard               # prints the setup key
 ```
@@ -28,14 +28,29 @@ its protection: a wrong key is refused at once, and there is deliberately no
 back-off on it, so nobody without the key can ever delay the person who has it.
 
 An optional `.env` beside `compose.yaml` changes the port (`HOARD_PORT`) and the
-hosts that may be private (`ALLOWED_HOSTS`); copy `.env.example` and uncomment
-what you need. Hoard starts without it. How many downloads run at once is set in
+hosts that may be private (`ALLOWED_HOSTS`). Start from the example, uncomment
+what you need, and run `docker compose up -d` again:
+
+```sh
+curl -fsSL -o .env https://raw.githubusercontent.com/hoard-server/hoard/main/deploy/.env.example
+```
+
+Hoard starts without it. How many downloads run at once is set in
 the dashboard, under **Settings → Speed & queue**.
 
-`build: ..` in `compose.yaml` builds from the repository root, so it works only inside the
-repository. On another machine, copy the whole repository there, or load a prebuilt image on
-it (`docker save` and `docker load`), name it with `HOARD_IMAGE` and copy `compose.yaml`
-alone: an image that is already there is used and nothing is built. Then run the same commands.
+The image is [`deckyfx/hoard`](https://hub.docker.com/r/deckyfx/hoard) on Docker Hub, for amd64 and
+arm64. `latest` is the newest release. To stay on one version, name it in `.env`:
+`HOARD_IMAGE=deckyfx/hoard:0.1.0`. To update:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+Each [release](https://github.com/hoard-server/hoard/releases) also has the Chrome extension of the
+same version, as a zip to unpack and load.
+
+To run your own build instead, work inside the repository: `cd deploy && docker compose build`,
+then `docker compose up -d`.
 
 ### The secret
 

@@ -16,7 +16,7 @@ import { GetSettings } from "../../settings/queries/GetSettings.ts";
 import { SettingsApi } from "../../settings/services/SettingsApi.ts";
 import { waiting } from "../../shared/parts.ts";
 import { isSignedOut } from "../../shared/request.ts";
-import { panel, settingsLink, topBar, viewHeader } from "../../shell/Panel.ts";
+import { pageHeader, panel } from "../../shell/Panel.ts";
 import { DeleteCategory, SaveCategory } from "../commands.ts";
 import { draftOf, fieldsOf, NEW_DRAFT, problemOf } from "../draft.ts";
 import { categoriesOf, ListCategories } from "../queries/ListCategories.ts";
@@ -207,26 +207,25 @@ export const CategoriesPageNoDeps = Html.component({
     const deleting = categories?.find(({ id }) => id === model.deleting) ?? null;
     return panel(
       h,
-      topBar(
-        h,
-        CategoriesMessage.ClickedOpenNavigation(),
-        settingsLink(h),
-        button(h, {
-          kind: "icon-text",
-          tone: "primary",
-          label: "New category",
-          icon: "add",
-          attrs: { "aria-haspopup": "dialog" },
-          onClick: CategoriesMessage.ClickedNew(),
-        }),
-      ),
-      viewHeader(
-        h,
-        "Categories",
-        categories === null
-          ? "Loading…"
-          : `${categories.length} categories. A download's category comes from its file's extension.`,
-      ),
+      pageHeader(h, {
+        openNavigation: CategoriesMessage.ClickedOpenNavigation(),
+        back: "settings",
+        title: "Categories",
+        summary:
+          categories === null
+            ? "Loading…"
+            : `${categories.length} categories. A download's category comes from its file's extension.`,
+        actions: [
+          button(h, {
+            kind: "icon-text",
+            tone: "primary",
+            label: "New category",
+            icon: "add",
+            attrs: { "aria-haspopup": "dialog" },
+            onClick: CategoriesMessage.ClickedNew(),
+          }),
+        ],
+      }),
       h.div
         .class("list-scroller")
         .attrs({ role: "region", "aria-label": "Categories", tabindex: "0" })

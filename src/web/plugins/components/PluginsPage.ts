@@ -9,11 +9,11 @@ import type { InstalledPlugin } from "../../../domain/Plugin.ts";
 import { button, buttonClass } from "../../../ui/IconButton.ts";
 import { icon } from "../../../ui/icons.ts";
 import { liveRegion, Notice } from "../../../ui/Notice.ts";
-import { CARD, FOCUS, HINT } from "../../../ui/tokens.ts";
+import { CARD, HINT } from "../../../ui/tokens.ts";
 import { AppRoute } from "../../routes.ts";
 import { waiting } from "../../shared/parts.ts";
 import { isSignedOut } from "../../shared/request.ts";
-import { panel, settingsLink, topBar, viewHeader } from "../../shell/Panel.ts";
+import { pageHeader, panel } from "../../shell/Panel.ts";
 import {
   InstallPlugin,
   ReadPlugin,
@@ -353,43 +353,32 @@ export const PluginsPageNoDeps = Html.component({
 
     return panel(
       h,
-      topBar(
-        h,
-        PluginsMessage.ClickedOpenNavigation(),
-        details
-          ? h.a
-              .class(
-                `inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-700 dark:text-slate-200 pointer-coarse:min-h-11 ${FOCUS}`,
-              )
-              .attr("href", AppRoute.Plugins.href())
-              .children(icon(h, "back", { size: "size-4" }), "All plugins")
-          : settingsLink(h),
-      ),
-      market
-        ? viewHeader(
-            h,
-            "Plugin market",
-            null,
-            button(h, {
-              kind: "icon-text",
-              key: "custom-install",
-              label: "Custom install",
-              icon: "link",
-              disabled: busy,
-              onClick: PluginsMessage.ClickedCustomInstall(),
-            }),
-            button(h, {
-              kind: "icon",
-              key: "refresh-market",
-              label: "Refresh the list",
-              icon: "refresh",
-              busy: h.isRunning(RefreshMarket),
-              onClick: PluginsMessage.ClickedRefresh(),
-            }),
-          )
-        : details
-          ? viewHeader(h, shown?.name ?? "Plugin", shown?.description ?? null)
-          : viewHeader(h, "Plugins", null),
+      pageHeader(h, {
+        openNavigation: PluginsMessage.ClickedOpenNavigation(),
+        back: details ? { href: AppRoute.Plugins.href(), label: "All plugins" } : "settings",
+        title: market ? "Plugin market" : details ? (shown?.name ?? "Plugin") : "Plugins",
+        summary: details ? (shown?.description ?? null) : null,
+        actions: market
+          ? [
+              button(h, {
+                kind: "icon-text",
+                key: "custom-install",
+                label: "Custom install",
+                icon: "link",
+                disabled: busy,
+                onClick: PluginsMessage.ClickedCustomInstall(),
+              }),
+              button(h, {
+                kind: "icon",
+                key: "refresh-market",
+                label: "Refresh the list",
+                icon: "refresh",
+                busy: h.isRunning(RefreshMarket),
+                onClick: PluginsMessage.ClickedRefresh(),
+              }),
+            ]
+          : [],
+      }),
       h.div
         .class("list-scroller")
         .attrs({
