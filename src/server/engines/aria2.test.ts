@@ -227,6 +227,20 @@ describe("aria2 downloads", () => {
     expect(log.filter(({ text }) => text.startsWith("Too many requests")).length).toBe(3);
   });
 
+  test("keeps what arrived before such an answer", async () => {
+    const { start, file } = setup();
+    const jobs = start();
+    const job = await download(jobs, url("/file/half.bin?size=900000&half=1&busy=1"));
+
+    expect(job).toMatchObject({ state: "done", error: null });
+    expect(Bun.hash(file("half.bin"))).toBe(Bun.hash(content(900_000)));
+    const log = await jobs.run((service) => service.log(job.id));
+    expect(log.filter(({ text }) => text.startsWith("Too many requests")).length).toBe(1);
+    // The half, the refusal, and the rest.
+    const asked = fixture.seen.filter(({ path }) => path === "/file/half.bin");
+    expect(asked.at(-1)?.headers.range).toMatch(/^bytes=[1-9]\d*-/);
+  });
+
   test("can be paused and resumed while it waits for such a site", async () => {
     const jobs = setup({ retryWaitSeconds: 30 }).start();
     const created = await jobs.run((service) =>

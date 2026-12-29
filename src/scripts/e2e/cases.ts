@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 
+import { sanitizeFileName, SHORT_NAME_BYTES } from "../../server/jobs/fileName.ts";
 import { GROUPS } from "../mock/cases.ts";
 import { contentOf } from "../mock/content.ts";
 import { addressOf } from "../mock/page.ts";
@@ -28,6 +29,28 @@ export interface CasesInput {
   readonly siteUrl: string;
   readonly downloads: string;
 }
+
+/**
+ * The name a file gets on this disk. The page's names are for one that takes
+ * 255 bytes; some, such as an encrypted home folder, take less, and there
+ * Hoard shortens a name further.
+ */
+const nameOn = async (downloads: string): Promise<(file: string) => string> => {
+  // As long as Hoard's longest name with the ending of aria2's own file beside it.
+  const probe = join(downloads, "x".repeat(200 + ".aria2".length));
+  const takesLong = await writeFile(probe, "").then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENAMETOOLONG") return false;
+      throw error;
+    },
+  );
+  await rm(probe, { force: true }).catch(() => undefined);
+  return (file) =>
+    takesLong
+      ? file
+      : join(dirname(file), sanitizeFileName(basename(file), SHORT_NAME_BYTES) ?? "");
+};
 
 /**
  * Downloads every case of the mock site that says how it ends, by its plain
@@ -65,12 +88,13 @@ export const checkCases = async (input: CasesInput): Promise<number> => {
     if (added.every(({ id }) => isOver(jobs.get(id)))) break;
   }
 
+  const named = await nameOn(downloads);
   const wrong: string[] = [];
   for (const { item, ending, id } of added) {
     const job = jobs.get(id);
     const saved = job?.state === "done" ? join(job.folder, job.fileName ?? "") : null;
     const found = saved ?? `${job?.state}: ${job?.error}`;
-    const expected = ending.state === "done" ? ending.file : `failed: ${ending.error}`;
+    const expected = ending.state === "done" ? named(ending.file) : `failed: ${ending.error}`;
     if (found !== expected) wrong.push(`${item.path} ended as "${found}", not "${expected}"`);
     if (saved === null) continue;
     const path = join(downloads, saved);
