@@ -205,11 +205,11 @@ describe("aria2 downloads", () => {
     const job = await download(setup().start(), url("/status/403"), { userAgent: "Mozilla/5.0" });
 
     expect(job).toMatchObject({ state: "failed", error: "The server answered with an error" });
-    // Named, so that a request too many says where it came from.
-    const asked = fixture.seen.map(({ path, headers }) => `${path} ${headers["user-agent"]}`);
-    expect(asked).toEqual([
-      "/status/403 Mozilla/5.0",
-      expect.stringMatching(/^\/status\/403 aria2\//),
+    // Only this address: a late connection of the test before may arrive during this one.
+    const asked = fixture.seen.filter(({ path }) => path === "/status/403");
+    expect(asked.map(({ headers }) => headers["user-agent"])).toEqual([
+      "Mozilla/5.0",
+      expect.stringMatching(/^aria2\//),
     ]);
   });
 

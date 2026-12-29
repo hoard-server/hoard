@@ -31,7 +31,7 @@ Phase 1 ships only as a Docker image.
 
 - `bun check` type checks; `bun run typecheck:effect` adds the Effect diagnostics
 - `bun lint` and `bun fmt`; settings are in `bunfig.toml`. Do not add other linters or formatters
-- `bun test`
+- `bun run test` runs every test, four files at a time; `bun test <path>` runs some. GitHub runs every check on each pull request (`.github/workflows/checks.yml`)
 - `bun run build` writes `dist/hoard`
 - `src/scripts/fetch-aria2.sh` puts `aria2c` in `.tools/` without installing it
 - `bun run dev`: the owner runs this; do not start the server unasked

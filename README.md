@@ -13,7 +13,7 @@ bun run dev      # http://127.0.0.1:3000; the setup key is in its log and in dat
 bun check
 bun lint
 bun fmt
-bun test
+bun run test
 bun run build    # ./dist/hoard
 ```
 
