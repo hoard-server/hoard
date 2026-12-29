@@ -40,7 +40,7 @@
     "drizzle-orm": "^0.45.4",
     "effect": "4.2.1",
     "elysia": "^1.4.34",
-    "lucide": "^1.94.0"
+    "lucide": "^1.96.0"
   },
   "devDependencies": {
     "@effect/tsgo": "^0.79.0",
