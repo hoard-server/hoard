@@ -92,9 +92,12 @@ export const NAMES: ReadonlyArray<{
   {
     title: "Three hundred characters",
     header: `attachment; filename="${"long-".repeat(59)}name.bin"`,
-    expect:
-      "Fails when only the address is added: aria2 takes no name over 255 bytes. Given a shorter name, it works.",
-    ending: { state: "failed", error: "aria2 failed with status 16" },
+    expect: "Shortens the name to 200 bytes, and keeps its ending.",
+    ending: {
+      state: "done",
+      file: `Programs/${"long-".repeat(39)}l.bin`,
+      holds: SIZES.small,
+    },
   },
   {
     title: "No ending",
@@ -335,8 +338,8 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         path: "/trouble/429/limited.bin?id={id}",
         name: "429, too many requests, then the file",
         does: "Answers 429 to the first two requests, and asks to wait three seconds.",
-        expect: "Fails at once: it does not wait and try again.",
-        ending: { state: "failed", error: "The server answered with an error" },
+        expect: "Waits five seconds, then ten, and finishes. The log says so.",
+        ending: { state: "done", file: "Programs/limited.bin", holds: SIZES.small },
       },
       {
         path: "/trouble/drops/drops.bin",
@@ -349,8 +352,11 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         path: "/trouble/cut-short/cut-short.bin",
         name: "Always cut short, 6 MB",
         does: "Stops halfway every time, and cannot continue.",
-        expect: "Starts over once, and then fails.",
-        ending: { state: "failed", error: "aria2 failed with status 8" },
+        expect: "Starts over once, and then fails and says why.",
+        ending: {
+          state: "failed",
+          error: "The connection broke, and the server can't continue a partial file",
+        },
       },
       {
         path: "/trouble/stalls/stalls.bin",
