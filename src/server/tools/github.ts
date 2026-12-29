@@ -4,6 +4,7 @@
  */
 import { Option, Schema } from "effect";
 
+import { fileSink } from "./fileSink.ts";
 import type { Arch, Updater } from "./specs.ts";
 
 /** The most a checksum file may hold. */
@@ -312,7 +313,7 @@ export class GitHub {
       throw new UpdateProblem(`${file.name} is larger than Hoard accepts.`);
     }
     const hasher = new Bun.CryptoHasher("sha256");
-    const sink = Bun.file(path).writer();
+    const sink = await fileSink(path);
     let size = 0;
     try {
       const reader = bodyOf(response);

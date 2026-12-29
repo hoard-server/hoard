@@ -36,7 +36,7 @@ import {
 } from "../jobs/testKit.testing.ts";
 import type { EngineRequest } from "../ports/DownloadEngine.ts";
 import type { ToolPaths } from "../ports/ToolPaths.ts";
-import { findTool, MEDIA_TOOLS } from "./fixture.testing.ts";
+import { findTool, leftPrivateFiles, MEDIA_TOOLS } from "./fixture.testing.ts";
 import {
   configFile,
   errorReason,
@@ -750,7 +750,7 @@ describe.skipIf(!REAL)("yt-dlp downloads", () => {
     });
     expect(job.state).toBe("done");
     expect(seen.every((request) => request.cookie === "sid=letmein")).toBe(true);
-    expect(readdirSync(tmpdir()).filter((name) => /^hoard-[0-9a-f-]{36}$/.test(name))).toEqual([]);
+    expect(await leftPrivateFiles()).toEqual([]);
   });
 
   test("a site that asks to slow down is given time, and the stream goes on", async () => {

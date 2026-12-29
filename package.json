@@ -25,7 +25,7 @@
     "dev": "bun --hot src/server/index.ts",
     "typecheck": "bun check",
     "typecheck:effect": "tsc --noEmit",
-    "test": "bun test",
+    "test": "bun test --parallel=4",
     "build": "bun run typecheck && bun run build.ts",
     "prepare": "effect-tsgo patch --typescript --no-oxlint",
     "db:generate": "drizzle-kit generate && bun src/server/db/embed-migrations.ts",

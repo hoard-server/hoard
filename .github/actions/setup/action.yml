@@ -1,0 +1,47 @@
+name: Set up Hoard
+description: Installs Bun and the packages and, when asked, the programs Hoard runs (aria2, yt-dlp, ffmpeg, QuickJS).
+
+inputs:
+  tools:
+    description: "`true` to have aria2, yt-dlp, ffmpeg and QuickJS as well."
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # The Dockerfile names the Bun that Hoard ships on: the checks run on the same one.
+    - id: bun
+      shell: bash
+      run: echo "version=$(sed -n 's/^ARG BUN_VERSION=//p' Dockerfile)" >> "$GITHUB_OUTPUT"
+
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ steps.bun.outputs.version }}
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+        restore-keys: bun-${{ runner.os }}-
+
+    - shell: bash
+      run: bun install --frozen-lockfile
+
+    # Pinned, with their SHA-256, in the Dockerfile.
+    - if: inputs.tools == 'true'
+      id: tools
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .tools
+        key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'src/scripts/fetch-tools.sh') }}
+
+    - if: inputs.tools == 'true' && steps.tools.outputs.cache-hit != 'true'
+      shell: bash
+      run: src/scripts/fetch-tools.sh ytdlp ffmpeg quickjs
+
+    - if: inputs.tools == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends aria2
+        echo "ARIA2C_PATH=$(command -v aria2c)" >> "$GITHUB_ENV"

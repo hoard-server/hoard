@@ -1,0 +1,116 @@
+# Every check, on every pull request and on main. Nothing is published here.
+# Actions are pinned to commits, with their version beside them: a tag can be moved to other code.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: Types, lint and format
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun check
+      - if: "!cancelled()"
+        run: bun run typecheck:effect
+      - if: "!cancelled()"
+        run: bun lint --max-warnings=0
+      - if: "!cancelled()"
+        run: bun fmt --check
+      # Generated: a stale copy would leave a migration out of the program.
+      - name: The embedded migrations are current
+        if: "!cancelled()"
+        run: |
+          bun src/server/db/embed-migrations.ts
+          git diff --exit-code -- src/server/db/embedded-migrations.ts
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tools: "true"
+      - run: bun run test 2>&1 | tee "$RUNNER_TEMP/tests.log"
+        shell: bash # with pipefail, so a failed test fails the step
+      # A test that needs a program is skipped without it. Here every program is there.
+      - name: No test was skipped
+        run: |
+          if grep -E '^ *[1-9][0-9]* skip' "$RUNNER_TEMP/tests.log"; then
+            echo "::error::Some tests were skipped: a program they need was not found."
+            exit 1
+          fi
+
+  e2e:
+    name: End to end in Chromium
+    # Not ubuntu-latest, which is 26.04: playwright-core 1.58 has no Chromium for it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tools: "true"
+      - run: bunx playwright-core install --with-deps --no-shell chromium
+      - run: bun run e2e --build 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+        shell: bash
+      - name: No step was skipped
+        run: |
+          if grep "skipped the" "$RUNNER_TEMP/e2e.log"; then
+            echo "::error::A step was skipped: a program it needs was not found."
+            exit 1
+          fi
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose -f deploy/compose.yaml config --quiet
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: hoard:checks
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # Built is not enough: it must start, and say the version of package.json.
+      - name: The image starts and is healthy
+        run: |
+          docker run -d --name hoard -p 127.0.0.1:3000:3000 hoard:checks
+          for _ in $(seq 60); do
+            state="$(docker inspect -f '{{.State.Health.Status}}' hoard)"
+            [ "$state" = healthy ] && break
+            sleep 1
+          done
+          docker logs hoard
+          expected="$(jq -r .version package.json)"
+          actual="$(curl -fsS http://127.0.0.1:3000/api/health | jq -r .version)"
+          echo "state=$state package.json=$expected image=$actual"
+          test "$state" = healthy
+          test "$expected" = "$actual"

@@ -25,6 +25,7 @@ import { join } from "node:path";
 
 import { assertInside, readTar, type Sink, zipEntries } from "./archive.ts";
 import { checkCompanions } from "./companions.ts";
+import { fileSink } from "./fileSink.ts";
 import { type FoundRelease, type GitHub, sumFor, UpdateProblem } from "./github.ts";
 import { CURRENT, type ToolManifest } from "./paths.ts";
 import type { ToolSpec } from "./specs.ts";
@@ -149,12 +150,12 @@ export const pruneUpdates = (spec: ToolSpec, toolsDir: string): void => {
 };
 
 /** A sink that writes a file, made executable once written. */
-const fileSink = (path: string): Sink => {
-  const writer = Bun.file(path).writer();
+const programSink = async (path: string): Promise<Sink> => {
+  const file = await fileSink(path);
   return {
-    write: (chunk) => writer.write(chunk),
+    write: (chunk) => file.write(chunk),
     end: async () => {
-      await writer.end();
+      await file.end();
       chmodSync(path, 0o755);
     },
   };
@@ -200,13 +201,13 @@ export const unpackFfmpeg = async (archive: string, out: string, top: string): P
             throw new UpdateProblem(`The archive's ${inner} is not a plain file.`);
           }
           programs.add(inner);
-          return fileSink(join(out, inner));
+          return programSink(join(out, inner));
         }
         const name = inner.startsWith("lib/") ? inner.slice(4) : null;
         if (name === null || name.includes("/") || !LIBRARY.test(name)) return null;
         if (entry.type === "file") {
           libraries.add(name);
-          return fileSink(join(out, "lib", name));
+          return programSink(join(out, "lib", name));
         }
         if (
           entry.type === "symlink" &&
