@@ -1,4 +1,4 @@
-# Every check, on every pull request and on main. Nothing is published here.
+# Every check, on every pull request and on main, and before a release. Nothing is published here.
 # Actions are pinned to commits, with their version beside them: a tag can be moved to other code.
 name: Checks
 
@@ -6,12 +6,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
+  # A release runs these too, under its own name: neither may cancel the other.
+  group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -82,8 +84,14 @@ jobs:
           fi
 
   image:
-    name: Docker image
-    runs-on: ubuntu-latest
+    name: Docker image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,20 +105,7 @@ jobs:
           load: true
           push: false
           tags: hoard:checks
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=image-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
       # Built is not enough: it must start, and say the version of package.json.
-      - name: The image starts and is healthy
-        run: |
-          docker run -d --name hoard -p 127.0.0.1:3000:3000 hoard:checks
-          for _ in $(seq 60); do
-            state="$(docker inspect -f '{{.State.Health.Status}}' hoard)"
-            [ "$state" = healthy ] && break
-            sleep 1
-          done
-          docker logs hoard
-          expected="$(jq -r .version package.json)"
-          actual="$(curl -fsS http://127.0.0.1:3000/api/health | jq -r .version)"
-          echo "state=$state package.json=$expected image=$actual"
-          test "$state" = healthy
-          test "$expected" = "$actual"
+      - run: src/scripts/check-image.sh hoard:checks "$(jq -r .version package.json)"

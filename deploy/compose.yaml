@@ -2,7 +2,8 @@
 # An optional .env beside this file changes settings; see .env.example.
 services:
   hoard:
-    image: ${HOARD_IMAGE:-hoard:latest}
+    image: ${HOARD_IMAGE:-deckyfx/hoard:latest}
+    # Only used inside the repository: `docker compose build` makes the image from its source.
     build: ..
     user: "1000:1000"
     restart: unless-stopped
