@@ -12,10 +12,12 @@ on:
 permissions:
   contents: read
 
-# One at a time, so `latest` ends as the last one.
+# One at a time and in order, so `latest` ends as the last one. The others wait: without `queue`, a
+# third tag would cancel the second.
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 env:
   IMAGE: deckyfx/hoard

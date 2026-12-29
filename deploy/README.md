@@ -28,8 +28,14 @@ its protection: a wrong key is refused at once, and there is deliberately no
 back-off on it, so nobody without the key can ever delay the person who has it.
 
 An optional `.env` beside `compose.yaml` changes the port (`HOARD_PORT`) and the
-hosts that may be private (`ALLOWED_HOSTS`); copy `.env.example` and uncomment
-what you need. Hoard starts without it. How many downloads run at once is set in
+hosts that may be private (`ALLOWED_HOSTS`). Start from the example, uncomment
+what you need, and run `docker compose up -d` again:
+
+```sh
+curl -fsSL -o .env https://raw.githubusercontent.com/hoard-server/hoard/main/deploy/.env.example
+```
+
+Hoard starts without it. How many downloads run at once is set in
 the dashboard, under **Settings → Speed & queue**.
 
 The image is [`deckyfx/hoard`](https://hub.docker.com/r/deckyfx/hoard) on Docker Hub, for amd64 and
