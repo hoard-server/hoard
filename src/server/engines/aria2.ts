@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { Effect, Layer, Queue, Stream } from "effect";
 
-import { sanitizeFileName } from "../jobs/fileName.ts";
+import { sanitizeFileName, SHORT_NAME_BYTES } from "../jobs/fileName.ts";
 import { HostGuard } from "../jobs/hostGuard.ts";
 import {
   DownloadEngine,
@@ -29,7 +29,7 @@ import {
 /** Settings of the aria2 engine. */
 export interface Aria2Options {
   readonly aria2cPath: string;
-  /** Pause between aria2's own retries. */
+  /** Pause between retries, aria2's own and those after "too many requests". */
   readonly retryWaitSeconds?: number;
 }
 
@@ -42,13 +42,30 @@ const EXIT_UNFINISHED = 7;
 /** aria2's exit status when the server cannot continue a partial file. */
 const EXIT_CANNOT_RESUME = 8;
 
+/** aria2's exit status when it could not create the file. */
+const EXIT_CANNOT_CREATE = 16;
+
+/** aria2's exit status for an HTTP answer that is an error. */
+const EXIT_HTTP_ERROR = 22;
+
+/** Seconds between aria2's own retries. */
+const RETRY_WAIT_SECONDS = 5;
+
+/**
+ * How long to wait after each "too many requests" (429), in retry waits. aria2
+ * gives up at the first one, and does not say how long the site asks to wait.
+ */
+const LIMITED_WAITS = [1, 2, 4, 8] as const;
+
 /** Messages for aria2's exit statuses. Its own output is never passed on. */
 const EXIT_REASONS: Readonly<Record<number, string>> = {
   2: "The server timed out",
   3: "The server has no such file",
   5: "The download was too slow",
   6: "Network error",
+  8: "The connection broke, and the server can't continue a partial file",
   9: "Not enough disk space",
+  16: "Could not create the file",
   19: "Could not resolve the host",
   22: "The server answered with an error",
   23: "Too many redirects",
@@ -124,6 +141,10 @@ interface Outcome {
   readonly cannotResume: boolean;
   /** The site answered 403. */
   readonly forbidden: boolean;
+  /** The site answered 429: too many requests. */
+  readonly limited: boolean;
+  /** The file's name, when the disk refused it as too long. */
+  readonly longName: string | null;
 }
 
 /** A running aria2 process. */
@@ -180,7 +201,7 @@ const launch = (
         "--split=16",
         "--min-split-size=1M",
         "--max-tries=5",
-        `--retry-wait=${options.retryWaitSeconds ?? 5}`,
+        `--retry-wait=${options.retryWaitSeconds ?? RETRY_WAIT_SECONDS}`,
         // A torrent or metalink would name further URLs and files.
         "--follow-torrent=false",
         "--follow-metalink=false",
@@ -227,9 +248,18 @@ const launch = (
   if (session.refusal() !== null) kill();
 
   let forbidden = false;
+  let limited = false;
+  let longName: string | null = null;
+  const cannotOpen = `Failed to open the file ${staging}/`;
   const report = (line: string) => {
-    // How aria2 words an answer it cannot use.
-    if (/\bstatus=403\b/.test(line)) forbidden = true;
+    // How aria2 words an answer it cannot use. Its other lines hold the address, which may say anything.
+    const answered = / not successful\. status=(\d+)$/.exec(line)?.[1];
+    if (answered === "403") forbidden = true;
+    if (answered === "429") limited = true;
+    const named = line.indexOf(cannotOpen);
+    if (named !== -1 && line.endsWith(", cause: File name too long")) {
+      longName = line.slice(named + cannotOpen.length, line.lastIndexOf(", cause: "));
+    }
     const progress = parseReadout(line);
     if (!progress) return;
     const name = out ?? shownFileName(staging);
@@ -251,17 +281,30 @@ const launch = (
     const status = await child.exited;
     const refusal = session.refusal();
     if (status === 0 && refusal === null) {
-      return { failure: null, signalled: false, cannotResume: false, forbidden: false };
+      return {
+        failure: null,
+        signalled: false,
+        cannotResume: false,
+        forbidden: false,
+        limited: false,
+        longName: null,
+      };
     }
+    const refusedName = refusal === null && status === EXIT_CANNOT_CREATE ? longName : null;
+    const tooMany = refusal === null && status === EXIT_HTTP_ERROR && limited;
     return {
       failure:
         refusal ??
+        (tooMany ? "The site says there were too many requests" : undefined) ??
+        (refusedName === null ? undefined : "The file's name or path is too long for the disk") ??
         EXIT_REASONS[status] ??
         session.unreachable() ??
         `aria2 failed with status ${status}`,
       signalled: refusal === null && (status === EXIT_UNFINISHED || child.signalCode !== null),
       cannotResume: refusal === null && status === EXIT_CANNOT_RESUME,
       forbidden: refusal === null && forbidden,
+      limited: tooMany,
+      longName: refusedName,
     };
   })();
 
@@ -341,10 +384,28 @@ const make = (options: Aria2Options, proxy: GuardProxy): DownloadEngine["Service
       (queue) =>
         Effect.gen(function* () {
           // A pause cannot fall between the last byte and the note about it.
-          const run = (asked: EngineRequest) =>
-            Effect.uninterruptibleMask((restore) =>
-              restore(attempt(asked, (progress) => Queue.offerUnsafe(queue, progress))),
-            );
+          let latest: EngineProgress | null = null;
+          const show = (progress: EngineProgress) => {
+            latest = progress;
+            Queue.offerUnsafe(queue, progress);
+          };
+          const once = (asked: EngineRequest) =>
+            Effect.uninterruptibleMask((restore) => restore(attempt(asked, show)));
+          const waits = [...LIMITED_WAITS];
+          /** Runs aria2, and again after a while each time the site asks for fewer requests. */
+          const run = Effect.fnUntraced(function* (asked: EngineRequest) {
+            let ended = yield* once(asked);
+            while (ended.limited) {
+              const wait = waits.shift();
+              if (wait === undefined) break;
+              const seconds = wait * (options.retryWaitSeconds ?? RETRY_WAIT_SECONDS);
+              note("warning", `Too many requests for the site; trying again in ${seconds} seconds`);
+              if (latest !== null) show({ ...latest, speedBps: 0 });
+              yield* Effect.sleep(`${seconds} seconds`);
+              ended = yield* once(asked);
+            }
+            return ended;
+          });
           let asked = request;
           let outcome = yield* run(asked);
           // Some sites refuse a program that gives a browser's name but does not
@@ -353,6 +414,18 @@ const make = (options: Aria2Options, proxy: GuardProxy): DownloadEngine["Service
           if (outcome.forbidden && !outcome.signalled && request.userAgent !== null) {
             note("info", "The site refused the request; trying again without the browser's name");
             asked = { ...request, userAgent: null };
+            outcome = yield* run(asked);
+          }
+          // Once for a site's own name, and once more for a disk that takes even less.
+          for (const shorter of [
+            (name: string) => sanitizeFileName(name),
+            (name: string) => sanitizeFileName(name, SHORT_NAME_BYTES),
+          ]) {
+            if (outcome.longName === null) break;
+            const fileName = shorter(outcome.longName);
+            if (fileName === null || fileName === outcome.longName) continue;
+            note("info", "The file's name is too long for the disk, so it is shortened");
+            asked = { ...asked, fileName };
             outcome = yield* run(asked);
           }
           if (outcome.cannotResume) {

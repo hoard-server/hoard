@@ -67,10 +67,14 @@ export const content = (size: number): Uint8Array => {
  * `/file/<name>` serves `size` bytes. Query: `rate` bytes per second, `cd` a
  * Content-Disposition file name, `norange=1`, `nobrowser=1` to
  * refuse a browser's user agent, `login=name=value` for a cookie
- * that must be present. `/redirect?to=` redirects; `/status/<code>` fails.
+ * that must be present, `busy=2` to answer 429 to the first two requests of the
+ * address, `cut=1` to break off halfway, `half=1` to do so once, before any 429.
+ * `/redirect?to=` redirects; `/status/<code>` fails.
  */
 export const startFixture = async (tls?: { readonly key: Buffer; readonly cert: Buffer }) => {
   const seen: SeenRequest[] = [];
+  const refusals = new Map<string, number>();
+  const halved = new Set<string>();
   const handle: RequestListener = (req, res) => {
     const url = new URL(req.url ?? "/", "http://fixture");
     seen.push({ host: req.headers.host ?? "", path: url.pathname, headers: req.headers });
@@ -88,6 +92,14 @@ export const startFixture = async (tls?: { readonly key: Buffer; readonly cert: 
       res.writeHead(403).end();
       return;
     }
+    const half = query.has("half") && !halved.has(url.search);
+    if (half) halved.add(url.search);
+    const refused = refusals.get(url.search) ?? 0;
+    if (!half && refused < Number(query.get("busy") ?? 0)) {
+      refusals.set(url.search, refused + 1);
+      res.writeHead(429, { "retry-after": "1" }).end();
+      return;
+    }
     const login = query.get("login");
     if (login && !(req.headers.cookie ?? "").split(/;\s*/).includes(login)) {
       res.writeHead(401).end();
@@ -103,9 +115,19 @@ export const startFixture = async (tls?: { readonly key: Buffer; readonly cert: 
       "content-length": to - from,
       ...(range ? { "content-range": `bytes ${from}-${to - 1}/${data.length}` } : {}),
       ...(query.get("norange") ? {} : { "accept-ranges": "bytes" }),
-      ...(disposition ? { "content-disposition": `attachment; filename="${disposition}"` } : {}),
+      ...(disposition
+        ? {
+            "content-disposition": /^[ -~]*$/.test(disposition)
+              ? `attachment; filename="${disposition}"`
+              : `attachment; filename*=UTF-8''${encodeURIComponent(disposition)}`,
+          }
+        : {}),
     });
 
+    if (half || query.get("cut")) {
+      res.write(data.subarray(from, from + Math.ceil((to - from) / 2)), () => res.destroy());
+      return;
+    }
     const rate = Number(query.get("rate") ?? 0);
     if (!rate) {
       res.end(data.subarray(from, to));

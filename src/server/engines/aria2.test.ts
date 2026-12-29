@@ -96,8 +96,16 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const setup = (options: { lookup?: Lookup; aria2cPath?: string; concurrency?: number } = {}) => {
-  const downloadDir = mkdtempSync(join(root, "downloads-"));
+interface SetupOptions {
+  readonly lookup?: Lookup;
+  readonly aria2cPath?: string;
+  readonly concurrency?: number;
+  readonly retryWaitSeconds?: number;
+}
+
+const setup = (options: SetupOptions = {}) => {
+  // Not ASCII, as a real one may be: aria2 names the folder in what Hoard reads.
+  const downloadDir = mkdtempSync(join(root, "ダウンロード-"));
   const repository = memoryRepository();
   const settings = memorySettings({
     simultaneousDownloads: options.concurrency ?? 3,
@@ -120,7 +128,7 @@ const setup = (options: { lookup?: Lookup; aria2cPath?: string; concurrency?: nu
           },
           allowedHosts: ALLOWED,
         },
-        { lookup: options.lookup ?? lookup, retryWaitSeconds: 0 },
+        { lookup: options.lookup ?? lookup, retryWaitSeconds: options.retryWaitSeconds ?? 0 },
       ).pipe(
         Layer.provide(repository.layer),
         Layer.provide(settings.layer),
@@ -206,6 +214,142 @@ describe("aria2 downloads", () => {
       "Mozilla/5.0",
       expect.stringMatching(/^aria2\//),
     ]);
+  });
+
+  test("waits and asks again when the site says there were too many requests", async () => {
+    const { start, file } = setup();
+    const jobs = start();
+    const job = await download(jobs, url("/file/busy.bin?size=3000&busy=3"));
+
+    expect(job).toMatchObject({ state: "done", error: null });
+    expect(Bun.hash(file("busy.bin"))).toBe(Bun.hash(content(3000)));
+    const log = await jobs.run((service) => service.log(job.id));
+    expect(log.filter(({ text }) => text.startsWith("Too many requests")).length).toBe(3);
+  });
+
+  test("keeps what arrived before such an answer", async () => {
+    const { start, file } = setup();
+    const jobs = start();
+    const job = await download(jobs, url("/file/half.bin?size=900000&half=1&busy=1"));
+
+    expect(job).toMatchObject({ state: "done", error: null });
+    expect(Bun.hash(file("half.bin"))).toBe(Bun.hash(content(900_000)));
+    const log = await jobs.run((service) => service.log(job.id));
+    expect(log.filter(({ text }) => text.startsWith("Too many requests")).length).toBe(1);
+    // The half, the refusal, and the rest.
+    const asked = fixture.seen.filter(({ path }) => path === "/file/half.bin");
+    expect(asked.at(-1)?.headers.range).toMatch(/^bytes=[1-9]\d*-/);
+  });
+
+  test("can be paused and resumed while it waits for such a site", async () => {
+    const jobs = setup({ retryWaitSeconds: 30 }).start();
+    const created = await jobs.run((service) =>
+      service.create(request(url("/file/later.bin?size=3000&busy=1")), CREATOR),
+    );
+    const waits = async () =>
+      (await jobs.run((service) => service.log(created.id))).some(({ text }) =>
+        text.endsWith("trying again in 30 seconds"),
+      );
+    while (!(await waits())) await Bun.sleep(20);
+    await jobs.run((service) => service.pause(created.id));
+    await jobs.until(created.id, (next) => next.state === "paused");
+    await jobs.run((service) => service.resume(created.id));
+    await jobs.until(created.id, (next) => next.state === "done");
+  });
+
+  test("gives up on a site that never stops saying so", async () => {
+    const job = await download(setup().start(), url("/status/429"));
+
+    expect(job).toMatchObject({
+      state: "failed",
+      error: "The site says there were too many requests",
+    });
+    expect(fixture.seen.filter(({ path }) => path === "/status/429").length).toBe(5);
+  });
+
+  test("does not take a number in the address for the site's answer", async () => {
+    for (const status of [429, 403]) {
+      const job = await download(setup().start(), url(`/status/400?status=${status}`), {
+        userAgent: "Mozilla/5.0",
+      });
+      expect(job).toMatchObject({ state: "failed", error: "The server answered with an error" });
+    }
+    expect(fixture.seen.filter(({ path }) => path === "/status/400").length).toBe(2);
+  });
+
+  test("shortens a name from the site that is too long for a file", async () => {
+    const { start, file } = setup();
+    const long = `${"long-".repeat(60)}name.mkv`;
+    const job = await download(start(), url(`/file/7?size=3000&cd=${long}`));
+
+    expect(job).toMatchObject({ state: "done", error: null });
+    expect(job.fileName).toMatch(/^(?:long-)+.*\.mkv$/);
+    expect(Buffer.byteLength(job.fileName ?? "")).toBeLessThanOrEqual(200);
+    expect(Bun.hash(file(job.fileName ?? ""))).toBe(Bun.hash(content(3000)));
+  });
+
+  test("counts a Japanese name in bytes, and cuts it between characters", async () => {
+    const { start, file } = setup();
+    // 100 characters, 300 bytes.
+    const cd = encodeURIComponent(`${"漢".repeat(99)}字.mkv`);
+    const job = await download(start(), url(`/file/7?size=3000&cd=${cd}`));
+
+    expect(job).toMatchObject({ state: "done", error: null });
+    // 65 characters of 3 bytes and the ending are 199 bytes; one more would not fit in 200.
+    expect(job.fileName).toBe(`${"漢".repeat(65)}.mkv`);
+    expect(Bun.hash(file(job.fileName ?? ""))).toBe(Bun.hash(content(3000)));
+  });
+
+  /** An aria2c on a disk that takes names of at most `most` bytes, as encrypted shares do. */
+  const onStrictDisk = (most: number) => {
+    const path = join(mkdtempSync(join(root, "strict-")), "aria2c");
+    writeFileSync(
+      path,
+      `#!/bin/sh
+if [ "$1" = --version ]; then exec "${ARIA2C}" --version; fi
+input=$(cat)
+name=$(printf '%s\\n' "$input" | sed -n 's/^  out=//p')
+if [ "\${#name}" -gt ${most} ]; then
+  echo "  -> errNum=36 errorCode=16 Failed to open the file $PWD/$name, cause: File name too long"
+  exit 16
+fi
+printf '%s\\n' "$input" | "${ARIA2C}" "$@"
+`,
+      { mode: 0o755 },
+    );
+    return path;
+  };
+
+  test("shortens a name further on a disk that takes less than usual", async () => {
+    const { start, file } = setup({ aria2cPath: onStrictDisk(143) });
+    const job = await download(start(), url("/file/7?size=3000"), {
+      fileName: `${"n".repeat(180)}.mkv`,
+    });
+
+    expect(job).toMatchObject({ state: "done", error: null });
+    expect(job.fileName).toBe(`${"n".repeat(116)}.mkv`);
+    expect(Bun.hash(file(job.fileName ?? ""))).toBe(Bun.hash(content(3000)));
+  });
+
+  test("says that a path is too long when no shorter name helps", async () => {
+    const jobs = setup({ aria2cPath: onStrictDisk(3) }).start();
+    const job = await download(jobs, url("/file/7?size=3000"), { fileName: "film.mkv" });
+
+    expect(job).toMatchObject({
+      state: "failed",
+      error: "The file's name or path is too long for the disk",
+    });
+    const log = await jobs.run((service) => service.log(job.id));
+    expect(log.some(({ text }) => text.includes("shortened"))).toBe(false);
+  });
+
+  test("says why a file that cannot be continued keeps failing", async () => {
+    const job = await download(setup().start(), url("/file/cut.bin?size=3000000&norange=1&cut=1"));
+
+    expect(job).toMatchObject({
+      state: "failed",
+      error: "The connection broke, and the server can't continue a partial file",
+    });
   });
 
   test("copies a large file intact over several connections", async () => {
