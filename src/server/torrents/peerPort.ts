@@ -51,14 +51,17 @@ const readCheck = Schema.decodeUnknownSync(Schema.fromJsonString(PortCheck));
  * What an address answers, asked over IPv4: a router forwards the port for
  * that, and the site connects back to the address it was asked from.
  */
-const readOverIpv4 = (url: URL): Promise<{ readonly status: number; readonly body: string }> =>
+const readOverIpv4 = (
+  url: URL,
+  timeoutMillis: number,
+): Promise<{ readonly status: number; readonly body: string }> =>
   new Promise((resolve, reject) => {
     const outgoing = (url.protocol === "http:" ? requestPlain : requestSecure)(
       url,
       {
         family: 4,
         headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMillis),
       },
       (incoming) => {
         let body = "";
@@ -80,9 +83,13 @@ const readOverIpv4 = (url: URL): Promise<{ readonly status: number; readonly bod
  *
  * @throws {@link PortCheckFailed}.
  */
-export const askSite = async (port: number, site = CHECK_SITE): Promise<PortCheck> => {
+export const askSite = async (
+  port: number,
+  site = CHECK_SITE,
+  timeoutMillis = CHECK_TIMEOUT_MS,
+): Promise<PortCheck> => {
   try {
-    const { status, body } = await readOverIpv4(new URL(`${site}/${port}`));
+    const { status, body } = await readOverIpv4(new URL(`${site}/${port}`), timeoutMillis);
     if (status === TOO_MANY_REQUESTS) {
       throw new PortCheckFailed({
         reason: "The site that checks was asked too often. Try again in a minute.",

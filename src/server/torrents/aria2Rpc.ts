@@ -103,6 +103,24 @@ export const makeTorrentClient = (
   let foundFree = false;
   /** Settles once nobody holds the port through `withPort`. */
   let held: Promise<unknown> = Promise.resolve();
+  /** What is being asked of aria2, which may start a torrent. */
+  const asking = new Set<Promise<unknown>>();
+
+  /** Asks once nobody holds the port. Who wants to hold it waits until this is done. */
+  const unheld = async <A>(asks: () => Promise<A>): Promise<A> => {
+    let seen: Promise<unknown>;
+    do {
+      seen = held;
+      await seen;
+    } while (seen !== held);
+    const answer = asks();
+    asking.add(answer);
+    try {
+      return await answer;
+    } finally {
+      asking.delete(answer);
+    }
+  };
 
   const ask = async (
     { port, secret, child }: Running,
@@ -201,7 +219,6 @@ export const makeTorrentClient = (
   };
 
   const ensure = async (): Promise<Running> => {
-    await held;
     if (closed) throw new Aria2Lost("Hoard is stopping");
     running ??= start().catch((error: Error) => {
       running = null;
@@ -213,9 +230,9 @@ export const makeTorrentClient = (
   };
 
   return {
-    call: async (method, ...parameters) => ask(await ensure(), method, parameters),
+    call: (method, ...parameters) => unheld(async () => ask(await ensure(), method, parameters)),
     proxied: async () => {
-      const { session } = await ensure();
+      const { session } = await unheld(ensure);
       return {
         "all-proxy": session.url,
         "all-proxy-user": session.user,
@@ -225,6 +242,7 @@ export const makeTorrentClient = (
     },
     withPort: (use) => {
       const turn = held.then(async () => {
+        await Promise.allSettled(asking);
         const close = await openPort(options.port);
         try {
           return await use(

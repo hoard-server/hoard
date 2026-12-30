@@ -521,6 +521,30 @@ describe("the torrent engine", () => {
     expect(await answer("{}", 500)).toMatch(/says nothing about the port/);
     expect(await answer("x".repeat(100_000))).toMatch(/says nothing about the port/);
 
+    // A site that begins to answer and stops: the port is let go of, and torrents go on.
+    const stalls = Bun.serve({
+      port: 0,
+      idleTimeout: 0,
+      fetch: () =>
+        new Response(new ReadableStream({ start: (body) => body.enqueue(Buffer.from("{")) })),
+    });
+    closing.push(() => stalls.stop(true));
+    const stalled = makePeerPort(shared, port, (one) =>
+      askSite(one, `http://127.0.0.1:${stalls.port}`, 200),
+    );
+    const failed = Effect.runPromise(Effect.flip(stalled.check));
+    const next = shared.call("getVersion");
+    expect(await failed).toMatchObject({ _tag: "PortCheckFailed" });
+    await next;
+    expect(await askSite(port, address)).toEqual({ reachable: false });
+
+    // What is on its way to aria2 may start a torrent, which needs the port: it goes first.
+    const both: Array<string> = [];
+    const first = shared.call("getVersion").then(() => both.push("called"));
+    await Promise.resolve();
+    await Promise.all([first, shared.withPort(async () => both.push("held"))]);
+    expect(both).toEqual(["called", "held"]);
+
     const taken = Bun.listen({ hostname: "0.0.0.0", port: freePort(), socket: { data: () => {} } });
     const refused = makePeerPort(client({ port: taken.port }), taken.port, () => {
       throw new Error("It must not be asked");
