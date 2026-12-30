@@ -20,6 +20,7 @@ import { KeysApi } from "./keys/services/KeysApi.ts";
 import { AppRoute } from "./routes.ts";
 import { SaveSettings } from "./settings/commands.ts";
 import { AboutPage } from "./settings/components/AboutPage.ts";
+import { TorrentsPage } from "./settings/components/TorrentsPage.ts";
 import { SettingsPage } from "./settings/components/SettingsPage.ts";
 import { SpeedQueue } from "./settings/components/SpeedQueue.ts";
 import { GetSettings } from "./settings/queries/GetSettings.ts";
@@ -441,6 +442,7 @@ export const ShellNoDeps = Html.component({
               // The old address shows the page too, until the app replaces it.
               SpeedLimit: speedPage,
               Categories: () => CategoriesPage(h, { key: "categories", onEmit: pageEvents }),
+              Torrents: () => TorrentsPage(h, { key: "torrents", onEmit: settingsEvents }),
               Capture: () => CapturePage(h, { key: "capture", onEmit: pageEvents }),
               Tools: () => ToolsPage(h, { key: "tools", onEmit: pageEvents }),
               Plugins: () =>

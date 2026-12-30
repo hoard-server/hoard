@@ -56,6 +56,7 @@ const SETTINGS_ROUTES: ReadonlySet<AppRoute["_tag"]> = new Set([
   "Speed",
   "SpeedLimit",
   "Categories",
+  "Torrents",
   "Capture",
   "Keys",
   "Tools",
@@ -142,6 +143,15 @@ export const settingsSections = (
         href: AppRoute.Categories.href(),
         count: null,
         current: route._tag === "Categories",
+      },
+      {
+        key: "torrents",
+        label: "Torrents",
+        hint: "The port other people connect to, and whether they can",
+        icon: "network",
+        href: AppRoute.Torrents.href(),
+        count: null,
+        current: route._tag === "Torrents",
       },
       {
         key: "capture",

@@ -32,6 +32,7 @@ export const AppRoute = Route.union({
   Speed: Route.make("/settings/speed"),
   SpeedLimit: Route.make("/settings/speed-limit"),
   Categories: Route.make("/settings/categories"),
+  Torrents: Route.make("/settings/torrents"),
   Capture: Route.make("/settings/capture"),
   Tools: Route.make("/settings/tools"),
   Plugins: Route.make("/settings/plugins"),

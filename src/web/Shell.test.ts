@@ -212,6 +212,16 @@ describe("Shell: the settings area and the speed limit", () => {
       }),
     ));
 
+  test("the Torrents page keeps the settings' menu", () =>
+    run({ jobs: EVERY_STATE, url: "/settings/torrents" }, () =>
+      Effect.gen(function* () {
+        const page = yield* mountApp;
+        yield* eventually(page.expect(role("heading", { name: "Torrents", level: 1 })).toExist());
+        yield* page.expect(link("Back to downloads")).toExist();
+        yield* page.expect(link("Torrents")).toHaveAttribute("aria-current", "page");
+      }),
+    ));
+
   test("/settings lists the pages, which is where the drawer's Settings goes", () =>
     run({ jobs: EVERY_STATE }, () =>
       Effect.gen(function* () {

@@ -14,6 +14,7 @@ import {
 } from "../ports/DownloadEngine.ts";
 import { Metainfos } from "../ports/Metainfos.ts";
 import { PageLookup } from "../ports/PageLookup.ts";
+import { PeerPort } from "../ports/PeerPort.ts";
 import type { ClaimPlugin, RecordPluginRun } from "../ports/Plugins.ts";
 import { type Aria2Options, makeAria2Engine, scopedGuardProxy } from "./aria2.ts";
 import type { GuardProxy } from "./guardProxy.ts";
@@ -23,6 +24,7 @@ import { readSmallFile, SmallFileError } from "./probe.ts";
 import { makeSites, type Sites } from "./sites.ts";
 import { makeTorrentClient, type TorrentClientOptions } from "../torrents/aria2Rpc.ts";
 import { readMagnet } from "../torrents/metainfo.ts";
+import { makePeerPort } from "../torrents/peerPort.ts";
 import { fetchMetainfo, makeTorrentEngine } from "./torrent.ts";
 import { makeYtdlpEngine, type YtdlpSource } from "./ytdlp.ts";
 
@@ -159,7 +161,7 @@ export const enginesLayer = (
   torrents: Omit<TorrentClientOptions, "aria2cPath">,
   claim: ClaimPlugin = () => null,
   record: RecordPluginRun = () => {},
-): Layer.Layer<DownloadEngine | Metainfos | PageLookup, never, HostGuard> =>
+): Layer.Layer<DownloadEngine | Metainfos | PageLookup | PeerPort, never, HostGuard> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const proxy = yield* scopedGuardProxy;
@@ -179,6 +181,7 @@ export const enginesLayer = (
           fetch: (link, directory) => fetchMetainfo(torrentClient, readMagnet(link), directory),
           download: (request) => downloadMetainfo(proxy, request),
         }),
+        Context.add(PeerPort, makePeerPort(torrentClient, torrents.port)),
         Context.add(PageLookup, makePageLookup(ytdlp, proxy, guard, { sites })),
       );
     }),

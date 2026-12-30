@@ -28,6 +28,7 @@ import { JobRepository } from "./ports/JobRepository.ts";
 import {
   type Call,
   call,
+  fakePeerPort,
   fakePlugins,
   fakeTools,
   memoryStorage,
@@ -102,7 +103,7 @@ const world = (concurrency: number) => {
       Layer.provideMerge(fakeLookup().layer),
       Layer.provide(hostGuardLayer([], async () => [PUBLIC])),
       Layer.provideMerge(memoryStorage),
-      Layer.merge(Layer.merge(fakeTools(), fakePlugins())),
+      Layer.merge(Layer.mergeAll(fakeTools(), fakePlugins(), fakePeerPort())),
     ),
   );
   cleanups.push(() => runtime.dispose());

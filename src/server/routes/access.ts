@@ -43,11 +43,13 @@ import type {
   ToolUpdateFailed,
   ToolVersionChanged,
 } from "../../domain/Tools.ts";
+import type { PortCheckFailed } from "../../domain/TorrentPort.ts";
 import { Admins, type AdminSession } from "../ports/Admins.ts";
 import { ApiKeys } from "../ports/ApiKeys.ts";
 import type { Categories } from "../ports/Categories.ts";
 import type { Jobs } from "../ports/Jobs.ts";
 import type { PageLookup } from "../ports/PageLookup.ts";
+import type { PeerPort } from "../ports/PeerPort.ts";
 import type { Plugins } from "../ports/Plugins.ts";
 import type { Settings } from "../ports/Settings.ts";
 import type { Tools } from "../ports/Tools.ts";
@@ -58,7 +60,8 @@ export class InvalidQuery extends Schema.TaggedError<InvalidQuery>()("InvalidQue
 }) {}
 
 /** Services a route's effect may use. */
-type Services = Jobs | PageLookup | ApiKeys | Admins | Settings | Tools | Categories | Plugins;
+type Services =
+  Jobs | PageLookup | PeerPort | ApiKeys | Admins | Settings | Tools | Categories | Plugins;
 
 /** Runtime the routes run their effects on. */
 export type ApiRuntime = ManagedRuntime.ManagedRuntime<Services, never>;
@@ -107,7 +110,8 @@ export type Failure =
   | PluginNotFound
   | PluginBusy
   | PluginRefused
-  | PluginUnavailable;
+  | PluginUnavailable
+  | PortCheckFailed;
 
 const STATUS = {
   UrlRefused: 400,
@@ -146,6 +150,7 @@ const STATUS = {
   LoginBusy: 429,
   ToolUpdateFailed: 502,
   PluginUnavailable: 502,
+  PortCheckFailed: 502,
 } as const;
 
 /** A status a failed request can get. */
@@ -215,6 +220,7 @@ const describe = (failure: Failure): string => {
     case "PluginUnavailable":
     case "ToolNotUpdatable":
     case "ToolUpdateFailed":
+    case "PortCheckFailed":
       return failure.reason;
     case "ToolBusy":
       return "Another check, update or removal of this tool is running";

@@ -11,6 +11,8 @@ import { Schema } from "effect";
 import { childEnvironment } from "../engines/aria2.ts";
 import type { GuardProxy, ProxySession } from "../engines/guardProxy.ts";
 import { TORRENT_LIMITS } from "../../domain/Torrent.ts";
+import type { TorrentPort } from "../../domain/TorrentPort.ts";
+import { type ClosePort, listensOn, openPort } from "./peerPort.ts";
 
 /** Settings of the shared aria2. */
 export interface TorrentClientOptions {
@@ -50,6 +52,9 @@ const CALL_TIMEOUT_MS = 15_000;
 /** How long it gets to save its state before it is killed. */
 const STOP_TIMEOUT_MS = 10_000;
 
+/** How long after accepting a torrent aria2 may take to open the peers' port. */
+const LISTEN_TIMEOUT_MS = 2000;
+
 const Answer = Schema.Struct({
   result: Schema.optionalKey(Schema.Json),
   error: Schema.optionalKey(Schema.Struct({ code: Schema.Finite, message: Schema.String })),
@@ -81,6 +86,12 @@ export interface TorrentClient {
   call(method: string, ...parameters: ReadonlyArray<Json>): Promise<Json>;
   /** The options that send a download's trackers and web addresses through the guard proxy. */
   proxied(): Promise<DownloadOptions>;
+  /**
+   * Runs `use` with what the peers' port is. While it is `free` it is held
+   * open meanwhile, and what else is asked of aria2 waits: aria2 tries to open
+   * it only as a torrent starts, and would go on without it.
+   */
+  withPort<A>(use: (state: TorrentPort["state"]) => Promise<A>): Promise<A>;
   close(): Promise<void>;
 }
 
@@ -91,6 +102,28 @@ export const makeTorrentClient = (
 ): TorrentClient => {
   let running: Promise<Running> | null = null;
   let closed = false;
+  /** When aria2 last accepted a torrent, which it opens the port for a moment later. */
+  let acceptedAt = Number.NEGATIVE_INFINITY;
+  /** Settles once nobody holds the port through `withPort`. */
+  let held: Promise<unknown> = Promise.resolve();
+  /** What is being asked of aria2, which may start a torrent. */
+  const asking = new Set<Promise<unknown>>();
+
+  /** Asks once nobody holds the port. Who wants to hold it waits until this is done. */
+  const unheld = async <A>(asks: () => Promise<A>): Promise<A> => {
+    let seen: Promise<unknown>;
+    do {
+      seen = held;
+      await seen;
+    } while (seen !== held);
+    const answer = asks();
+    asking.add(answer);
+    try {
+      return await answer;
+    } finally {
+      asking.delete(answer);
+    }
+  };
 
   const ask = async (
     { port, secret, child }: Running,
@@ -185,8 +218,8 @@ export const makeTorrentClient = (
     throw new Aria2Lost("aria2 could not be started for torrents");
   };
 
-  const ensure = (): Promise<Running> => {
-    if (closed) return Promise.reject(new Aria2Lost("Hoard is stopping"));
+  const ensure = async (): Promise<Running> => {
+    if (closed) throw new Aria2Lost("Hoard is stopping");
     running ??= start().catch((error: Error) => {
       running = null;
       if (error instanceof Aria2Lost) throw error;
@@ -196,16 +229,60 @@ export const makeTorrentClient = (
     return running;
   };
 
+  const listens = async (): Promise<boolean> => {
+    const now = await running?.catch(() => null);
+    return now != null && listensOn(now.child.pid, options.port);
+  };
+
+  /** What the port is; while it is free, it comes with what lets go of it. */
+  const lookAtPort = async (): Promise<{
+    readonly state: TorrentPort["state"];
+    readonly close: ClosePort | null;
+  }> => {
+    await Promise.allSettled(asking);
+    while (!(await listens())) {
+      if (running === null || Date.now() - acceptedAt > LISTEN_TIMEOUT_MS) {
+        const close = await openPort(options.port);
+        return { state: close === null ? "taken" : "free", close };
+      }
+      await Bun.sleep(50);
+    }
+    return { state: "open", close: null };
+  };
+
   return {
-    call: async (method, ...parameters) => ask(await ensure(), method, parameters),
+    call: (method, ...parameters) =>
+      unheld(async () => {
+        const answer = await ask(await ensure(), method, parameters);
+        if (method.startsWith("add")) acceptedAt = Date.now();
+        return answer;
+      }),
     proxied: async () => {
-      const { session } = await ensure();
+      const { session } = await unheld(ensure);
       return {
         "all-proxy": session.url,
         "all-proxy-user": session.user,
         "all-proxy-passwd": session.password,
         "proxy-method": "tunnel",
       };
+    },
+    withPort: (use) => {
+      const looked = held.then(lookAtPort);
+      const turn = looked.then(async ({ state, close }) => {
+        try {
+          return await use(state);
+        } finally {
+          close?.();
+        }
+      });
+      // Only a port held open is in the way of a torrent.
+      held = looked
+        .then(({ close }) => (close === null ? undefined : turn))
+        .then(
+          () => {},
+          () => {},
+        );
+      return turn;
     },
     close: async () => {
       closed = true;
