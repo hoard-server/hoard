@@ -141,7 +141,7 @@ export const trackersTab = (
 };
 
 /** Asked once new trackers are saved for a torrent that runs: aria2 takes them only as it starts. */
-export const restartDialog = (h: H, open: boolean) =>
+export const restartDialog = (h: H, open: boolean, error: string | null) =>
   confirmDialog(h, {
     titleId: h.id("restart-title"),
     title: "Restart this torrent now?",
@@ -160,5 +160,8 @@ export const restartDialog = (h: H, open: boolean) =>
         .children(
           "The new trackers are saved, but they are asked only once the torrent starts again. A restart goes on from what it has. With Later, they are asked after the next pause and resume, or when Hoard restarts.",
         ),
+      error === null
+        ? null
+        : Notice(h, "danger", { announce: true, className: "mt-3" }).children(error),
     ],
   });

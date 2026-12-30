@@ -233,6 +233,7 @@ export const DetailsNoDeps = Html.component({
     still: false,
     trackers: null,
     restarting: null,
+    restartError: null,
     roomy: false,
     size: null,
     drag: null,
@@ -380,6 +381,7 @@ export const DetailsNoDeps = Html.component({
           trackers?.id === id ? { id, text: null, saved: true, error: null } : trackers,
         // One that waits, or is paused, asks them as it starts.
         restarting: job?.id === id && hasPeers(job) ? id : null,
+        restartError: null,
       });
     },
     FailedTrackers: ($, { id, reason }) =>
@@ -398,6 +400,9 @@ export const DetailsNoDeps = Html.component({
     },
     ClosedRestart: ($) => $.evolve({ restarting: null }),
     RestartedTorrent: ($) => $.model,
+    // Asked again, with the reason: saving the same trackers once more is not possible.
+    FailedRestart: ($, { id, reason }) =>
+      $.props.job?.id === id ? $.evolve({ restarting: id, restartError: reason }) : $.model,
   },
   subscriptions: () => [
     HtmlSubscription.onMediaQuery(ROOMY, (roomy) => DetailsMessage.ChangedRoom({ roomy })),
@@ -534,7 +539,7 @@ export const DetailsNoDeps = Html.component({
             .attrs({ title: jobName(job), "data-moving": layout === null ? "" : undefined })
             .children(scrollingName(h, jobName(job)));
 
-    const restart = restartDialog(h, model.restarting !== null).key("restart");
+    const restart = restartDialog(h, model.restarting !== null, model.restartError).key("restart");
 
     const copy =
       job === null

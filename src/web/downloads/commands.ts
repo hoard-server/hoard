@@ -275,7 +275,7 @@ export class RestartTorrent extends Command.Service<RestartTorrent>()("downloads
         api.restart(id).pipe(
           Effect.match({
             onSuccess: () => DetailsMessage.RestartedTorrent(),
-            onFailure: ({ reason }) => DetailsMessage.FailedTrackers({ id, reason }),
+            onFailure: ({ reason }) => DetailsMessage.FailedRestart({ id, reason }),
           }),
         );
     }),

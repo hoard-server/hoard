@@ -132,6 +132,9 @@ describe("the trackers of a torrent", () => {
       s.loaded("trackers", { trackers: [OWN, "udp://new.test:80"], changed: true });
       s.expect(question).toExist();
       s.click(button("Restart now"));
+      s.resolve(RestartTorrent, DetailsMessage.FailedRestart({ id: "series", reason: "Busy." }));
+      s.expect(Locator.inside(question, text("Busy."))).toExist();
+      s.click(button("Restart now"));
       s.resolve(RestartTorrent, DetailsMessage.RestartedTorrent());
       s.expect(question).toBeAbsent();
       s.expect(box).toHaveValue(`${OWN}\nudp://new.test:80`);

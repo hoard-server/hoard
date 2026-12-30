@@ -174,7 +174,13 @@ test("uploads a part of the files, and what was not chosen stays out of the libr
   await Effect.runPromise(engine.publish(other, () => ""));
   expect(holds(join(other.directory, "Pack", "a.bin"), FILES[0]!.bytes)).toBe(true);
   expect(existsSync(join(library, "b.bin"))).toBe(false);
+  await Bun.sleep(1200);
   await Effect.runPromise(Fiber.interrupt(upload));
+  // Each run counts from nothing, though aria2 wrote down what the one before it sent.
+  const again = await Effect.runPromise(
+    uploadTorrent(shared, request).pipe(Stream.take(2), Stream.runCollect),
+  );
+  expect([...again].map(({ sentBytes }) => sentBytes)).toEqual([0, 0]);
 });
 
 test("does not upload, or mend, a file somebody has changed", async () => {

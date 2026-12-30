@@ -61,6 +61,7 @@ export const DetailsMessage = UiSchema.TaggedEnum({
   ClickedRestart: {},
   ClosedRestart: {},
   RestartedTorrent: {},
+  FailedRestart: { id: Schema.String, reason: Schema.String },
 });
 
 /** Decoded form of {@link DetailsMessage}. */
@@ -109,6 +110,8 @@ export const DetailsModel = Schema.Struct({
   ),
   /** The torrent asked about: whether it is to restart, to ask its new trackers. */
   restarting: Schema.NullOr(Schema.String),
+  /** Why the restart asked for last failed. */
+  restartError: Schema.NullOr(Schema.String),
   /** The size while the edge moves; `null` for the size that is kept. */
   size: Schema.NullOr(Schema.Finite),
   /** A drag of the edge: where it started, and how large the panel was then. */

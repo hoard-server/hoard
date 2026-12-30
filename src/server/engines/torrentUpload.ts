@@ -1,5 +1,5 @@
 /** Uploading a finished torrent to others, over the aria2 that all torrents share. */
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { Effect, Queue, Stream } from "effect";
@@ -44,6 +44,11 @@ export const uploadTorrent = (
           statSync(join(folder, `${index}`), { throwIfNoEntry: false })?.size;
         if (files.some(({ index, sizeBytes }) => sizeOf(index) !== sizeBytes)) {
           return yield* changed();
+        }
+        // With a part of the files, aria2 notes how much it has sent, and would go on from
+        // there. The upload is counted by run, so each starts at nothing.
+        for (const name of readdirSync(folder)) {
+          if (name.endsWith(".aria2")) rmSync(join(folder, name), { force: true });
         }
         const start = async (options: Readonly<Record<string, string>>) =>
           readGid(
