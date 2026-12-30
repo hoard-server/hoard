@@ -227,14 +227,17 @@ describe("the queue", () => {
   });
 
   test("the place goes to another job also when the wait could not be stored", async () => {
-    const { add, addFile, engine, repository } = setup({ concurrency: 1, patience: 300 });
+    const { add, addFile, engine, jobs, repository } = setup({ concurrency: 1, patience: 300 });
     const torrent = await add(PACK);
     await eventually(() => engine.running.has(torrent.id));
     const file = await addFile("a.bin");
     await Bun.sleep(50);
     repository.faults.updates = 1;
+    const told = jobs.until(torrent.id, (job) => job.waitingForPeers === true);
     await eventually(() => engine.running.has(file.id));
     expect(repository.faults.updates).toBe(0);
+    // Those who watch are told once storing works again.
+    await told;
   });
 
   test("a torrent that is slow but never still keeps its place", async () => {
@@ -276,12 +279,14 @@ describe("choosing files later", () => {
     await eventually(() => engine.running.has(job.id));
     arrives(job.id, 5000);
     await jobs.until(job.id, ({ doneBytes }) => doneBytes === 5000);
+    engine.control.arrived = [300, 4700, 0];
 
     const changed = await jobs.run((service) => service.chooseFiles(job.id, [1]));
     expect(changed).toMatchObject({
       state: "downloading",
       sizeBytes: 1000,
-      doneBytes: 1000,
+      // Only what is here of that file.
+      doneBytes: 300,
       category: "documents",
     });
     await eventually(() => engine.started.length === 2 && engine.running.has(job.id));
@@ -301,6 +306,17 @@ describe("choosing files later", () => {
     const changed = await jobs.run((service) => service.chooseFiles(job.id, [2]));
     expect(changed).toMatchObject({ state: "paused", sizeBytes: 9000 });
     expect(engine.started).toHaveLength(runs);
+  });
+
+  test("is refused, and changes nothing, when it is not known whether everything arrived", async () => {
+    const { add, engine, jobs } = setup();
+    const job = await add(PACK);
+    await jobs.run((service) => service.pause(job.id));
+    engine.control.completedFails = true;
+    await expect(jobs.run((service) => service.chooseFiles(job.id, [1]))).rejects.toMatchObject({
+      _tag: "TorrentRefused",
+    });
+    expect((await jobs.run((service) => service.torrent(job.id))).chosen).toBeNull();
   });
 
   test("is refused once everything arrived, for a finished job and for no torrent", async () => {

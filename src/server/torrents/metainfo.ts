@@ -22,15 +22,28 @@ const isSize = (value: Bencode | undefined): value is number =>
 /** One part of a path as a name that is safe on disk; a part with nothing left of it is `_`. */
 const safePart = (part: string): string => sanitizeFileName(part) ?? "_";
 
-/** Paths that differ, also where a share does not tell capitals apart: a repeated one gets a number. */
+/**
+ * Paths that differ, also from the folders of others, and where a share does
+ * not tell capitals apart: a taken one gets a number.
+ */
 const distinct = (files: ReadonlyArray<TorrentFile>): ReadonlyArray<TorrentFile> => {
-  const taken = new Set<string>();
+  const taken = new Set(
+    files.flatMap(({ path }) => {
+      const parts = path.toLowerCase().split("/");
+      return parts.slice(1).map((_, at) => parts.slice(0, at + 1).join("/"));
+    }),
+  );
+  /** The next number of each path, so thousands of the same one are not counted from the start. */
+  const next = new Map<string, number>();
   return files.map((file) => {
-    let path = file.path;
-    for (let n = 1; taken.has(path.toLowerCase()); n += 1) {
+    const key = file.path.toLowerCase();
+    let { path } = file;
+    let n = next.get(key) ?? 1;
+    for (; taken.has(path.toLowerCase()); n += 1) {
       const slash = file.path.lastIndexOf("/") + 1;
       path = `${file.path.slice(0, slash)}${n}-${file.path.slice(slash)}`;
     }
+    next.set(key, n);
     taken.add(path.toLowerCase());
     return { ...file, path };
   });

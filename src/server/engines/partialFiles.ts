@@ -188,6 +188,10 @@ export const isComplete = (staging: string): boolean =>
   readRecord(staging) !== null &&
   (recordedFile(staging) !== null || stagedEntries(staging).length > 0);
 
+/** Whether what `from` held, as in {@link publishStaged}, has been moved to the download folder. */
+export const isPublished = (staging: string, from: string): boolean =>
+  recordedFile(staging) !== null && stagedEntries(from).length === 0;
+
 /** Deletes a job's partial files and its note, never a published file. */
 export const removeJobFiles = (staging: string): void => {
   // The note goes first: without its files it would claim a finished download.

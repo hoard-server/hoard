@@ -114,6 +114,8 @@ interface Visit<A> {
   /** Sent besides what the input says. */
   readonly headers: Readonly<Record<string, string>>;
   readonly signal: AbortSignal;
+  /** Told where each redirect leads. */
+  readonly moved?: (url: URL) => void;
   /** Reads the final answer, whatever its status, before the session closes. */
   readonly answer: (response: Response, url: URL) => A | Promise<A>;
   /** For a refused host, with the reason, or an address that led nowhere. */
@@ -158,6 +160,7 @@ const visit = async <A>(proxy: GuardProxy, input: ProbeInput, use: Visit<A>): Pr
         return use.nowhere(url, null);
       }
       url = next;
+      use.moved?.(url);
     }
     return use.nowhere(url, null);
   } finally {
@@ -179,8 +182,10 @@ export const probeFile = async (
   input: ProbeInput,
   timeoutMs: number = LOOKUP_LIMITS.probeSeconds * 1000,
 ): Promise<Probed> => {
+  let reached = new URL(input.url);
   try {
     return await visit(proxy, input, {
+      moved: (url) => (reached = url),
       headers: { range: "bytes=0-0", "accept-encoding": "identity" },
       signal: AbortSignal.timeout(timeoutMs),
       nowhere: unknownAt,
@@ -206,7 +211,7 @@ export const probeFile = async (
     });
   } catch {
     // Unreachable, refused or too slow: the size and kind stay unknown.
-    return unknownAt(new URL(input.url));
+    return unknownAt(reached);
   }
 };
 

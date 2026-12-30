@@ -63,6 +63,8 @@ export const fakeEngine = () => {
     publishing: false,
     publishFails: false,
     completedFails: false,
+    /** What a torrent has of each of its files. */
+    arrived: [] as ReadonlyArray<number>,
     publishGate: Promise.resolve(),
     discardFails: false,
     onDiscard: (_jobId: string): void => {},
@@ -93,7 +95,7 @@ export const fakeEngine = () => {
         const sizeBytes = done.get(job.jobId) ?? 0;
         return { fileName, folder: folderFor(fileName), sizeBytes };
       }),
-    arrived: () => Effect.succeed([]),
+    arrived: () => Effect.sync(() => control.arrived),
     discard: (job) =>
       Effect.sync(() => {
         control.onDiscard(job.jobId);

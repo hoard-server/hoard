@@ -88,6 +88,32 @@ describe("a torrent file", () => {
     expect(files.map(({ path }) => path)).toEqual(["d/a.txt", "d/1-A.txt"]);
   });
 
+  test.each([
+    [
+      ["a.", "a/b"],
+      ["1-a", "a/b"],
+    ],
+    [
+      ["A/b/c", "a/B"],
+      ["A/b/c", "a/1-B"],
+    ],
+  ])("keeps files and folders of the same name apart: %j", (paths, expected) => {
+    const files = paths.map((path) => ({ length: 1, path: path.split("/") }));
+    expect(readTorrent(withInfo({ files })).files.map(({ path }) => path)).toEqual(expected);
+  });
+
+  test("with thousands of names that become the same one is read at once", () => {
+    const files = Array.from({ length: 8000 }, (_, n) => ({
+      length: 1,
+      path: ["x".repeat(200) + n],
+    }));
+    const started = performance.now();
+    const paths = readTorrent(withInfo({ files })).files.map(({ path }) => path);
+    expect(new Set(paths).size).toBe(8000);
+    // It took half a minute when each was counted from the start.
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
   test("is refused when it is something else, damaged or of the newer kind only", () => {
     const torrent = makeTorrent("Pack", madeFiles({ a: 10 }), ANNOUNCE);
     const wrong: ReadonlyArray<Uint8Array> = [

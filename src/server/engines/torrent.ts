@@ -31,6 +31,7 @@ import { Aria2Lost, Aria2Refused, type TorrentClient } from "../torrents/aria2Rp
 import { type Magnet, readLayout, readTorrent } from "../torrents/metainfo.ts";
 import {
   isComplete,
+  isPublished,
   markComplete,
   publishStaged,
   removeJobFiles,
@@ -118,7 +119,9 @@ const known = (error: unknown): Aria2Lost | Aria2Refused => {
 const statusOf = (client: TorrentClient, gid: string) =>
   Effect.tryPromise({
     try: async () => readStatus(await client.call("tellStatus", gid, STATUS_KEYS)),
-    catch: known,
+    catch: (error) =>
+      // One that does not know the download has taken the place of the one it was given to.
+      known(error) instanceof Aria2Refused ? new Aria2Lost("aria2 has stopped") : known(error),
   });
 
 const failureOf = ({ errorCode }: Status): string =>
@@ -338,7 +341,7 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
           const staging = stagingOf(request);
           const { info, files } = planOf(request);
           // Not when it was published before: then its files are not here any more.
-          if (existsSync(arriving(staging))) nameFiles(staging, info, files);
+          if (!isPublished(staging, named(staging))) nameFiles(staging, info, files);
           return publishStaged(
             staging,
             request.directory,

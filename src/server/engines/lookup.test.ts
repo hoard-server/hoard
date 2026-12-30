@@ -719,6 +719,29 @@ describe.skipIf(!REAL)("lookups with the real yt-dlp", () => {
     });
   });
 
+  test("a probe that fails after a redirect names the host it got to", async () => {
+    const guard = await Effect.runPromise(
+      Effect.service(HostGuard).pipe(
+        Effect.provide(hostGuardLayer(["a.test", "b.test"], async () => ["127.0.0.1"])),
+      ),
+    );
+    const proxy = await startGuardProxy(guard);
+    const site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: ({ url }): Response | Promise<Response> =>
+        url.includes("a.test")
+          ? Response.redirect(url.replace("a.test", "b.test"))
+          : // Never in time.
+            new Promise<Response>(() => {}),
+    });
+    const input = { referer: null, userAgent: null, cookies: [] };
+    const probed = await probeFile(proxy, { ...input, url: `http://a.test:${site.port}/` }, 500);
+    await site.stop(true);
+    await proxy.close();
+    expect(probed.file).toMatchObject({ host: "b.test", sizeBytes: null });
+  });
+
   test("a small file is read whole, with its cookies, and not from a refused host", async () => {
     const proxy = await startGuardProxy(await guardFor());
     const input = { referer: null, userAgent: null, cookies: [] };

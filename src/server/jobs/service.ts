@@ -668,13 +668,19 @@ export const jobCoreLayer = (
           const patience = options.peersWaitMillis ?? 60_000;
           let arrivedAt = yield* Clock.currentTimeMillis;
           let doneBytes = 0;
+          /** What those who watch the job were told; a failed save is tried again. */
+          let told = false;
           const setWaiting = (waiting: boolean) =>
             Effect.gen(function* () {
-              if (slot === undefined || slot.waiting === waiting) return;
-              slot.waiting = waiting;
-              // First, as storing it may fail: the queue counts the slot, not what is stored.
-              yield* Queue.offer(wake, undefined);
+              if (slot === undefined) return;
+              if (slot.waiting !== waiting) {
+                slot.waiting = waiting;
+                // First, as storing it may fail: the queue counts the slot, not what is stored.
+                yield* Queue.offer(wake, undefined);
+              }
+              if (told === waiting) return;
               yield* save(id, waiting ? { speedBps: 0 } : {});
+              told = waiting;
               yield* say(
                 id,
                 "info",
@@ -1334,14 +1340,23 @@ export const jobCoreLayer = (
               // It may have finished while it was being stopped.
               yield* flush(id);
               const record = yield* findIn(id, unfinished);
-              const arrived = yield* isComplete(record).pipe(Effect.orElseSucceed(() => false));
+              // Not knowing is no reason to change it: what is here may be all of the old choice.
+              const arrived = yield* isComplete(record).pipe(
+                Effect.mapError(({ reason }) => new TorrentRefused({ reason })),
+              );
               if (!arrived) {
                 const files = chosenFiles(info, chosen);
-                const sizeBytes = sizeOf(files);
+                const { metainfo } = torrent.request;
+                const bytes = yield* engine.arrived(
+                  engineRequest({ ...record, engine: "torrent" }, [], null, { metainfo, chosen }),
+                );
                 yield* repository.updateTorrent(id, { chosen });
                 yield* save(id, {
-                  sizeBytes,
-                  doneBytes: Math.min(record.doneBytes, sizeBytes),
+                  sizeBytes: sizeOf(files),
+                  doneBytes: info.files.reduce(
+                    (sum, file, at) => sum + (files.includes(file) ? (bytes[at] ?? 0) : 0),
+                    0,
+                  ),
                   category: yield* categoryFor(record, mainFileName(files)),
                 });
                 yield* say(id, "info", `Takes ${files.length} of ${info.files.length} files`);

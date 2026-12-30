@@ -15,7 +15,12 @@ import { Effect, Exit, Fiber, Stream } from "effect";
 
 import { HostGuard, hostGuardLayer } from "../jobs/hostGuard.ts";
 import type { EngineProgress, EngineRequest } from "../ports/DownloadEngine.ts";
-import { Aria2Lost, makeTorrentClient, type TorrentClient } from "../torrents/aria2Rpc.ts";
+import {
+  Aria2Lost,
+  Aria2Refused,
+  makeTorrentClient,
+  type TorrentClient,
+} from "../torrents/aria2Rpc.ts";
 import { readMagnet, readTorrent } from "../torrents/metainfo.ts";
 import {
   bencode,
@@ -247,6 +252,35 @@ describe("the torrent engine", () => {
     expect(holds(join(directory, "Pack/a.bin"), FILES[0]!.bytes)).toBe(true);
   });
 
+  test("puts the torrent back when another aria2 took the place of the one it was in", async () => {
+    const { request } = await setup();
+    const shared = client();
+    let asked = 0;
+    const engine = makeTorrentEngine({
+      ...shared,
+      call: async (method, ...rest) => {
+        if (method === "tellStatus" && (asked += 1) === 1) throw new Aria2Refused("Unknown GID");
+        return shared.call(method, ...rest);
+      },
+    });
+    const notes: Array<string> = [];
+    await Effect.runPromise(
+      engine.download(request(), (_, text) => void notes.push(text)).pipe(Stream.runDrain),
+    );
+    expect(notes).toEqual([expect.stringContaining("starting it again")]);
+    expect(await Effect.runPromise(engine.completed(request()))).toBe(true);
+  });
+
+  test("says where it saved the files also when its own folder could not be removed", async () => {
+    const { directory, request } = await setup();
+    const engine = makeTorrentEngine(client());
+    await Effect.runPromise(engine.download(request(), silent).pipe(Stream.runDrain));
+    const placed = await Effect.runPromise(engine.publish(request(), () => ""));
+    const staging = stagingDirectory(directory, "job-1");
+    for (const left of ["files", "named"]) mkdirSync(join(staging, left), { recursive: true });
+    expect(await Effect.runPromise(engine.publish(request(), () => ""))).toEqual(placed);
+  });
+
   test("gets a magnet link's list of files from its peers", async () => {
     const { torrent, directory } = await setup();
     const { infoHash, files } = readTorrent(torrent);
@@ -272,7 +306,7 @@ describe("the torrent engine", () => {
     expect(readdirSync(join(directory, ".hoard/magnets"))).toEqual([]);
   });
 
-  test("keeps its secret off the command line", async () => {
+  test.skipIf(!existsSync("/proc"))("keeps its secret off the command line", async () => {
     const shared = client();
     await shared.call("getVersion");
     const mine = sharedProcesses();
@@ -280,7 +314,7 @@ describe("the torrent engine", () => {
     for (const { line } of mine) expect(line).not.toContain("rpc-secret");
   });
 
-  test("replaces an aria2 that hangs", async () => {
+  test.skipIf(!existsSync("/proc"))("replaces an aria2 that hangs", async () => {
     const shared = client({ callTimeoutMillis: 1000 });
     await shared.call("getVersion");
     const [hung] = sharedProcesses();
