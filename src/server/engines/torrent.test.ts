@@ -478,6 +478,14 @@ describe("the torrent engine", () => {
     const metainfo = Buffer.from(torrent).toString("base64");
     await waiting.call("addTorrent", metainfo, [], { dir: root });
     expect(await waiting.withPort(async (now) => now)).toBe("open");
+
+    // Another program has it over IPv4 only: aria2 goes on with IPv6, which the check does not try.
+    const half = freePort();
+    const older = Bun.listen({ hostname: "0.0.0.0", port: half, socket: { data: () => {} } });
+    const without = client({ port: half });
+    await without.call("addTorrent", metainfo, [], { dir: root });
+    expect(await without.withPort(async (now) => now)).toBe("taken");
+    older.stop(true);
   });
 
   test("a torrent just accepted opens the port before a check holds it, and goes on meanwhile", async () => {

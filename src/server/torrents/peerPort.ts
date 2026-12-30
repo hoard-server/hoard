@@ -37,31 +37,22 @@ export const openPort = async (port: number): Promise<ClosePort | null> => {
 /** The state of a socket that waits for connections, in `/proc/<pid>/net/tcp`. */
 const LISTENING = "0A";
 
-/** A table of the process' sockets; empty where there is none, as `tcp6` without IPv6. */
-const readTable = (file: string): ReadonlyArray<string> => {
-  try {
-    return readFileSync(file, "utf8").split("\n");
-  } catch {
-    return [];
-  }
-};
-
 /** Whether the process waits for connections on the port, as Linux tells it. */
-export const listensByProc = (pid: number, port: number, proc = "/proc"): boolean => {
-  const sockets = new Set(
-    ["tcp", "tcp6"]
-      .flatMap((table) => readTable(`${proc}/${pid}/net/${table}`))
-      .flatMap((line) => {
-        const [, local, , state, , , , , , inode] = line.trim().split(/\s+/);
-        const listens = state === LISTENING && parseInt(local?.split(":")[1] ?? "", 16) === port;
-        return listens ? [`socket:[${inode}]`] : [];
-      }),
-  );
-  if (sockets.size === 0) return false;
+export const listensByProc = (pid: number, port: number): boolean => {
   try {
-    return readdirSync(`${proc}/${pid}/fd`).some((fd) => {
+    const sockets = new Set(
+      readFileSync(`/proc/${pid}/net/tcp`, "utf8")
+        .split("\n")
+        .flatMap((line) => {
+          const [, local, , state, , , , , , inode] = line.trim().split(/\s+/);
+          const listens = state === LISTENING && parseInt(local?.split(":")[1] ?? "", 16) === port;
+          return listens ? [`socket:[${inode}]`] : [];
+        }),
+    );
+    if (sockets.size === 0) return false;
+    return readdirSync(`/proc/${pid}/fd`).some((fd) => {
       try {
-        return sockets.has(readlinkSync(`${proc}/${pid}/fd/${fd}`));
+        return sockets.has(readlinkSync(`/proc/${pid}/fd/${fd}`));
       } catch {
         // Closed meanwhile.
         return false;
@@ -77,7 +68,7 @@ export const listensByProc = (pid: number, port: number, proc = "/proc"): boolea
 export const listensByLsof = async (pid: number, port: number): Promise<boolean> => {
   try {
     const lsof = Bun.spawn(
-      ["lsof", "-nP", "-a", "-p", `${pid}`, `-iTCP:${port}`, "-sTCP:LISTEN", "-t"],
+      ["lsof", "-nP", "-a", "-p", `${pid}`, `-i4TCP:${port}`, "-sTCP:LISTEN", "-t"],
       { stdio: ["ignore", "pipe", "ignore"] },
     );
     return (await new Response(lsof.stdout).text()).trim() === `${pid}`;
@@ -87,7 +78,11 @@ export const listensByLsof = async (pid: number, port: number): Promise<boolean>
   }
 };
 
-/** Whether that process waits for connections on the port, TCP. */
+/**
+ * Whether that process waits for connections on the port, by TCP over IPv4.
+ * aria2 goes on with IPv6 alone when another program has the port over IPv4,
+ * which is what a router forwards and the check from outside tries.
+ */
 export const listensOn = async (pid: number, port: number): Promise<boolean> =>
   process.platform === "darwin" ? listensByLsof(pid, port) : listensByProc(pid, port);
 
