@@ -13,6 +13,7 @@ import { jobRoutes } from "./routes/jobs.ts";
 import { pluginRoutes, pluginSitesRoute } from "./routes/plugins.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { toolRoutes } from "./routes/tools.ts";
+import { torrentPortRoutes } from "./routes/torrentPort.ts";
 import { torrentRoutes } from "./routes/torrents.ts";
 import { VERSION } from "./version.ts";
 
@@ -38,6 +39,7 @@ export const createApp = (
       .use(accountRoutes(access))
       .use(jobRoutes(access))
       .use(torrentRoutes(access))
+      .use(torrentPortRoutes(access))
       .use(diskRoute(access))
       .use(categoryListRoute(access))
       .use(captureReadRoute(access))

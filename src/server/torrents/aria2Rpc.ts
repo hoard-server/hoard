@@ -11,6 +11,8 @@ import { Schema } from "effect";
 import { childEnvironment } from "../engines/aria2.ts";
 import type { GuardProxy, ProxySession } from "../engines/guardProxy.ts";
 import { TORRENT_LIMITS } from "../../domain/Torrent.ts";
+import type { TorrentPort } from "../../domain/TorrentPort.ts";
+import { openPort } from "./peerPort.ts";
 
 /** Settings of the shared aria2. */
 export interface TorrentClientOptions {
@@ -81,6 +83,12 @@ export interface TorrentClient {
   call(method: string, ...parameters: ReadonlyArray<Json>): Promise<Json>;
   /** The options that send a download's trackers and web addresses through the guard proxy. */
   proxied(): Promise<DownloadOptions>;
+  /**
+   * Runs `use` with what the peers' port is. While it is `free` it is held
+   * open meanwhile, and what else is asked of aria2 waits: aria2 tries to open
+   * it only as a torrent starts, and would go on without it.
+   */
+  withPort<A>(use: (state: TorrentPort["state"]) => Promise<A>): Promise<A>;
   close(): Promise<void>;
 }
 
@@ -91,6 +99,10 @@ export const makeTorrentClient = (
 ): TorrentClient => {
   let running: Promise<Running> | null = null;
   let closed = false;
+  /** The port was free as aria2 started, so who has it now is aria2. */
+  let foundFree = false;
+  /** Settles once nobody holds the port through `withPort`. */
+  let held: Promise<unknown> = Promise.resolve();
 
   const ask = async (
     { port, secret, child }: Running,
@@ -126,6 +138,9 @@ export const makeTorrentClient = (
 
   const start = async (): Promise<Running> => {
     if (options.dhtFile !== null) mkdirSync(dirname(options.dhtFile), { recursive: true });
+    const close = await openPort(options.port);
+    foundFree = close !== null;
+    close?.();
     const port = freePort();
     const secret = crypto.randomUUID();
     const child = Bun.spawn(
@@ -185,8 +200,9 @@ export const makeTorrentClient = (
     throw new Aria2Lost("aria2 could not be started for torrents");
   };
 
-  const ensure = (): Promise<Running> => {
-    if (closed) return Promise.reject(new Aria2Lost("Hoard is stopping"));
+  const ensure = async (): Promise<Running> => {
+    await held;
+    if (closed) throw new Aria2Lost("Hoard is stopping");
     running ??= start().catch((error: Error) => {
       running = null;
       if (error instanceof Aria2Lost) throw error;
@@ -206,6 +222,20 @@ export const makeTorrentClient = (
         "all-proxy-passwd": session.password,
         "proxy-method": "tunnel",
       };
+    },
+    withPort: (use) => {
+      const turn = held.then(async () => {
+        const close = await openPort(options.port);
+        try {
+          return await use(
+            close !== null ? "free" : foundFree && running !== null ? "open" : "taken",
+          );
+        } finally {
+          close?.();
+        }
+      });
+      held = turn.catch(() => {});
+      return turn;
     },
     close: async () => {
       closed = true;

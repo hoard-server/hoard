@@ -17,6 +17,7 @@ import { Jobs } from "../ports/Jobs.ts";
 import {
   type Call,
   call,
+  fakePeerPort,
   fakePlugins,
   fakeTools,
   logText,
@@ -541,6 +542,7 @@ describe("progress streams of a session", () => {
         storage,
         fakeTools(),
         fakePlugins(),
+        fakePeerPort(),
         fakeLookup().layer,
         Layer.succeed(Jobs, {
           inspectTorrent: () => Effect.die("unused"),
@@ -853,6 +855,7 @@ describe("progress streams and a second connection to the database", () => {
         storageLayer(path),
         fakeTools(),
         fakePlugins(),
+        fakePeerPort(),
         fakeLookup().layer,
         Layer.succeed(Jobs, {
           inspectTorrent: () => Effect.die("unused"),

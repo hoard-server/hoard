@@ -32,6 +32,7 @@ import {
   startSeeder,
   startTracker,
 } from "../torrents/torrent.testing.ts";
+import { askSite, makePeerPort } from "../torrents/peerPort.ts";
 import { findTool } from "./fixture.testing.ts";
 import { type GuardProxy, startGuardProxy } from "./guardProxy.ts";
 import { stagingDirectory } from "./partialFiles.ts";
@@ -71,7 +72,9 @@ afterAll(async () => {
 });
 
 /** A client of the shared aria2, closed after the test. */
-const client = (extra: { readonly callTimeoutMillis?: number } = {}): TorrentClient => {
+const client = (
+  extra: { readonly callTimeoutMillis?: number; readonly port?: number } = {},
+): TorrentClient => {
   const made = makeTorrentClient(
     { aria2cPath: ARIA2C, port: freePort(), dhtFile: null, trackerIntervalSeconds: 1, ...extra },
     proxy,
@@ -440,5 +443,91 @@ describe("the torrent engine", () => {
     // Both were tried: the tracker and the web address.
     expect(redirected).toBeGreaterThanOrEqual(2);
     expect(inside).toBe(0);
+  });
+
+  test("tells whether peers can connect: free, open once a torrent runs, or taken", async () => {
+    const port = freePort();
+    const shared = client({ port });
+    const state = () => shared.withPort(async (now) => now);
+    expect(await state()).toBe("free");
+
+    const { request } = await setup({ uploadLimit: 20_000 });
+    const run = Effect.runFork(
+      Stream.runDrain(makeTorrentEngine(shared).download(request(), () => {})),
+    );
+    while ((await state()) !== "open") await Bun.sleep(50);
+    await Effect.runPromise(Fiber.interrupt(run));
+
+    // Another program has it, by either of the two ways.
+    const other = freePort();
+    const waiting = client({ port: other });
+    const tcp = Bun.listen({ hostname: "127.0.0.1", port: other, socket: { data: () => {} } });
+    expect(await waiting.withPort(async (now) => now)).toBe("taken");
+    tcp.stop(true);
+    const udp = await Bun.udpSocket({ hostname: "127.0.0.1", port: other });
+    expect(await waiting.withPort(async (now) => now)).toBe("taken");
+    udp.close();
+    // Both are let go of again after a look.
+    expect(await waiting.withPort(async (now) => now)).toBe("free");
+    // aria2 started without it: that it runs does not make the port Hoard's.
+    const late = await Bun.udpSocket({ hostname: "127.0.0.1", port: other });
+    await waiting.call("getVersion");
+    expect(await waiting.withPort(async (now) => now)).toBe("taken");
+    late.close();
+  });
+
+  test("holds a free port for the check from outside, and torrents wait for it", async () => {
+    const port = freePort();
+    const shared = client({ port });
+    const order: Array<string> = [];
+    const site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async ({ url }) => {
+        const asked = Number(new URL(url).pathname.slice(1));
+        const reachable = await Bun.connect({
+          hostname: "127.0.0.1",
+          port: asked,
+          socket: { data: () => {} },
+        }).then(
+          () => true,
+          () => false,
+        );
+        await Bun.sleep(100);
+        order.push("checked");
+        return Response.json({ ip: "192.0.2.1", port: asked, reachable });
+      },
+    });
+    closing.push(() => site.stop(true));
+    const address = `http://127.0.0.1:${site.port}`;
+    const peerPort = makePeerPort(shared, port, (one) => askSite(one, address));
+    const check = Effect.runPromise(peerPort.check);
+    const called = shared.call("getVersion").then(() => order.push("called"));
+    // Not the public address the site told too.
+    expect(await check).toEqual({ reachable: true });
+    await called;
+    expect(order).toEqual(["checked", "called"]);
+    // Nothing listens there any more.
+    expect(await askSite(port, address)).toEqual({ reachable: false });
+
+    const answer = async (body: string, status = 200) => {
+      const odd = Bun.serve({ port: 0, fetch: () => new Response(body, { status }) });
+      closing.push(() => odd.stop(true));
+      const failure = await askSite(1, `http://127.0.0.1:${odd.port}`).catch((error) => error);
+      return failure.reason;
+    };
+    expect(await answer("", 429)).toMatch(/asked too often/);
+    expect(await answer("<html>")).toMatch(/says nothing about the port/);
+    expect(await answer("{}", 500)).toMatch(/says nothing about the port/);
+    expect(await answer("x".repeat(100_000))).toMatch(/says nothing about the port/);
+
+    const taken = Bun.listen({ hostname: "0.0.0.0", port: freePort(), socket: { data: () => {} } });
+    const refused = makePeerPort(client({ port: taken.port }), taken.port, () => {
+      throw new Error("It must not be asked");
+    });
+    expect(await Effect.runPromise(Effect.flip(refused.check))).toMatchObject({
+      reason: `Hoard can't use port ${taken.port}, so there is nothing to reach.`,
+    });
+    taken.stop(true);
   });
 });

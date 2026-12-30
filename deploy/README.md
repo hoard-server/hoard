@@ -170,6 +170,10 @@ ports:
   - "${TORRENT_PORT:-52413}:${TORRENT_PORT:-52413}/udp"
 ```
 
+**Settings → Torrents** in the dashboard shows whether Hoard can use the port, and checks from the
+internet whether it is reached. That check asks the site ifconfig.co to connect, which sees your public
+address; it runs only when you click it, and tests TCP only.
+
 This port is for peers only. Do not send it through the reverse proxy of the dashboard. Peers see
 your internet address, and they are not held to the rule against private addresses: see
 [Torrents](../README.md#torrents) in the main README.

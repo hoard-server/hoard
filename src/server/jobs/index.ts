@@ -8,6 +8,7 @@ import type { JobRepository } from "../ports/JobRepository.ts";
 import type { Jobs } from "../ports/Jobs.ts";
 import type { ClaimPlugin, RecordPluginRun } from "../ports/Plugins.ts";
 import type { PageLookup } from "../ports/PageLookup.ts";
+import type { PeerPort } from "../ports/PeerPort.ts";
 import type { Settings } from "../ports/Settings.ts";
 import { hostGuardLayer, type Lookup } from "./hostGuard.ts";
 import { jobCoreLayer } from "./service.ts";
@@ -44,7 +45,7 @@ export interface JobsOverrides {
 export const jobsLayerWith = (
   config: JobsConfig,
   overrides: JobsOverrides,
-): Layer.Layer<Jobs | PageLookup, never, JobRepository | Settings | Categories> => {
+): Layer.Layer<Jobs | PageLookup | PeerPort, never, JobRepository | Settings | Categories> => {
   const engines = enginesLayer(
     {
       aria2cPath: config.aria2cPath,
@@ -64,5 +65,5 @@ export const jobsLayerWith = (
 /** The job core over the aria2 and yt-dlp engines, and the format lookup. */
 export const jobsLayer = (
   config: JobsConfig,
-): Layer.Layer<Jobs | PageLookup, never, JobRepository | Settings | Categories> =>
+): Layer.Layer<Jobs | PageLookup | PeerPort, never, JobRepository | Settings | Categories> =>
   jobsLayerWith(config, {});

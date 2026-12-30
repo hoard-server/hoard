@@ -12,6 +12,7 @@ import { jobCoreLayer } from "../jobs/service.ts";
 import { eventually, fakeEngine, fakeMetainfos, fakeLookup } from "../jobs/testKit.testing.ts";
 import {
   call,
+  fakePeerPort,
   fakePlugins,
   fakeTools,
   memoryStorage,
@@ -173,7 +174,7 @@ describe("applying settings", () => {
         Layer.provideMerge(fakeLookup().layer),
         Layer.provide(hostGuardLayer([], async () => ["93.184.216.34"])),
         Layer.provideMerge(memoryStorage),
-        Layer.merge(Layer.merge(fakeTools(), fakePlugins())),
+        Layer.merge(Layer.mergeAll(fakeTools(), fakePlugins(), fakePeerPort())),
       ),
     );
     cleanups.push(() => runtime.dispose());

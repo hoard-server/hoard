@@ -7,7 +7,13 @@ import { Locator, TestHost } from "effect/ui/testing";
 import type { Job, JobState } from "../../../domain/Job.ts";
 import { LookupBusy } from "../../../domain/Resolve.ts";
 import { Jobs } from "../../../server/ports/Jobs.ts";
-import { fakePlugins, fakeTools, memoryStorage, testRuntime } from "../../../server/testing.ts";
+import {
+  fakePeerPort,
+  fakePlugins,
+  fakeTools,
+  memoryStorage,
+  testRuntime,
+} from "../../../server/testing.ts";
 import { fakeTorrents } from "../../../server/torrents/fakeTorrents.testing.ts";
 import { PENDING, SAVED, testBrowser, type Setup } from "../../testing.ts";
 import { DownloadWindow, windowProps } from "./DownloadWindow.ts";
@@ -70,6 +76,7 @@ const oneJob = (state: JobState, more: Partial<Job> = {}) => {
       memoryStorage,
       fakeTools(),
       fakePlugins(),
+      fakePeerPort(),
       fakeLookup().layer,
     ),
   );

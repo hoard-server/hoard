@@ -10,6 +10,7 @@ import { Jobs } from "../ports/Jobs.ts";
 import {
   call,
   type Call,
+  fakePeerPort,
   fakePlugins,
   fakeTools,
   memoryStorage,
@@ -50,6 +51,7 @@ const paused = () => {
       memoryStorage,
       fakeTools(),
       fakePlugins(),
+      fakePeerPort(),
       fakeLookup().layer,
       Layer.succeed(Jobs, {
         inspectTorrent: () => Effect.die("unused"),
@@ -162,6 +164,7 @@ describe("request limits", () => {
           memoryStorage,
           fakeTools(),
           fakePlugins(),
+          fakePeerPort(),
           fakeLookup().layer,
           Layer.succeed(Jobs, {
             inspectTorrent: () => Effect.die("unused"),
@@ -316,6 +319,7 @@ describe("looking an address up", () => {
         memoryStorage,
         fakeTools(),
         fakePlugins(),
+        fakePeerPort(),
         pages.layer,
         Layer.succeed(Jobs, {
           inspectTorrent: () => Effect.die("unused"),
@@ -393,6 +397,7 @@ describe("looking an address up", () => {
         memoryStorage,
         fakeTools(),
         fakePlugins(),
+        fakePeerPort(),
         fakeLookup(() => Effect.fail(new LookupBusy({ limit: 2 }))).layer,
         Layer.succeed(Jobs, {} as Jobs["Service"]),
       ),
@@ -575,6 +580,7 @@ describe("removing a job", () => {
         memoryStorage,
         fakeTools(),
         fakePlugins(),
+        fakePeerPort(),
         fakeLookup().layer,
         Layer.succeed(Jobs, {
           inspectTorrent: () => Effect.die("unused"),

@@ -144,6 +144,15 @@ export const settingsSections = (
         current: route._tag === "Categories",
       },
       {
+        key: "torrents",
+        label: "Torrents",
+        hint: "The port other people connect to, and whether they can",
+        icon: "network",
+        href: AppRoute.Torrents.href(),
+        count: null,
+        current: route._tag === "Torrents",
+      },
+      {
         key: "capture",
         label: "Browser capture",
         hint: "Which downloads the browser extension takes over",

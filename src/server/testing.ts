@@ -33,6 +33,7 @@ import {
   ToolNotUpdatable,
   TOOL_ENV_VARS,
 } from "../domain/Tools.ts";
+import { PortCheckFailed, type TorrentPort } from "../domain/TorrentPort.ts";
 import { hashSecret } from "./auth/secret.ts";
 import { type Storage, storageContext } from "./db/index.ts";
 import { migrateDatabase } from "./db/migrate.ts";
@@ -42,6 +43,7 @@ import { NO_SPEED } from "./jobs/speedHistory.ts";
 import { fakeLookup } from "./jobs/testKit.testing.ts";
 import { Jobs } from "./ports/Jobs.ts";
 import type { PageLookup } from "./ports/PageLookup.ts";
+import { PeerPort } from "./ports/PeerPort.ts";
 import { Plugins } from "./ports/Plugins.ts";
 import { Tools } from "./ports/Tools.ts";
 import { readAddress } from "./plugins/release.ts";
@@ -536,6 +538,26 @@ const fakeJobs = Layer.sync(Jobs, () => {
   };
 });
 
+/** What {@link fakePeerPort} says; a test changes it. */
+export interface PeerPortState {
+  state: TorrentPort["state"];
+  /** What a check from outside finds; a text is why it says nothing. */
+  reachable: boolean | string;
+}
+
+/** The port of torrents, as `now` has it. */
+export const fakePeerPort = (
+  now: PeerPortState = { state: "free", reachable: true },
+): Layer.Layer<PeerPort> =>
+  Layer.succeed(PeerPort, {
+    state: Effect.sync(() => ({ port: 52413, state: now.state })),
+    check: Effect.suspend(() =>
+      typeof now.reachable === "string"
+        ? Effect.fail(new PortCheckFailed({ reason: now.reachable }))
+        : Effect.succeed({ reachable: now.reachable }),
+    ),
+  });
+
 /**
  * A runtime over fake jobs, a fake lookup (see `fakeLookup`), fake tools, fake plugins and
  * the real stores, for tests of the routes and their clients.
@@ -543,13 +565,24 @@ const fakeJobs = Layer.sync(Jobs, () => {
  * @param storage - The stores; {@link memoryStorage} unless given.
  * @param tools - What `GET /api/tools` lists; {@link TEST_TOOLS} unless given.
  * @param lookup - The format lookup; `fakeLookup` unless given.
+ * @param peerPort - What the port of torrents is; free and reached unless given.
  */
 export const testRuntime = (
   storage: Layer.Layer<Storage> = memoryStorage,
   tools: ToolList = TEST_TOOLS,
   lookup: Layer.Layer<PageLookup> = fakeLookup().layer,
+  peerPort?: PeerPortState,
 ) =>
-  ManagedRuntime.make(Layer.mergeAll(fakeJobs, lookup, fakeTools(tools), fakePlugins(), storage));
+  ManagedRuntime.make(
+    Layer.mergeAll(
+      fakeJobs,
+      lookup,
+      fakeTools(tools),
+      fakePlugins(),
+      fakePeerPort(peerPort),
+      storage,
+    ),
+  );
 
 /** Something that answers requests, such as the app. */
 interface Handler {

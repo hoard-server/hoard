@@ -29,8 +29,10 @@ import { migrateDatabase } from "../server/db/migrate.ts";
 import { Jobs } from "../server/ports/Jobs.ts";
 import { SESSION_COOKIE } from "../server/routes/access.ts";
 import {
+  fakePeerPort,
   fakePlugins,
   fakeTools,
+  type PeerPortState,
   memoryStorage,
   TEST_ADMIN,
   TEST_DISK,
@@ -270,6 +272,8 @@ export interface ServerSetup {
   readonly market?: Partial<PluginMarket>;
   /** The log of every plugin. */
   readonly pluginRuns?: ReadonlyArray<PluginRun>;
+  /** What the port of torrents is; the test may change it later. */
+  readonly peerPort?: PeerPortState;
   /** The room for downloads; plenty, unless given. */
   readonly disk?: DiskSpace;
   readonly loginLimiter?: LoginLimiter;
@@ -293,6 +297,7 @@ export const testServer = ({
   plugins,
   market,
   pluginRuns,
+  peerPort,
   disk = TEST_DISK,
   loginLimiter,
   url = "/",
@@ -303,6 +308,7 @@ export const testServer = ({
       seededJobs(jobs, new Set(missingFiles), disk),
       fakeTools(tools),
       fakePlugins(plugins, market, pluginRuns),
+      fakePeerPort(peerPort),
       fakeLookup().layer,
       fresh ? emptyStorage : memoryStorage,
     ),
