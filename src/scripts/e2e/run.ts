@@ -11,7 +11,8 @@
  * and without their files, a speed limit set through the settings API that
  * reaches aria2 and slows the download, a streaming-site job that runs yt-dlp
  * (skipped without yt-dlp and ffmpeg in `.tools/`), every kind of download the
- * mock site lists with an ending, a torrent of which only some files are taken, and that no cookie or key
+ * mock site lists with an ending, a torrent of which only some files are taken,
+ * one that a second Hoard gets from a first, and that no cookie or key
  * reaches the server log or the database.
  *
  * Run it with `bun run e2e`; add `--build` to build `dist/hoard` and
@@ -72,6 +73,7 @@ import {
   type MediaTools,
   waitForAria2Exit,
 } from "./harness.ts";
+import { type OwnHoard, shareBetween } from "./share.ts";
 import { SIMULTANEOUS } from "../../domain/Settings.ts";
 import { LANDSCAPE_PROGRESS } from "../../extension/shared/windowSize.ts";
 
@@ -618,29 +620,25 @@ const scenario = async (workdir: string, tools: Tools) => {
   // Copied next to the working folder, so the run needs nothing from the source tree.
   const executable = join(workdir, "hoard");
   cpSync(builds.executable, executable);
-  const hoard = new HoardProcess(
-    executable,
-    cwd,
-    {
-      PATH: Bun.env["PATH"] ?? "",
-      HOME: Bun.env["HOME"] ?? workdir,
-      SERVER_HOST: "127.0.0.1",
-      SERVER_PORT: String(port),
-      DOWNLOAD_DIR: downloads,
-      DATABASE_PATH: databasePath,
-      ARIA2C_PATH: tools.aria2,
-      ...(tools.media
-        ? {
-            YTDLP_PATH: tools.media.ytdlp,
-            FFMPEG_PATH: tools.media.ffmpeg,
-            QJS_PATH: tools.media.qjs,
-          }
-        : {}),
-      ALLOWED_HOSTS: "127.0.0.1,localhost",
-      TORRENT_PORT: String(freePort()),
-    },
-    address,
-  );
+  const environment = {
+    PATH: Bun.env["PATH"] ?? "",
+    HOME: Bun.env["HOME"] ?? workdir,
+    SERVER_HOST: "127.0.0.1",
+    SERVER_PORT: String(port),
+    DOWNLOAD_DIR: downloads,
+    DATABASE_PATH: databasePath,
+    ARIA2C_PATH: tools.aria2,
+    ...(tools.media
+      ? {
+          YTDLP_PATH: tools.media.ytdlp,
+          FFMPEG_PATH: tools.media.ffmpeg,
+          QJS_PATH: tools.media.qjs,
+        }
+      : {}),
+    ALLOWED_HOSTS: "127.0.0.1,localhost",
+    TORRENT_PORT: String(freePort()),
+  };
+  const hoard = new HoardProcess(executable, cwd, environment, address);
   const jobs = (): JobRow[] => {
     const database = new Database(databasePath, { readonly: true });
     try {
@@ -648,6 +646,32 @@ const scenario = async (workdir: string, tools: Tools) => {
     } finally {
       database.close();
     }
+  };
+
+  /** Hoards of the sharing step, stopped at the end like the first. */
+  const others: HoardProcess[] = [];
+  /** A Hoard more, set up in a folder of its own. */
+  const another = async (name: string): Promise<OwnHoard> => {
+    const folder = join(workdir, name);
+    mkdirSync(folder);
+    const own = { downloads: join(folder, "downloads"), data: join(folder, "data") };
+    const at = freePort();
+    const started = new HoardProcess(
+      executable,
+      folder,
+      {
+        ...environment,
+        SERVER_PORT: String(at),
+        DOWNLOAD_DIR: own.downloads,
+        DATABASE_PATH: join(own.data, "hoard.db"),
+        TORRENT_PORT: String(freePort()),
+      },
+      `http://127.0.0.1:${at}`,
+    );
+    others.push(started);
+    await started.start();
+    const { session } = await setUpAndMakeKey(started.address, own.data, started);
+    return { address: started.address, session, downloads: own.downloads };
   };
 
   let context: BrowserContext | undefined;
@@ -1253,6 +1277,15 @@ const scenario = async (workdir: string, tools: Tools) => {
     const checked = await checkCases({ address, key, siteUrl, downloads });
     step(`${checked} kinds of downloads end as the mock site's page says`);
 
+    const [giver, taker] = await Promise.all([another("giver"), another("taker")]);
+    await shareBetween({
+      first: giver,
+      second: taker,
+      siteUrl,
+      closeFirst: () => site.stopSharing(),
+    });
+    step("a Hoard goes on uploading a finished torrent, and another gets all of it from there");
+
     const secret = readFileSync(join(dataDir, "secret.key"), "utf8").trim();
     for (const secretText of [site.cookieValue, key, temp, secret, ADMIN.password]) {
       if (hoard.output.includes(secretText)) fail("a cookie or key is in the server log");
@@ -1261,12 +1294,14 @@ const scenario = async (workdir: string, tools: Tools) => {
     note(`server log: ${hoard.output.trim()}`);
   } catch (error) {
     // Redacted before it is cut, so no secret is left half shown.
-    note(`server log (tail): ${redact(hoard.output).slice(-2000)}`);
+    for (const { output } of [hoard, ...others]) {
+      note(`server log (tail): ${redact(output).slice(-2000)}`);
+    }
     note(`fixture saw: ${JSON.stringify(site.seen.slice(-8))}`);
     throw error;
   } finally {
     await context?.close().catch(() => undefined);
-    hoard.kill();
+    for (const started of [hoard, ...others]) started.kill();
     // A yt-dlp of this run, and what it started, does not stop with a killed Hoard.
     stopYtdlp(workdir);
     // The folder is removed next, so wait for the aria2 that the killed Hoard leaves behind.

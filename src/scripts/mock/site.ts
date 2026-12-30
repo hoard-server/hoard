@@ -151,6 +151,11 @@ export class MockSite {
     return origin;
   }
 
+  /** Stops the client that shares the torrent; its tracker goes on. */
+  stopSharing(): Promise<void> {
+    return this.torrent.close();
+  }
+
   /** Stops listening and drops open connections. */
   async close(): Promise<void> {
     await this.torrent.close();

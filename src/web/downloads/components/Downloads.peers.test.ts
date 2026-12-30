@@ -53,8 +53,10 @@ describe("the peers of a torrent", () => {
   test("are listed busiest first, and pointing at one shows it in the picture too", () =>
     picture({}, (s) => {
       expect(Locator.all(s.root, role("row")).slice(1).map(Locator.textOf)).toEqual([
-        expect.stringMatching(/^203\.0\.113\.7:6881qBittorrent 5\.1\.0100%1\.9 MiB\/s.*Nothing$/),
-        expect.stringMatching(/^203\.0\.113\.8:51413Unknown25%.*Nothing293\.0 KiB\/s$/),
+        expect.stringMatching(
+          /^203\.0\.113\.7:6881qBittorrent 5\.1\.0qBittorrent 5\.1\.0100%1\.9 MiB\/s.*Nothing$/,
+        ),
+        expect.stringMatching(/^203\.0\.113\.8:51413UnknownUnknown25%.*Nothing293\.0 KiB\/s$/),
       ]);
       s.expect(Locator.className("swarm-stage")).toHaveText("You62%");
       s.fire(peerRow("203.0.113.8"), "pointerenter", {});

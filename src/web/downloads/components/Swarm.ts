@@ -232,7 +232,7 @@ const list = (h: H, peers: ReadonlyArray<NamedPeer>, pointed: string | null) =>
         h.thead.children(
           h.tr.children(
             h.th.attr("scope", "col").children("Address"),
-            h.th.attr("scope", "col").children("Program"),
+            h.th.class("swarm-program").attr("scope", "col").children("Program"),
             h.th.attr("scope", "col").children("Has"),
             h.th.class("is-end").attr("scope", "col").children("You receive"),
             h.th.class("is-end").attr("scope", "col").children("You send"),
@@ -246,8 +246,21 @@ const list = (h: H, peers: ReadonlyArray<NamedPeer>, pointed: string | null) =>
               .on("pointerenter", SwarmMessage.PointedAt({ id: peer.id }))
               .on("pointerleave", SwarmMessage.PointedAt({ id: null }))
               .children(
-                h.th.key("address").attr("scope", "row").children(peer.address),
-                h.td.key("program").children(peer.program ?? "Unknown"),
+                h.th
+                  .key("address")
+                  .attr("scope", "row")
+                  .children(
+                    // An address too long for its column goes on with the port.
+                    peer.address.slice(0, peer.address.lastIndexOf(":")),
+                    h.wbr.key("break"),
+                    peer.address.slice(peer.address.lastIndexOf(":")),
+                    // Only one of the two is there, by the room the list has.
+                    h.span.class("swarm-program-under").children(peer.program ?? "Unknown"),
+                  ),
+                h.td
+                  .key("program")
+                  .class("swarm-program")
+                  .children(peer.program ?? "Unknown"),
                 h.td.key("share").children(
                   h.span
                     .class("swarm-bar")
