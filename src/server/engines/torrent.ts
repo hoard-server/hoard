@@ -37,6 +37,7 @@ import {
   removeJobFiles,
   stagingDirectory,
 } from "./partialFiles.ts";
+import { arriving, keepForUpload } from "./torrentFiles.ts";
 import { type Arrived, bytesOf, mapOf, readBitfield, readControl } from "./pieceMap.ts";
 
 /** How often a running torrent is asked how far it is. */
@@ -65,15 +66,15 @@ const Status = Schema.Struct({
   numPieces: Schema.optionalKey(Schema.FiniteFromString),
   bitfield: Schema.optionalKey(Schema.String),
   errorCode: Schema.optionalKey(Schema.String),
+  uploadLength: Schema.optionalKey(Schema.FiniteFromString),
+  uploadSpeed: Schema.optionalKey(Schema.FiniteFromString),
 });
 type Status = typeof Status.Type;
 
 const readStatus = Schema.decodeUnknownSync(Status);
-const readGid = Schema.decodeUnknownSync(Schema.String);
+/** The number aria2 gives a download. */
+export const readGid = Schema.decodeUnknownSync(Schema.String);
 const STATUS_KEYS = Object.keys(Status.fields);
-
-/** Where aria2 puts a torrent's files, each named by its number: no name in a torrent reaches it. */
-const arriving = (staging: string): string => join(staging, "files");
 
 /** Where the finished files get their names, before they move to the download folder. */
 const named = (staging: string): string => join(staging, "named");
@@ -101,7 +102,7 @@ const drop = async (client: TorrentClient, gid: string): Promise<void> => {
 };
 
 /** Runs `use` on what `add` started; however it ends, aria2 lets go of it. */
-const withDownload = <A, E>(
+export const withDownload = <A, E>(
   client: TorrentClient,
   add: () => Promise<string>,
   use: (gid: string) => Effect.Effect<A, E>,
@@ -116,7 +117,8 @@ const known = (error: unknown): Aria2Lost | Aria2Refused => {
   throw error;
 };
 
-const statusOf = (client: TorrentClient, gid: string) =>
+/** How far a download is. */
+export const statusOf = (client: TorrentClient, gid: string) =>
   Effect.tryPromise({
     try: async () => readStatus(await client.call("tellStatus", gid, STATUS_KEYS)),
     catch: (error) =>
@@ -124,7 +126,8 @@ const statusOf = (client: TorrentClient, gid: string) =>
       known(error) instanceof Aria2Refused ? new Aria2Lost("aria2 has stopped") : known(error),
   });
 
-const failureOf = ({ errorCode }: Status): string =>
+/** Why a download failed, in words. */
+export const failureOf = ({ errorCode }: Status): string =>
   REASONS[errorCode ?? ""] ?? `aria2 failed with status ${errorCode ?? "unknown"}`;
 
 /**
@@ -342,7 +345,10 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
           const staging = stagingOf(request);
           const { info, files } = planOf(request);
           // Not when it was published before: then its files are not here any more.
-          if (!isPublished(staging, named(staging))) nameFiles(staging, info, files);
+          if (!isPublished(staging, named(staging))) {
+            if (request.torrent?.keep === true) keepForUpload(staging);
+            nameFiles(staging, info, files);
+          }
           return publishStaged(
             staging,
             request.directory,

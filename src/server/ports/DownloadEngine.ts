@@ -8,6 +8,8 @@ export interface TorrentRequest {
   readonly metainfo: Uint8Array;
   /** The numbers of the files to take, at least one; `null` for all. */
   readonly chosen: ReadonlyArray<number> | null;
+  /** Its files are to be uploaded once it is done; read only by `publish`. */
+  readonly keep?: boolean;
 }
 
 /** What an engine needs to fetch one file. */
