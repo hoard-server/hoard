@@ -8,7 +8,9 @@ import { Effect, Fiber, Stream } from "effect";
 import { HostGuard, hostGuardLayer } from "../jobs/hostGuard.ts";
 import type { EngineRequest } from "../ports/DownloadEngine.ts";
 import type { UploadProgress } from "../ports/Uploads.ts";
-import { makeTorrentClient } from "../torrents/aria2Rpc.ts";
+import type { Peer } from "../../domain/Torrent.ts";
+import { makeTorrentClient, type TorrentClient } from "../torrents/aria2Rpc.ts";
+import { peersOf } from "../torrents/peers.ts";
 import {
   freePort,
   madeFiles,
@@ -95,13 +97,16 @@ const downloaded = async (chosen: ReadonlyArray<number> | null = null) => {
   await Effect.runPromise(engine.publish(request, () => ""));
   await Effect.runPromise(engine.discard(request));
   await seeder.close();
-  return { shared, request, requestIn, library: join(request.directory, "Pack") };
+  return { shared, tracker, request, requestIn, library: join(request.directory, "Pack") };
 };
 
 const holds = (path: string, bytes: Uint8Array) => readFileSync(path).equals(bytes);
 
 test("a second Hoard gets everything from the first, whose uploader is gone", async () => {
   const { shared, request, requestIn, library } = await downloaded();
+  // Slow enough to look at while it goes on.
+  await shared.limit({ uploadSpeedLimit: 500_000, mostPeers: 55 });
+  expect(await peersOf(shared, request.jobId)).toEqual([]);
   const seen: Array<UploadProgress> = [];
   const upload = Effect.runFork(
     uploadTorrent(shared, request).pipe(
@@ -109,8 +114,27 @@ test("a second Hoard gets everything from the first, whose uploader is gone", as
     ),
   );
   const other = requestIn("second");
-  const engine = makeTorrentEngine(client());
-  await Effect.runPromise(Stream.runDrain(engine.download(other, () => {})));
+  const second = client();
+  const engine = makeTorrentEngine(second);
+  const download = Effect.runPromise(Stream.runDrain(engine.download(other, () => {})));
+  const seenBy = async (from: TorrentClient, wanted: (peer: Peer) => boolean) => {
+    for (let tries = 0; tries < 300; tries += 1) {
+      const found = (await peersOf(from, "job-1")).find(wanted);
+      if (found !== undefined) return found;
+      await Bun.sleep(20);
+    }
+    throw new Error("No such peer");
+  };
+  const [taker, giver] = await Promise.all([
+    seenBy(shared, ({ sendBps }) => sendBps > 0),
+    seenBy(second, ({ receiveBps }) => receiveBps > 0),
+  ]);
+  expect(taker).toMatchObject({ program: expect.stringMatching(/^aria2 \d/), receiveBps: 0 });
+  expect(taker.address).toMatch(/^127\.0\.0\.1:\d+$/);
+  expect(taker.share).toBeLessThan(1);
+  expect(giver).toMatchObject({ share: 1, sendBps: 0 });
+  await download;
+  expect(await peersOf(second, "job-1")).toEqual([]);
   await Effect.runPromise(engine.publish(other, () => ""));
   for (const { path, bytes } of FILES) {
     expect(holds(join(other.directory, "Pack", path), bytes)).toBe(true);
@@ -124,6 +148,21 @@ test("a second Hoard gets everything from the first, whose uploader is gone", as
   dropUpload(staging);
   expect(existsSync(uploadFolder(staging))).toBe(false);
   expect(existsSync(join(library, "a.bin"))).toBe(true);
+});
+
+test("asks the trackers a person set in place of the torrent's own", async () => {
+  const { shared, tracker, request, requestIn } = await downloaded();
+  await tracker.close();
+  const another = startTracker();
+  closing.push(another.close);
+  const asking = (each: EngineRequest): EngineRequest => ({
+    ...each,
+    torrent: { ...each.torrent!, trackers: [another.announce] },
+  });
+  const upload = Effect.runFork(Stream.runDrain(uploadTorrent(shared, asking(request))));
+  const engine = makeTorrentEngine(client());
+  await Effect.runPromise(Stream.runDrain(engine.download(asking(requestIn("second")), () => {})));
+  await Effect.runPromise(Fiber.interrupt(upload));
 });
 
 test("uploads a part of the files, and what was not chosen stays out of the library", async () => {

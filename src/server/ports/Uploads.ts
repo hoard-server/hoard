@@ -1,5 +1,6 @@
 import { Context, type Effect, Schema, type Stream } from "effect";
 
+import type { Peer } from "../../domain/Torrent.ts";
 import type { EngineRequest } from "./DownloadEngine.ts";
 
 /** A snapshot of a running upload. */
@@ -27,7 +28,7 @@ export interface TorrentLimits {
   readonly mostPeers: number;
 }
 
-/** Uploads finished torrents to others, from what `publish` kept for it. */
+/** What torrents do with others: uploading once finished, from what `publish` kept, and who the peers are. */
 export class Uploads extends Context.Service<
   Uploads,
   {
@@ -35,6 +36,8 @@ export class Uploads extends Context.Service<
     upload(request: EngineRequest): Stream.Stream<UploadProgress, UploadEnded | UploadLost>;
     /** Deletes what was kept for uploading, never a file in the download folder. */
     drop(request: Pick<EngineRequest, "directory" | "jobId">): Effect.Effect<void>;
+    /** Who the job's torrent exchanges data with now; nobody while it does not run. */
+    peers(jobId: string): Effect.Effect<ReadonlyArray<Peer>>;
     /** Sets the bounds, also of what runs. */
     limit(limits: TorrentLimits): Effect.Effect<void>;
   }

@@ -85,6 +85,8 @@ export interface TorrentClient {
    * @throws {@link Aria2Refused} or {@link Aria2Lost}.
    */
   call(method: string, ...parameters: ReadonlyArray<Json>): Promise<Json>;
+  /** aria2's number of the download each job runs now, by the job's id. */
+  readonly runs: Map<string, string>;
   /** The options that send a download's trackers and web addresses through the guard proxy. */
   proxied(): Promise<DownloadOptions>;
   /**
@@ -259,6 +261,7 @@ export const makeTorrentClient = (
   };
 
   return {
+    runs: new Map(),
     call: (method, ...parameters) =>
       unheld(async () => {
         const answer = await ask(await ensure(), method, parameters);

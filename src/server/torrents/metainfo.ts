@@ -1,6 +1,7 @@
 /** What a `.torrent` file and a magnet link say. */
 import {
   hexHash,
+  isTracker,
   TORRENT_LIMITS,
   type TorrentFile,
   type TorrentInfo,
@@ -162,6 +163,46 @@ export const readLayout = (bytes: Uint8Array): TorrentLayout => {
   };
 };
 
+/** The trackers a `.torrent` file names, those Hoard can ask. */
+export const readTrackers = (bytes: Uint8Array): ReadonlyArray<string> => {
+  const root = readBencode(bytes);
+  if (!isDictionary(root)) return [];
+  const tiers = root.entries.get("announce-list");
+  const listed = Array.isArray(tiers)
+    ? tiers.flatMap((tier: Bencode) => (Array.isArray(tier) ? tier : [tier]))
+    : [];
+  const named = [root.entries.get("announce"), ...listed].flatMap((each) =>
+    each instanceof Uint8Array ? [utf8.decode(each).trim()] : [],
+  );
+  return [...new Set(named)].filter(isTracker).slice(0, TORRENT_LIMITS.trackers);
+};
+
+/** The trackers a magnet link names. */
+export const magnetTrackers = (link: string): ReadonlyArray<string> =>
+  URL.parse(link)?.searchParams.getAll("tr") ?? [];
+
+/**
+ * Trackers as they are stored: each once, without empty lines.
+ *
+ * @throws {@link BadTorrent} naming the first that is none.
+ */
+export const checkedTrackers = (typed: ReadonlyArray<string>): ReadonlyArray<string> => {
+  // aria2 takes them in one text with commas between them.
+  const trackers = [...new Set(typed.map((one) => one.trim().replaceAll(",", "%2C")))].filter(
+    (one) => one !== "",
+  );
+  const wrong = trackers.find((one) => !isTracker(one));
+  if (wrong !== undefined) {
+    throw new BadTorrent(
+      `Not a tracker's address: ${wrong.slice(0, 100)}. It starts with http://, https:// or udp://`,
+    );
+  }
+  if (trackers.length > TORRENT_LIMITS.trackers) {
+    throw new BadTorrent(`A torrent can have at most ${TORRENT_LIMITS.trackers} trackers`);
+  }
+  return trackers;
+};
+
 /** What a magnet link says. */
 export interface Magnet {
   readonly infoHash: string;
@@ -170,9 +211,6 @@ export interface Magnet {
   /** The link with only what finds the torrent, for aria2 and to keep. */
   readonly link: string;
 }
-
-/** Trackers kept of a magnet link; more only slow the search down. */
-const MAX_TRACKERS = 50;
 
 /** A link that names a torrent, and what helps to find it. */
 export const magnetLink = (
@@ -208,7 +246,7 @@ export const readMagnet = (address: string): Magnet => {
   const shown = url.searchParams.get("dn");
   const name = shown === null ? null : sanitizeFileName(shown);
   const trackers = [...new Set(url.searchParams.getAll("tr"))]
-    .filter((tracker) => /^(?:https?|udp):\/\/[^\s\u0000-\u001f]+$/i.test(tracker))
-    .slice(0, MAX_TRACKERS);
+    .filter(isTracker)
+    .slice(0, TORRENT_LIMITS.trackers);
   return { infoHash, name, link: magnetLink({ infoHash, name }, trackers) };
 };

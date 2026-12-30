@@ -44,6 +44,10 @@ export interface StoredTorrent {
   readonly metainfo: Uint8Array | null;
   /** The numbers of the files to take; `null` for all. */
   readonly chosen: ReadonlyArray<number> | null;
+  /** The trackers a person set, in place of the torrent's own; `null` for those. */
+  readonly trackers: ReadonlyArray<string> | null;
+  /** How fast it was uploaded; `null` until it was. */
+  readonly uploadSpeed: JobSpeed | null;
 }
 
 /** Persistent job storage. Storage failures are defects. */

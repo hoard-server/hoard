@@ -1,5 +1,6 @@
 import { Cause, Effect, Layer, ManagedRuntime, Option, Queue, Stream } from "effect";
 
+import type { Peer } from "../../domain/Torrent.ts";
 import { DEFAULT_CAPTURE_RULES } from "../../domain/captureMatch.ts";
 import { BUILT_IN_CATEGORIES, type Category } from "../../domain/Category.ts";
 import {
@@ -82,6 +83,8 @@ export const fakeEngine = () => {
     started: [] as Array<string>,
     dropped: [] as Array<string>,
     limits: null as TorrentLimits | null,
+    /** Who each job exchanges data with. */
+    peers: new Map<string, ReadonlyArray<Peer>>(),
     sends: (id: string, sentBytes: number, speedBps = 100) => {
       const queue = uploads.running.get(id);
       if (!queue) throw new Error(`Not uploading: ${id}`);
@@ -105,6 +108,7 @@ export const fakeEngine = () => {
         ),
       ),
     drop: ({ jobId }) => Effect.sync(() => void uploads.dropped.push(jobId)),
+    peers: (id) => Effect.sync(() => uploads.peers.get(id) ?? []),
     limit: (limits) => Effect.sync(() => void (uploads.limits = limits)),
   });
   const engineLayer = Layer.succeed(DownloadEngine, {

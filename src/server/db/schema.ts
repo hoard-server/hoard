@@ -12,7 +12,7 @@ import {
 // Types only: drizzle-kit loads this file on its own.
 import type { CaptureRules } from "../../domain/Capture.ts";
 import type { CategoryIcon } from "../../domain/Category.ts";
-import type { JobEngine, JobState, LogLevel, Media } from "../../domain/Job.ts";
+import type { JobEngine, JobState, JobSpeed, LogLevel, Media } from "../../domain/Job.ts";
 import type { EjsEngine } from "../../domain/Tools.ts";
 
 /** A blob read back as a plain `Uint8Array`, not a Node `Buffer`. */
@@ -96,6 +96,10 @@ export const jobTorrent = sqliteTable(
     metainfo: bytes("metainfo"),
     /** The numbers of the files to take; `null` for all. */
     chosen: text("chosen", { mode: "json" }).$type<ReadonlyArray<number>>(),
+    /** The trackers a person set; `null` for the torrent's own. */
+    trackers: text("trackers", { mode: "json" }).$type<ReadonlyArray<string>>(),
+    /** How fast it was uploaded, as `JobSpeed`; `null` until it was. */
+    uploadSpeed: text("upload_speed", { mode: "json" }).$type<JobSpeed>(),
   },
   (table) => [index("job_torrent_hash").on(table.infoHash)],
 );

@@ -25,6 +25,7 @@ import { readSmallFile, SmallFileError } from "./probe.ts";
 import { makeSites, type Sites } from "./sites.ts";
 import { makeTorrentClient, type TorrentClientOptions } from "../torrents/aria2Rpc.ts";
 import { readMagnet } from "../torrents/metainfo.ts";
+import { peersOf } from "../torrents/peers.ts";
 import { makePeerPort } from "../torrents/peerPort.ts";
 import { fetchMetainfo, makeTorrentEngine } from "./torrent.ts";
 import { dropUpload } from "./torrentFiles.ts";
@@ -188,6 +189,7 @@ export const enginesLayer = (
           upload: (request) => uploadTorrent(torrentClient, request),
           drop: ({ directory, jobId }) =>
             Effect.sync(() => dropUpload(stagingDirectory(directory, jobId))),
+          peers: (jobId) => Effect.promise(() => peersOf(torrentClient, jobId)),
           limit: (limits) =>
             Effect.promise(() =>
               // One that is gone starts with them.

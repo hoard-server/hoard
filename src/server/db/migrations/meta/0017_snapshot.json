@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c9e2c7d7-1b75-43ee-923e-614f6bc27013",
+  "id": "fc9e8e12-aa25-4363-b0db-46871384a448",
   "prevId": "c00acda4-9d16-4e5a-ad31-52ec499d3d50",
   "tables": {
     "admins": {
@@ -345,6 +345,20 @@
         },
         "chosen": {
           "name": "chosen",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "trackers": {
+          "name": "trackers",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "upload_speed": {
+          "name": "upload_speed",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

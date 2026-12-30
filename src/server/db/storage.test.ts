@@ -263,23 +263,32 @@ describe("JobRepository", () => {
 
   test("keeps what a torrent job downloads across reopen, and deletes it with the job", async () => {
     const infoHash = "a".repeat(40);
+    const NEW = { metainfo: null, chosen: null, trackers: null, uploadSpeed: null };
+    const uploadSpeed = { stepMs: 1000, points: [5], peakBps: 5, averageBps: 5, activeMs: 1000 };
     await run(
       Effect.gen(function* () {
         const jobs = yield* JobRepository;
-        yield* jobs.insert(record("one"), { infoHash, metainfo: null, chosen: null });
-        yield* jobs.insert(record("two"), { infoHash, metainfo: null, chosen: [4] });
+        yield* jobs.insert(record("one"), { ...NEW, infoHash });
+        yield* jobs.insert(record("two"), { ...NEW, infoHash, chosen: [4] });
         yield* jobs.insert(record("three"));
         yield* jobs.updateTorrent("one", { metainfo: new Uint8Array([1, 2]) });
         yield* jobs.updateTorrent("one", { chosen: [2, 5] });
+        yield* jobs.updateTorrent("one", { trackers: ["udp://t.test:80"], uploadSpeed });
         yield* jobs.updateTorrent("two", { chosen: null });
       }),
     );
     const torrentOf = (id: string) => run(JobRepository.use((jobs) => jobs.torrent(id)));
     const withIt = () => run(JobRepository.use((jobs) => jobs.jobsOfTorrent(infoHash)));
     expect(await torrentOf("one")).toEqual(
-      Option.some({ infoHash, metainfo: new Uint8Array([1, 2]), chosen: [2, 5] }),
+      Option.some({
+        infoHash,
+        metainfo: new Uint8Array([1, 2]),
+        chosen: [2, 5],
+        trackers: ["udp://t.test:80"],
+        uploadSpeed,
+      }),
     );
-    expect(await torrentOf("two")).toEqual(Option.some({ infoHash, metainfo: null, chosen: null }));
+    expect(await torrentOf("two")).toEqual(Option.some({ ...NEW, infoHash }));
     expect(await torrentOf("three")).toEqual(Option.none());
     expect((await withIt()).toSorted()).toEqual(["one", "two"]);
 

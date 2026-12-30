@@ -12,6 +12,9 @@ export const TORRENT_LIMITS = {
   pathParts: 32,
   /** Longest magnet link, in characters. */
   magnetLength: 8192,
+  /** Trackers of one torrent; more only slow the search down. */
+  trackers: 50,
+  trackerLength: 2048,
 } as const;
 
 /** One file a torrent holds. */
@@ -70,6 +73,39 @@ export const FilesArrived = Schema.Struct({
 
 /** Decoded form of {@link FilesArrived}. */
 export type FilesArrived = typeof FilesArrived.Type;
+
+/** Somebody a torrent exchanges data with. */
+export const Peer = Schema.Struct({
+  /** Its address and port, which tell it apart. */
+  address: Schema.String,
+  /** The program it says it is; `null` when it says nothing known. */
+  program: Schema.NullOr(Schema.String),
+  /** How much of the torrent it has, from 0 to 1. */
+  share: Schema.Finite,
+  /** Bytes per second that come from it. */
+  receiveBps: Schema.Finite,
+  /** Bytes per second it is sent. */
+  sendBps: Schema.Finite,
+});
+
+/** Decoded form of {@link Peer}. */
+export type Peer = typeof Peer.Type;
+
+/** The trackers a torrent job asks for peers. */
+export const JobTrackers = Schema.Struct({
+  trackers: Schema.Array(Schema.String),
+  /** A person changed them: they are not the torrent's own. */
+  changed: Schema.Boolean,
+});
+
+/** Decoded form of {@link JobTrackers}. */
+export type JobTrackers = typeof JobTrackers.Type;
+
+/** Whether an address can be a tracker's. */
+export const isTracker = (address: string): boolean =>
+  address.length <= TORRENT_LIMITS.trackerLength &&
+  /^(?:https?|udp):\/\/[^\s\u0000-\u001f/]+/i.test(address) &&
+  !/[\s\u0000-\u001f]/.test(address);
 
 /** An unfinished job downloads this torrent already. */
 export class TorrentExists extends Schema.TaggedError<TorrentExists>()("TorrentExists", {

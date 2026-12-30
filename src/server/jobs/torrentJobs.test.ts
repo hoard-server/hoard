@@ -362,6 +362,61 @@ describe("choosing files later", () => {
   });
 });
 
+describe("trackers", () => {
+  const OWN = "http://tracker.test/announce";
+  const NEW = "udp://new.test:80";
+
+  test("are the torrent's own until changed, and what runs asks new ones once restarted", async () => {
+    const { add, engine, jobs } = setup();
+    const { id } = await add(PACK);
+    await eventually(() => engine.running.has(id));
+    const read = () => jobs.run((service) => service.trackers(id));
+    expect(await read()).toEqual({ trackers: [OWN], changed: false });
+
+    const set = await jobs.run((service) => service.setTrackers(id, [OWN, NEW]));
+    expect(set).toEqual({ trackers: [OWN, NEW], changed: true });
+    expect(engine.started).toHaveLength(1);
+    await jobs.run((service) => service.restartTorrent(id));
+    await eventually(() => engine.started.length === 2 && engine.running.has(id));
+    expect(engine.started[1]?.torrent?.trackers).toEqual([OWN, NEW]);
+
+    expect(await jobs.run((service) => service.setTrackers(id, null))).toEqual({
+      trackers: [OWN],
+      changed: false,
+    });
+    await expect(jobs.run((service) => service.setTrackers(id, ["x"]))).rejects.toMatchObject({
+      _tag: "TorrentRefused",
+    });
+  });
+
+  test("of a magnet link nobody has answered are asked too", async () => {
+    const { addMagnet, peers, jobs } = setup();
+    const link = `${magnetLink(readTorrent(PACK))}&tr=${encodeURIComponent(OWN)}`;
+    const { id } = await addMagnet(link);
+    expect(await jobs.run((service) => service.trackers(id))).toEqual({
+      trackers: [OWN],
+      changed: false,
+    });
+    await jobs.run((service) => service.setTrackers(id, [NEW]));
+    await jobs.run((service) => service.restartTorrent(id));
+    await eventually(() => peers.asked.at(-1)?.includes(encodeURIComponent(NEW)) === true);
+    expect(peers.asked.at(-1)).not.toContain(encodeURIComponent(OWN));
+  });
+
+  test("are nothing a plain download has", async () => {
+    const { addFile, jobs } = setup();
+    const { id } = await addFile("a.bin");
+    for (const call of [
+      jobs.run((service) => service.trackers(id)),
+      jobs.run((service) => service.setTrackers(id, null)),
+      jobs.run((service) => service.restartTorrent(id)),
+      jobs.run((service) => service.peers(id)),
+    ]) {
+      await expect(call).rejects.toMatchObject({ _tag: "TorrentRefused" });
+    }
+  });
+});
+
 describe("uploading", () => {
   /** A torrent of 10,050 bytes that has just been saved. */
   const finished = async (ratio?: number) => {
@@ -453,6 +508,38 @@ describe("uploading", () => {
     await other.jobs.run((service) => service.remove(other.id, { deleteFile: false }));
     expect(other.uploads.running.has(other.id)).toBe(false);
     expect(other.uploads.dropped).toEqual([other.id]);
+  });
+
+  test("tells how fast it went, also after a restart", async () => {
+    const { uploads, id, jobs, start } = await uploading(3);
+    expect(await jobs.run((service) => service.speed(id))).not.toHaveProperty("upload");
+    uploads.sends(id, 0, 0);
+    await Bun.sleep(30);
+    uploads.sends(id, 6000, 700);
+    await Bun.sleep(30);
+    const { upload, peakBps } = await jobs.run((service) => service.speed(id));
+    expect(upload?.peakBps).toBe(700);
+    expect(peakBps).toBe(100);
+    await jobs.dispose();
+    const again = start();
+    await eventually(() => uploads.started.length === 2);
+    expect((await again.run((service) => service.speed(id))).upload?.peakBps).toBe(700);
+  });
+
+  test("starts again from what it has when asked, and does nothing for a torrent at rest", async () => {
+    const { uploads, id, jobs } = await uploading(3);
+    uploads.sends(id, 6000);
+    await Bun.sleep(30);
+    await jobs.run((service) => service.restartTorrent(id));
+    await eventually(() => uploads.started.length === 2 && uploads.running.has(id));
+    uploads.sends(id, 500);
+    await Bun.sleep(30);
+    expect((await jobs.run((service) => service.get(id))).uploadedBytes).toBe(6500);
+    expect(uploads.dropped).toEqual([]);
+    await jobs.run((service) => service.stopUpload(id));
+    await jobs.run((service) => service.restartTorrent(id));
+    await Bun.sleep(30);
+    expect(uploads.started).toHaveLength(2);
   });
 
   test("keeps the same torrent from being added again meanwhile", async () => {

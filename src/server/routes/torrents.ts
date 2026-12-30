@@ -90,6 +90,12 @@ const whileThere = (signal: AbortSignal) =>
  * `POST /api/jobs/:id/stop-upload` ends the upload of a finished torrent for good and
  * answers the job; one that is not uploaded stays as it is.
  *
+ * `GET /api/jobs/:id/peers` answers who it exchanges data with now, as `Peer`s.
+ *
+ * `GET /api/jobs/:id/trackers` answers its trackers as `JobTrackers`; `PUT` `{trackers}`,
+ * `null` for the torrent's own, sets them. What runs asks them only once it is started
+ * again, which `POST /api/jobs/:id/restart` does, from what it has.
+ *
  * Each answers 422 `TorrentRefused` with the reason for what cannot be used, and
  * the first two 409 `TorrentExists` when an unfinished job downloads it already,
  * with that job's id as `jobId`.
@@ -145,6 +151,41 @@ export const torrentRoutes = (access: Access) =>
     .get("/jobs/:id/files", async ({ request, set, params, status }) => {
       const result = await access.authorize({ request, set }, "caller", () =>
         Jobs.use((jobs) => jobs.filesArrived(params.id)),
+      );
+      return result.ok ? result.value : status(result.code, result.body);
+    })
+    .get("/jobs/:id/peers", async ({ request, set, params, status }) => {
+      const result = await access.authorize({ request, set }, "caller", () =>
+        Jobs.use((jobs) => jobs.peers(params.id)),
+      );
+      return result.ok ? result.value : status(result.code, result.body);
+    })
+    .get("/jobs/:id/trackers", async ({ request, set, params, status }) => {
+      const result = await access.authorize({ request, set }, "caller", () =>
+        Jobs.use((jobs) => jobs.trackers(params.id)),
+      );
+      return result.ok ? result.value : status(result.code, result.body);
+    })
+    .put(
+      "/jobs/:id/trackers",
+      async ({ request, set, params, body, status }) => {
+        const result = await access.authorize({ request, set }, "caller", () =>
+          Jobs.use((jobs) => jobs.setTrackers(params.id, body.trackers)),
+        );
+        return result.ok ? result.value : status(result.code, result.body);
+      },
+      {
+        body: t.Object({
+          trackers: t.Union([
+            t.Null(),
+            t.Array(t.String({ maxLength: TORRENT_LIMITS.trackerLength }), { maxItems: 200 }),
+          ]),
+        }),
+      },
+    )
+    .post("/jobs/:id/restart", async ({ request, set, params, status }) => {
+      const result = await access.authorize({ request, set }, "caller", () =>
+        Jobs.use((jobs) => jobs.restartTorrent(params.id)),
       );
       return result.ok ? result.value : status(result.code, result.body);
     })

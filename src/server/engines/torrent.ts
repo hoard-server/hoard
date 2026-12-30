@@ -111,6 +111,31 @@ export const withDownload = <A, E>(
     Effect.promise(() => drop(client, gid)),
   );
 
+/** Runs `use` while it is known which of aria2's downloads is the job's, so its peers can be asked for. */
+export const running = <A, E>(
+  client: TorrentClient,
+  jobId: string,
+  gid: string,
+  use: Effect.Effect<A, E>,
+): Effect.Effect<A, E> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => client.runs.set(jobId, gid)),
+    () => use,
+    () =>
+      Effect.sync(() => {
+        // Not the number of a run that began since.
+        if (client.runs.get(jobId) === gid) client.runs.delete(jobId);
+      }),
+  );
+
+/** The trackers a person set, in place of the torrent's own. */
+export const trackerOptions = (
+  torrent: EngineRequest["torrent"],
+): Readonly<Record<string, string>> =>
+  torrent?.trackers === undefined
+    ? {}
+    : { "bt-exclude-tracker": "*", "bt-tracker": torrent.trackers.join(",") };
+
 /** aria2's own two errors; anything else is a mistake of Hoard's. */
 const known = (error: unknown): Aria2Lost | Aria2Refused => {
   if (error instanceof Aria2Lost || error instanceof Aria2Refused) return error;
@@ -255,6 +280,7 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
       // Stops as soon as the chosen files are here.
       "seed-time": "0",
       continue: "true",
+      ...trackerOptions(request.torrent),
       "allow-overwrite": "true",
       ...(request.speedLimit === null ? {} : { "max-download-limit": `${request.speedLimit}` }),
     };
@@ -315,7 +341,7 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
             const ended = yield* withDownload(
               client,
               () => add(request),
-              (gid) => follow(request, gid, show),
+              (gid) => running(client, request.jobId, gid, follow(request, gid, show)),
             ).pipe(
               Effect.as(null),
               Effect.catchIf(

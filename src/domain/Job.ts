@@ -241,11 +241,8 @@ export const JobLogEntry = Schema.Struct({
 /** Decoded form of {@link JobLogEntry}. */
 export type JobLogEntry = typeof JobLogEntry.Type;
 
-/**
- * How fast a job downloaded, over the time it was downloading: pauses and
- * waits are left out. A job from before speeds were kept has no points.
- */
-export const JobSpeed = Schema.Struct({
+/** One speed over time. */
+const speedFields = {
   /** How long each point covers, in milliseconds; longer for a longer download. */
   stepMs: Schema.Finite,
   /** The average speed of each step, in bytes per second, oldest first; at most `LIMITS.speedPoints`. */
@@ -256,6 +253,16 @@ export const JobSpeed = Schema.Struct({
   averageBps: Schema.Finite,
   /** How long it was downloading, in milliseconds. */
   activeMs: Schema.Finite,
+};
+
+/**
+ * How fast a job downloaded, over the time it was downloading: pauses and
+ * waits are left out. A job from before speeds were kept has no points.
+ */
+export const JobSpeed = Schema.Struct({
+  ...speedFields,
+  /** The same for what a torrent sent to others, over the time it could; absent until it sent any. */
+  upload: Schema.optionalKey(Schema.Struct(speedFields)),
 });
 
 /** Decoded form of {@link JobSpeed}. */

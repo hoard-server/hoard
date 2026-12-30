@@ -9,7 +9,7 @@ import { UploadEnded, UploadLost, type UploadProgress } from "../ports/Uploads.t
 import { Aria2Lost, Aria2Refused, type TorrentClient } from "../torrents/aria2Rpc.ts";
 import { readLayout, readTorrent } from "../torrents/metainfo.ts";
 import { stagingDirectory } from "./partialFiles.ts";
-import { failureOf, readGid, statusOf, withDownload } from "./torrent.ts";
+import { failureOf, readGid, running, statusOf, trackerOptions, withDownload } from "./torrent.ts";
 import { uploadFolder } from "./torrentFiles.ts";
 
 /** How often an upload is asked how far it is. */
@@ -45,6 +45,7 @@ export const uploadTorrent = (
               "index-out": Array.from({ length: count }, (_, at) => `${at + 1}=${at + 1}`),
               // Hoard decides when it is enough.
               "seed-ratio": "0.0",
+              ...trackerOptions(torrent),
               ...options,
             }),
           );
@@ -77,19 +78,24 @@ export const uploadTorrent = (
               "bt-seed-unverified": "true",
             }),
           (gid) =>
-            Effect.gen(function* () {
-              while (true) {
-                const status = yield* statusOf(client, gid);
-                if (status.status !== "active") {
-                  return yield* new UploadEnded({ reason: failureOf(status) });
+            running(
+              client,
+              request.jobId,
+              gid,
+              Effect.gen(function* () {
+                while (true) {
+                  const status = yield* statusOf(client, gid);
+                  if (status.status !== "active") {
+                    return yield* new UploadEnded({ reason: failureOf(status) });
+                  }
+                  Queue.offerUnsafe(queue, {
+                    sentBytes: status.uploadLength ?? 0,
+                    speedBps: status.uploadSpeed ?? 0,
+                  });
+                  yield* Effect.sleep(POLL);
                 }
-                Queue.offerUnsafe(queue, {
-                  sentBytes: status.uploadLength ?? 0,
-                  speedBps: status.uploadSpeed ?? 0,
-                });
-                yield* Effect.sleep(POLL);
-              }
-            }),
+              }),
+            ),
         );
       }).pipe(
         Effect.mapError((error) => {
