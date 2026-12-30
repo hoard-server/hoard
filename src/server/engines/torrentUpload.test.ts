@@ -7,6 +7,7 @@ import { Effect, Fiber, Stream } from "effect";
 
 import { HostGuard, hostGuardLayer } from "../jobs/hostGuard.ts";
 import type { EngineRequest } from "../ports/DownloadEngine.ts";
+import type { UploadProgress } from "../ports/Uploads.ts";
 import { makeTorrentClient } from "../torrents/aria2Rpc.ts";
 import {
   freePort,
@@ -20,7 +21,7 @@ import { type GuardProxy, startGuardProxy } from "./guardProxy.ts";
 import { stagingDirectory } from "./partialFiles.ts";
 import { makeTorrentEngine } from "./torrent.ts";
 import { dropUpload, uploadFolder } from "./torrentFiles.ts";
-import { uploadTorrent, type UploadProgress } from "./torrentUpload.ts";
+import { uploadTorrent } from "./torrentUpload.ts";
 
 setDefaultTimeout(60_000);
 
@@ -32,7 +33,6 @@ if (!ARIA2C) throw new Error("aria2c not found: run src/scripts/fetch-tools.sh")
 const root = mkdtempSync(join(tmpdir(), "hoard-upload-"));
 // Neither ends where a piece does, so choosing one leaves bits of the other.
 const FILES = madeFiles({ "a.bin": 700_000, "b.bin": 900_000 });
-const NO_LIMITS = { speedLimit: null, mostPeers: null };
 
 let proxy: GuardProxy;
 const closing: Array<() => Promise<void> | void> = [];
@@ -104,7 +104,7 @@ test("a second Hoard gets everything from the first, whose uploader is gone", as
   const { shared, request, requestIn, library } = await downloaded();
   const seen: Array<UploadProgress> = [];
   const upload = Effect.runFork(
-    uploadTorrent(shared, request, NO_LIMITS).pipe(
+    uploadTorrent(shared, request).pipe(
       Stream.runForEach((progress) => Effect.sync(() => void seen.push(progress))),
     ),
   );
@@ -128,7 +128,7 @@ test("a second Hoard gets everything from the first, whose uploader is gone", as
 
 test("uploads a part of the files, and what was not chosen stays out of the library", async () => {
   const { shared, request, requestIn, library } = await downloaded([1]);
-  const upload = Effect.runFork(Stream.runDrain(uploadTorrent(shared, request, NO_LIMITS)));
+  const upload = Effect.runFork(Stream.runDrain(uploadTorrent(shared, request)));
   const other = requestIn("second");
   const engine = makeTorrentEngine(client());
   await Effect.runPromise(Stream.runDrain(engine.download(other, () => {})));
@@ -145,7 +145,7 @@ test("does not upload, or mend, a file somebody has changed", async () => {
   // In place, as an editor of tags does: it is the same file as the kept one.
   writeFileSync(join(library, "a.bin"), mine);
   const error = await Effect.runPromise(
-    Effect.flip(Stream.runDrain(uploadTorrent(shared, request, NO_LIMITS))),
+    Effect.flip(Stream.runDrain(uploadTorrent(shared, request))),
   );
   expect(error).toMatchObject({ reason: "The files have changed since they were downloaded" });
   expect(holds(join(library, "a.bin"), mine)).toBe(true);

@@ -39,6 +39,13 @@ import { Metainfos } from "../ports/Metainfos.ts";
 import { Jobs } from "../ports/Jobs.ts";
 import { PageLookup } from "../ports/PageLookup.ts";
 import { Settings } from "../ports/Settings.ts";
+import {
+  type TorrentLimits,
+  type UploadEnded,
+  type UploadLost,
+  type UploadProgress,
+  Uploads,
+} from "../ports/Uploads.ts";
 
 /** Who adds the jobs of tests that do not care. */
 export const CREATOR: JobCreator = { createdBy: "test", createdByKeyId: null };
@@ -69,7 +76,38 @@ export const fakeEngine = () => {
     discardFails: false,
     onDiscard: (_jobId: string): void => {},
   };
-  const layer = Layer.succeed(DownloadEngine, {
+  /** Uploads that run, the jobs whose kept files were deleted, and the bounds last set. */
+  const uploads = {
+    running: new Map<string, Queue.Queue<UploadProgress, UploadEnded | UploadLost | Cause.Done>>(),
+    started: [] as Array<string>,
+    dropped: [] as Array<string>,
+    limits: null as TorrentLimits | null,
+    sends: (id: string, sentBytes: number, speedBps = 100) => {
+      const queue = uploads.running.get(id);
+      if (!queue) throw new Error(`Not uploading: ${id}`);
+      Queue.offerUnsafe(queue, { sentBytes, speedBps });
+    },
+    fail: (id: string, error: UploadEnded | UploadLost) => {
+      const queue = uploads.running.get(id);
+      if (!queue) throw new Error(`Not uploading: ${id}`);
+      Queue.failCauseUnsafe(queue, Cause.fail(error));
+    },
+  };
+  const uploadsLayer = Layer.succeed(Uploads, {
+    upload: ({ jobId }) =>
+      Stream.callback<UploadProgress, UploadEnded | UploadLost>((queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            uploads.started.push(jobId);
+            uploads.running.set(jobId, queue);
+          }),
+          () => Effect.sync(() => void uploads.running.delete(jobId)),
+        ),
+      ),
+    drop: ({ jobId }) => Effect.sync(() => void uploads.dropped.push(jobId)),
+    limit: (limits) => Effect.sync(() => void (uploads.limits = limits)),
+  });
+  const engineLayer = Layer.succeed(DownloadEngine, {
     download: (job, note) =>
       Stream.callback<EngineProgress, EngineError | ResumableFailure>((queue) =>
         Effect.acquireRelease(
@@ -110,7 +148,8 @@ export const fakeEngine = () => {
     return queue;
   };
   return {
-    layer,
+    layer: Layer.merge(engineLayer, uploadsLayer),
+    uploads,
     running,
     started,
     discarded,

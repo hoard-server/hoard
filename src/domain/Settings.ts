@@ -11,6 +11,12 @@ export const SPEED_LIMIT = {
 /** How many downloads may run at once. */
 export const SIMULTANEOUS = { min: 1, max: 9 } as const;
 
+/** How often a finished torrent may be uploaded, as a part of its size. */
+export const UPLOAD_RATIO = { min: 0.1, max: 100 } as const;
+
+/** How many peers a torrent may talk to at once. */
+export const MOST_PEERS = { min: 1, max: 1000 } as const;
+
 /**
  * The server's settings, changed by an admin in the dashboard and kept in the
  * database. Not environment variables: they change while the server runs.
@@ -38,6 +44,22 @@ export const ServerSettings = Schema.Struct({
    * folder. Read as each download finishes: files already there stay.
    */
   sortIntoFolders: Schema.Boolean,
+  /**
+   * A finished torrent is uploaded until it has sent this many times its size;
+   * `null` stops it as soon as it is here. Lowered, it ends uploads that have
+   * sent enough by then. A torrent that finished under `null` stays stopped.
+   */
+  uploadRatio: Schema.NullOr(
+    Schema.Finite.check(Schema.isBetween({ minimum: UPLOAD_RATIO.min, maximum: UPLOAD_RATIO.max })),
+  ),
+  /** Bytes per second all torrents together may send, `null` for no limit. It changes at once. */
+  uploadSpeedLimit: Schema.NullOr(
+    Schema.Int.check(Schema.isBetween({ minimum: SPEED_LIMIT.min, maximum: SPEED_LIMIT.max })),
+  ),
+  /** Peers each torrent talks to at most. Torrents that run already keep theirs. */
+  mostPeers: Schema.Int.check(
+    Schema.isBetween({ minimum: MOST_PEERS.min, maximum: MOST_PEERS.max }),
+  ),
 });
 
 /** Decoded form of {@link ServerSettings}. */
@@ -48,6 +70,9 @@ export const DEFAULT_SETTINGS: ServerSettings = {
   downloadSpeedLimit: null,
   simultaneousDownloads: 3,
   sortIntoFolders: true,
+  uploadRatio: null,
+  uploadSpeedLimit: null,
+  mostPeers: 55,
 };
 
 /** Some of the settings, to store; the others stay as they are. */
@@ -55,6 +80,9 @@ export const SettingsChange = Schema.Struct({
   downloadSpeedLimit: Schema.optionalKey(ServerSettings.fields.downloadSpeedLimit),
   simultaneousDownloads: Schema.optionalKey(ServerSettings.fields.simultaneousDownloads),
   sortIntoFolders: Schema.optionalKey(ServerSettings.fields.sortIntoFolders),
+  uploadRatio: Schema.optionalKey(ServerSettings.fields.uploadRatio),
+  uploadSpeedLimit: Schema.optionalKey(ServerSettings.fields.uploadSpeedLimit),
+  mostPeers: Schema.optionalKey(ServerSettings.fields.mostPeers),
 });
 
 /** Decoded form of {@link SettingsChange}. */

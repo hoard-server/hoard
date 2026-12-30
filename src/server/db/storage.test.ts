@@ -22,7 +22,7 @@ import { LoginFailed } from "../../domain/Auth.ts";
 import { DEFAULT_CAPTURE_RULES } from "../../domain/captureMatch.ts";
 import { BUILT_IN_CATEGORIES } from "../../domain/Category.ts";
 import { LIMITS } from "../../domain/Job.ts";
-import { SPEED_LIMIT } from "../../domain/Settings.ts";
+import { DEFAULT_SETTINGS, SPEED_LIMIT } from "../../domain/Settings.ts";
 import { hashSecret } from "../auth/secret.ts";
 import { Admins } from "../ports/Admins.ts";
 import { ApiKeys } from "../ports/ApiKeys.ts";
@@ -66,6 +66,8 @@ const record = (id: string, fields: Partial<JobRecord> = {}): JobRecord => ({
   doneBytes: 0,
   speedBps: 0,
   pieces: null,
+  uploadedBytes: 0,
+  uploading: false,
   error: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   referer: "https://example.com/",
@@ -522,20 +524,28 @@ describe("Categories", () => {
 describe("Settings", () => {
   test("start with no speed limit, and keep a change across reopen", async () => {
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
     });
     expect(
       await run(Settings.use((settings) => settings.set({ downloadSpeedLimit: 65_536 }))),
-    ).toEqual({ downloadSpeedLimit: 65_536, simultaneousDownloads: 3, sortIntoFolders: true });
+    ).toEqual({
+      ...DEFAULT_SETTINGS,
+      downloadSpeedLimit: 65_536,
+      simultaneousDownloads: 3,
+      sortIntoFolders: true,
+    });
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: 65_536,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
     });
     await run(Settings.use((settings) => settings.set({ downloadSpeedLimit: null })));
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
@@ -545,6 +555,7 @@ describe("Settings", () => {
     await run(Settings.use((settings) => settings.set({ downloadSpeedLimit: 2048 })));
     await run(Settings.use((settings) => settings.set({})));
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: 2048,
       simultaneousDownloads: 9,
       sortIntoFolders: true,
@@ -606,6 +617,7 @@ describe("Settings", () => {
     expect(await run(Settings.use((settings) => settings.ejsEngine))).toBe("deno");
     await run(Settings.use((settings) => settings.setEjsEngine("quickjs")));
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
@@ -1002,6 +1014,7 @@ describe("migrations", () => {
     const failed = Option.getOrThrow(await run(JobRepository.use((store) => store.find("failed"))));
     expect(failed.error).toBe("The server answered 404");
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,

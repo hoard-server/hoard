@@ -87,6 +87,9 @@ const whileThere = (signal: AbortSignal) =>
  * `POST /api/jobs/:id/files` `{files}`, `null` for all, changes that, also while
  * it runs; 409 `InvalidJobState` once it is finished.
  *
+ * `POST /api/jobs/:id/stop-upload` ends the upload of a finished torrent for good and
+ * answers the job; one that is not uploaded stays as it is.
+ *
  * Each answers 422 `TorrentRefused` with the reason for what cannot be used, and
  * the first two 409 `TorrentExists` when an unfinished job downloads it already,
  * with that job's id as `jobId`.
@@ -142,6 +145,12 @@ export const torrentRoutes = (access: Access) =>
     .get("/jobs/:id/files", async ({ request, set, params, status }) => {
       const result = await access.authorize({ request, set }, "caller", () =>
         Jobs.use((jobs) => jobs.filesArrived(params.id)),
+      );
+      return result.ok ? result.value : status(result.code, result.body);
+    })
+    .post("/jobs/:id/stop-upload", async ({ request, set, params, status }) => {
+      const result = await access.authorize({ request, set }, "caller", () =>
+        Jobs.use((jobs) => jobs.stopUpload(params.id)),
       );
       return result.ok ? result.value : status(result.code, result.body);
     })

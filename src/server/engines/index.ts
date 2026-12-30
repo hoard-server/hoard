@@ -14,6 +14,7 @@ import {
 } from "../ports/DownloadEngine.ts";
 import { Metainfos } from "../ports/Metainfos.ts";
 import { PageLookup } from "../ports/PageLookup.ts";
+import { Uploads } from "../ports/Uploads.ts";
 import { PeerPort } from "../ports/PeerPort.ts";
 import type { ClaimPlugin, RecordPluginRun } from "../ports/Plugins.ts";
 import { type Aria2Options, makeAria2Engine, scopedGuardProxy } from "./aria2.ts";
@@ -26,6 +27,8 @@ import { makeTorrentClient, type TorrentClientOptions } from "../torrents/aria2R
 import { readMagnet } from "../torrents/metainfo.ts";
 import { makePeerPort } from "../torrents/peerPort.ts";
 import { fetchMetainfo, makeTorrentEngine } from "./torrent.ts";
+import { dropUpload } from "./torrentFiles.ts";
+import { uploadTorrent } from "./torrentUpload.ts";
 import { makeYtdlpEngine, type YtdlpSource } from "./ytdlp.ts";
 
 /** How long a site may take to send a `.torrent` file. */
@@ -161,7 +164,7 @@ export const enginesLayer = (
   torrents: Omit<TorrentClientOptions, "aria2cPath">,
   claim: ClaimPlugin = () => null,
   record: RecordPluginRun = () => {},
-): Layer.Layer<DownloadEngine | Metainfos | PageLookup | PeerPort, never, HostGuard> =>
+): Layer.Layer<DownloadEngine | Uploads | Metainfos | PageLookup | PeerPort, never, HostGuard> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const proxy = yield* scopedGuardProxy;
@@ -180,6 +183,16 @@ export const enginesLayer = (
         Context.add(Metainfos, {
           fetch: (link, directory) => fetchMetainfo(torrentClient, readMagnet(link), directory),
           download: (request) => downloadMetainfo(proxy, request),
+        }),
+        Context.add(Uploads, {
+          upload: (request) => uploadTorrent(torrentClient, request),
+          drop: ({ directory, jobId }) =>
+            Effect.sync(() => dropUpload(stagingDirectory(directory, jobId))),
+          limit: (limits) =>
+            Effect.promise(() =>
+              // One that is gone starts with them.
+              torrentClient.limit(limits).catch(() => {}),
+            ),
         }),
         Context.add(PeerPort, makePeerPort(torrentClient, torrents.port)),
         Context.add(PageLookup, makePageLookup(ytdlp, proxy, guard, { sites })),

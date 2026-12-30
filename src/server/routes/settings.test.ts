@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { Layer, ManagedRuntime } from "effect";
 
-import { SPEED_LIMIT } from "../../domain/Settings.ts";
+import { DEFAULT_SETTINGS, SPEED_LIMIT } from "../../domain/Settings.ts";
 import { createApp } from "../app.ts";
 import { hostGuardLayer } from "../jobs/hostGuard.ts";
 import { jobCoreLayer } from "../jobs/service.ts";
@@ -48,6 +48,7 @@ describe("settings", () => {
   test("start with no speed limit, and keep what the admin sets", async () => {
     const { app, admin } = await signedIn();
     expect(await (await call(app, "/api/settings", admin)).json()).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
@@ -60,11 +61,13 @@ describe("settings", () => {
     });
     expect(put.status).toBe(200);
     expect(await put.json()).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: 262_144,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
     });
     expect(await (await call(app, "/api/settings", admin)).json()).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: 262_144,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
@@ -76,6 +79,7 @@ describe("settings", () => {
       ...admin,
     });
     expect(await off.json()).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
@@ -93,6 +97,7 @@ describe("settings", () => {
       expect([bad, (await put(bad)).status]).toEqual([bad, 422]);
     }
     expect(await (await call(app, "/api/settings", admin)).json()).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: SPEED_LIMIT.max,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
@@ -107,17 +112,20 @@ describe("settings", () => {
     }
     await patch({ downloadSpeedLimit: 65_536 });
     expect(await (await patch({ simultaneousDownloads: 9 })).json()).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: 65_536,
       simultaneousDownloads: 9,
       sortIntoFolders: true,
     });
     expect(await (await patch({ downloadSpeedLimit: null })).json()).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 9,
       sortIntoFolders: true,
     });
     // Nothing sent, nothing changed.
     expect(await (await patch({})).json()).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 9,
       sortIntoFolders: true,
@@ -155,6 +163,7 @@ describe("settings", () => {
       expect(apply.status).toBe(403);
     }
     expect(await (await call(app, "/api/settings", admin)).json()).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,

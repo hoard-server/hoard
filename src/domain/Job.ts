@@ -183,6 +183,12 @@ export const Job = Schema.Struct({
    * looking, but gives its place in the queue to another job. Absent otherwise.
    */
   waitingForPeers: Schema.optionalKey(Schema.Boolean),
+  /** Bytes a torrent has sent to others; absent until it has sent any. */
+  uploadedBytes: Schema.optionalKey(Schema.Finite),
+  /** A finished torrent that is still uploaded to others; absent for any other job. */
+  uploading: Schema.optionalKey(Schema.Boolean),
+  /** Bytes per second a torrent sends to others now; absent while it sends nothing. */
+  uploadBps: Schema.optionalKey(Schema.Finite),
   error: Schema.NullOr(Schema.String),
   /** ISO 8601. */
   createdAt: Schema.String,

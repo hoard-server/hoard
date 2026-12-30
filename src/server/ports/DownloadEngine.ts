@@ -52,6 +52,9 @@ export interface EngineProgress {
   readonly speedBps: number;
   /** As `Job.pieces`; absent when the engine does not know. */
   readonly pieces?: string | null;
+  /** Bytes a torrent sent to others since this run began. */
+  readonly sentBytes?: number;
+  readonly uploadBps?: number;
 }
 
 /** A finished download, in its place. */

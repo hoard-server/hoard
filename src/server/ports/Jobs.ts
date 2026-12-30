@@ -85,6 +85,8 @@ export class Jobs extends Context.Service<
       id: string,
       chosen: ReadonlyArray<number> | null,
     ): Effect.Effect<Job, JobNotFound | InvalidJobState | TorrentRefused>;
+    /** Ends the upload of a finished torrent for good; one that is not uploaded stays as it is. */
+    stopUpload(id: string): Effect.Effect<Job, JobNotFound>;
     get(id: string): Effect.Effect<Job, JobNotFound>;
     /** What happened to the job, oldest first: the newest `LIMITS.logEntries` entries. */
     log(id: string): Effect.Effect<ReadonlyArray<JobLogEntry>, JobNotFound>;

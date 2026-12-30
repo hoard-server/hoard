@@ -11,6 +11,7 @@ import { Schema } from "effect";
 import { childEnvironment } from "../engines/aria2.ts";
 import type { GuardProxy, ProxySession } from "../engines/guardProxy.ts";
 import { TORRENT_LIMITS } from "../../domain/Torrent.ts";
+import type { TorrentLimits } from "../ports/Uploads.ts";
 import type { TorrentPort } from "../../domain/TorrentPort.ts";
 import { type ClosePort, listensOn, openPort } from "./peerPort.ts";
 
@@ -92,6 +93,8 @@ export interface TorrentClient {
    * it only as a torrent starts, and would go on without it.
    */
   withPort<A>(use: (state: TorrentPort["state"]) => Promise<A>): Promise<A>;
+  /** Sets the bounds of all torrents, now and for every process started later. */
+  limit(limits: TorrentLimits): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -102,6 +105,11 @@ export const makeTorrentClient = (
 ): TorrentClient => {
   let running: Promise<Running> | null = null;
   let closed = false;
+  let limits: TorrentLimits = { uploadSpeedLimit: null, mostPeers: 55 };
+  const limitOptions = () => ({
+    "max-overall-upload-limit": `${limits.uploadSpeedLimit ?? 0}`,
+    "bt-max-peers": `${limits.mostPeers}`,
+  });
   /** When aria2 last accepted a torrent, which it opens the port for a moment later. */
   let acceptedAt = Number.NEGATIVE_INFINITY;
   /** Settles once nobody holds the port through `withPort`. */
@@ -182,7 +190,7 @@ export const makeTorrentClient = (
         "--bt-enable-lpd=false",
         // Hoard decides what runs; this only must not be in its way.
         "--max-concurrent-downloads=10000",
-        "--max-overall-upload-limit=0",
+        ...Object.entries(limitOptions()).map(([name, value]) => `--${name}=${value}`),
         "--file-allocation=none",
         "--auto-save-interval=5",
         "--follow-torrent=false",
@@ -283,6 +291,12 @@ export const makeTorrentClient = (
           () => {},
         );
       return turn;
+    },
+    limit: async (next) => {
+      limits = next;
+      // One that is starting may have read the old ones.
+      const now = await running?.catch(() => null);
+      if (now) await ask(now, "changeGlobalOption", [limitOptions()]);
     },
     close: async () => {
       closed = true;

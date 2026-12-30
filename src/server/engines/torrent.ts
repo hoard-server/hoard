@@ -295,6 +295,8 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
           doneBytes: Math.min(sizeBytes, Math.floor(share * sizeBytes)),
           speedBps: status.downloadSpeed,
           pieces: arrived && mapOf(arrived),
+          sentBytes: status.uploadLength ?? 0,
+          uploadBps: status.uploadSpeed ?? 0,
         });
         yield* Effect.sleep(POLL);
       }

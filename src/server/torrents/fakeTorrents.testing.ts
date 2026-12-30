@@ -59,7 +59,7 @@ export const fakeTorrents = (
   jobs: Map<string, Job>,
 ): Pick<
   Jobs["Service"],
-  "inspectTorrent" | "createTorrent" | "torrent" | "filesArrived" | "chooseFiles"
+  "inspectTorrent" | "createTorrent" | "torrent" | "filesArrived" | "chooseFiles" | "stopUpload"
 > => {
   const kept = new Map<string, JobTorrent & { readonly infoHash: string }>();
   const refuseSame = (infoHash: string) => {
@@ -138,6 +138,14 @@ export const fakeTorrents = (
         return job;
       }),
     torrent: (id) => Effect.map(find(id), ({ torrent: { info, chosen } }) => ({ info, chosen })),
+    stopUpload: (id) =>
+      Effect.gen(function* () {
+        const job = jobs.get(id);
+        if (job === undefined) return yield* new JobNotFound({ id });
+        const { uploading: _uploading, uploadBps: _uploadBps, ...stopped } = job;
+        jobs.set(id, stopped);
+        return stopped;
+      }),
     // What the job has, one chosen file after the other.
     filesArrived: (id) =>
       Effect.map(find(id), ({ job, torrent: { info, chosen } }) => {

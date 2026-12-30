@@ -4,8 +4,9 @@ import { existsSync } from "node:fs";
 import { Effect, Queue, Stream } from "effect";
 
 import { chosenFiles } from "../../domain/Torrent.ts";
-import { EngineError, type EngineRequest } from "../ports/DownloadEngine.ts";
-import { type Aria2Lost, Aria2Refused, type TorrentClient } from "../torrents/aria2Rpc.ts";
+import type { EngineRequest } from "../ports/DownloadEngine.ts";
+import { UploadEnded, UploadLost, type UploadProgress } from "../ports/Uploads.ts";
+import { Aria2Lost, Aria2Refused, type TorrentClient } from "../torrents/aria2Rpc.ts";
 import { readLayout, readTorrent } from "../torrents/metainfo.ts";
 import { stagingDirectory } from "./partialFiles.ts";
 import { failureOf, readGid, statusOf, withDownload } from "./torrent.ts";
@@ -13,21 +14,6 @@ import { uploadFolder } from "./torrentFiles.ts";
 
 /** How often an upload is asked how far it is. */
 const POLL = "1 second";
-
-/** Bounds of one upload. */
-export interface UploadLimits {
-  /** Bytes per second it may send; `null` for no limit. */
-  readonly speedLimit: number | null;
-  /** Peers it talks to at most; `null` for as many as aria2 likes. */
-  readonly mostPeers: number | null;
-}
-
-/** A snapshot of a running upload. */
-export interface UploadProgress {
-  /** Bytes sent since this upload began; it begins anew whenever aria2 does. */
-  readonly sentBytes: number;
-  readonly speedBps: number;
-}
 
 /**
  * Uploads what {@link keepForUpload} kept, until interrupted. Fails when that
@@ -37,15 +23,14 @@ export interface UploadProgress {
 export const uploadTorrent = (
   client: TorrentClient,
   request: EngineRequest,
-  { speedLimit, mostPeers }: UploadLimits,
-): Stream.Stream<UploadProgress, EngineError | Aria2Lost> =>
-  Stream.callback<UploadProgress, EngineError | Aria2Lost>(
+): Stream.Stream<UploadProgress, UploadEnded | UploadLost> =>
+  Stream.callback<UploadProgress, UploadEnded | UploadLost>(
     (queue) =>
       Effect.gen(function* () {
         const { torrent } = request;
         const folder = uploadFolder(stagingDirectory(request.directory, request.jobId));
         if (torrent === undefined || !existsSync(folder)) {
-          return yield* new EngineError({ reason: "The files to upload are no longer there" });
+          return yield* new UploadEnded({ reason: "The files to upload are no longer there" });
         }
         const { metainfo, chosen } = torrent;
         const { count } = readLayout(metainfo);
@@ -76,7 +61,7 @@ export const uploadTorrent = (
                   return;
                 }
                 if (status.status === "complete" || status.status === "error") {
-                  return yield* new EngineError({
+                  return yield* new UploadEnded({
                     reason: "The files have changed since they were downloaded",
                   });
                 }
@@ -90,15 +75,13 @@ export const uploadTorrent = (
           () =>
             start({
               "bt-seed-unverified": "true",
-              ...(speedLimit === null ? {} : { "max-upload-limit": `${speedLimit}` }),
-              ...(mostPeers === null ? {} : { "bt-max-peers": `${mostPeers}` }),
             }),
           (gid) =>
             Effect.gen(function* () {
               while (true) {
                 const status = yield* statusOf(client, gid);
                 if (status.status !== "active") {
-                  return yield* new EngineError({ reason: failureOf(status) });
+                  return yield* new UploadEnded({ reason: failureOf(status) });
                 }
                 Queue.offerUnsafe(queue, {
                   sentBytes: status.uploadLength ?? 0,
@@ -109,10 +92,12 @@ export const uploadTorrent = (
             }),
         );
       }).pipe(
-        Effect.catchIf(
-          (error): error is Aria2Refused => error instanceof Aria2Refused,
-          () => Effect.fail(new EngineError({ reason: "aria2 did not accept the torrent" })),
-        ),
+        Effect.mapError((error) => {
+          if (error instanceof Aria2Lost) return new UploadLost({ reason: error.message });
+          return error instanceof Aria2Refused
+            ? new UploadEnded({ reason: "aria2 did not accept the torrent" })
+            : error;
+        }),
       ),
     // Only the latest snapshot matters.
     { bufferSize: 1, strategy: "sliding" },

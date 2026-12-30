@@ -44,6 +44,8 @@ const toChanges = (
   userAgent: patch.userAgent,
   cookies: patch.cookies,
   queuePosition: patch.queuePosition,
+  uploadedBytes: patch.uploadedBytes,
+  uploading: patch.uploading,
 });
 
 /** {@link JobRepository} on SQLite. */

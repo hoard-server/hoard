@@ -16,6 +16,7 @@ import {
   startSeeder,
   startTracker,
 } from "../torrents/torrent.testing.ts";
+import { UploadEnded, UploadLost } from "../ports/Uploads.ts";
 import { hostGuardLayer } from "./hostGuard.ts";
 import { jobsLayerWith } from "./index.ts";
 import { jobCoreLayer } from "./service.ts";
@@ -51,7 +52,14 @@ const torrentOf = (name: string) => makeTorrent(name, FILES, "http://tracker.tes
 const PACK = torrentOf("Pack");
 
 /** A job core over the fake engine; call `start` again to restart it. */
-const setup = (options: { concurrency?: number; patience?: number; inspect?: number } = {}) => {
+const setup = (
+  options: {
+    concurrency?: number;
+    patience?: number;
+    inspect?: number;
+    ratio?: number;
+  } = {},
+) => {
   const downloadDir = folder();
   const repository = memoryRepository();
   const engine = fakeEngine();
@@ -59,6 +67,7 @@ const setup = (options: { concurrency?: number; patience?: number; inspect?: num
   const settings = memorySettings({
     simultaneousDownloads: options.concurrency ?? 3,
     sortIntoFolders: true,
+    uploadRatio: options.ratio ?? null,
   });
   const start = () => {
     const jobs = startJobs(
@@ -68,6 +77,7 @@ const setup = (options: { concurrency?: number; patience?: number; inspect?: num
         storageRetryMillis: 5,
         peersWaitMillis: options.patience ?? 60_000,
         inspectMillis: options.inspect ?? 60_000,
+        uploadRetryMillis: 5,
       }).pipe(
         Layer.provide([engine.layer, peers.layer, fakeLookup().layer]),
         Layer.provide(hostGuardLayer([], async () => ["93.184.216.34"])),
@@ -96,7 +106,19 @@ const setup = (options: { concurrency?: number; patience?: number; inspect?: num
       doneBytes,
       speedBps,
     });
-  return { repository, engine, peers, jobs, start, add, addMagnet, addFile, get, arrives };
+  return {
+    settings,
+    repository,
+    engine,
+    peers,
+    jobs,
+    start,
+    add,
+    addMagnet,
+    addFile,
+    get,
+    arrives,
+  };
 };
 
 describe("adding a torrent", () => {
@@ -337,6 +359,138 @@ describe("choosing files later", () => {
     await expect(choose((await addFile("a.bin")).id)).rejects.toMatchObject({
       _tag: "TorrentRefused",
     });
+  });
+});
+
+describe("uploading", () => {
+  /** A torrent of 10,050 bytes that has just been saved. */
+  const finished = async (ratio?: number) => {
+    const kit = setup(ratio === undefined ? {} : { ratio });
+    const job = await kit.add(PACK);
+    await eventually(() => kit.engine.running.has(job.id));
+    kit.arrives(job.id, 10_050);
+    await kit.jobs.until(job.id, ({ doneBytes }) => doneBytes === 10_050);
+    kit.engine.complete(job.id);
+    await kit.jobs.until(job.id, ({ state }) => state === "done");
+    return { ...kit, id: job.id, uploads: kit.engine.uploads };
+  };
+  const uploading = async (ratio: number) => {
+    const kit = await finished(ratio);
+    await eventually(() => kit.uploads.running.has(kit.id));
+    return kit;
+  };
+
+  test("does not happen unless the settings say so", async () => {
+    const { uploads, get, id } = await finished();
+    await Bun.sleep(50);
+    expect(uploads.started).toEqual([]);
+    expect(await get(id)).not.toHaveProperty("uploading");
+  });
+
+  test("goes on until the ratio is reached, and takes no place in the queue", async () => {
+    const { uploads, get, id, addFile, engine, settings } = await uploading(2);
+    settings.control.current = { ...settings.control.current, simultaneousDownloads: 1 };
+    const file = await addFile("a.bin");
+    await eventually(() => engine.running.has(file.id));
+    uploads.sends(id, 15_000, 700);
+    await eventually(() => uploads.running.has(id));
+    await Bun.sleep(30);
+    expect(await get(id)).toMatchObject({
+      state: "done",
+      uploading: true,
+      uploadedBytes: 15_000,
+      uploadBps: 700,
+    });
+    uploads.sends(id, 20_100);
+    await eventually(() => uploads.dropped.includes(id));
+    const after = await get(id);
+    expect(after.uploadedBytes).toBe(20_100);
+    expect(after).not.toHaveProperty("uploading");
+    expect(after).not.toHaveProperty("uploadBps");
+  });
+
+  test("counts on after a restart and after aria2 stopped", async () => {
+    const { uploads, id, jobs, start } = await uploading(3);
+    uploads.sends(id, 6000);
+    await Bun.sleep(30);
+    await jobs.dispose();
+    const again = start();
+    await eventually(() => uploads.started.length === 2 && uploads.running.has(id));
+    uploads.sends(id, 1000);
+    await Bun.sleep(30);
+    uploads.fail(id, new UploadLost({ reason: "aria2 has stopped" }));
+    await eventually(() => uploads.started.length === 3 && uploads.running.has(id));
+    uploads.sends(id, 500);
+    await Bun.sleep(30);
+    expect((await again.run((service) => service.get(id))).uploadedBytes).toBe(7500);
+    expect(uploads.dropped).toEqual([]);
+  });
+
+  test("ends when the files changed, and says so in the log", async () => {
+    const { uploads, get, id, jobs } = await uploading(2);
+    uploads.fail(id, new UploadEnded({ reason: "The files have changed" }));
+    await eventually(() => uploads.dropped.includes(id));
+    expect(await get(id)).not.toHaveProperty("uploading");
+    const log = await jobs.run((service) => service.log(id));
+    expect(log.at(-1)).toMatchObject({
+      level: "warning",
+      text: "Uploading stopped: The files have changed",
+    });
+  });
+
+  test("is stopped by a person for good, and by removing the job", async () => {
+    const one = await uploading(2);
+    const stopped = await one.jobs.run((service) => service.stopUpload(one.id));
+    expect(stopped).not.toHaveProperty("uploading");
+    expect(one.uploads.running.has(one.id)).toBe(false);
+    expect(one.uploads.dropped).toEqual([one.id]);
+    await one.jobs.dispose();
+    one.start();
+    await Bun.sleep(50);
+    expect(one.uploads.started).toHaveLength(1);
+
+    const other = await uploading(2);
+    await other.jobs.run((service) => service.remove(other.id, { deleteFile: false }));
+    expect(other.uploads.running.has(other.id)).toBe(false);
+    expect(other.uploads.dropped).toEqual([other.id]);
+  });
+
+  test("keeps the same torrent from being added again meanwhile", async () => {
+    const { add, id, jobs } = await uploading(2);
+    await expect(add(PACK)).rejects.toMatchObject({ _tag: "TorrentExists", id });
+    await jobs.run((service) => service.stopUpload(id));
+    expect((await add(PACK)).state).toBe("queued");
+  });
+
+  test("ends at the next look when the setting is turned off, and bounds are passed on", async () => {
+    const { uploads, id, jobs, settings } = await uploading(50);
+    settings.control.current = {
+      ...settings.control.current,
+      uploadRatio: null,
+      uploadSpeedLimit: 4096,
+      mostPeers: 9,
+    };
+    await jobs.run((service) => service.settingsChanged);
+    expect(uploads.limits).toEqual({ uploadSpeedLimit: 4096, mostPeers: 9 });
+    uploads.sends(id, 1);
+    await eventually(() => uploads.dropped.includes(id));
+  });
+
+  test("counts what is sent while it still downloads", async () => {
+    const { add, engine, get } = setup({ ratio: 2 });
+    const { id } = await add(PACK);
+    await eventually(() => engine.running.has(id));
+    engine.progress(id, {
+      phase: "downloading",
+      fileName: "Pack",
+      sizeBytes: 10_050,
+      doneBytes: 4000,
+      speedBps: 10,
+      sentBytes: 300,
+      uploadBps: 30,
+    });
+    await Bun.sleep(50);
+    expect(await get(id)).toMatchObject({ uploadedBytes: 300, uploadBps: 30 });
   });
 });
 

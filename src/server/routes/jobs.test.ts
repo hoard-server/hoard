@@ -59,6 +59,7 @@ const paused = () => {
         torrent: () => Effect.die("unused"),
         filesArrived: () => Effect.die("unused"),
         chooseFiles: () => Effect.die("unused"),
+        stopUpload: () => Effect.die("unused"),
         diskSpace: Effect.die("unused"),
         create: () => Effect.die("unused"),
         get: () => Effect.succeed(job),
@@ -172,6 +173,7 @@ describe("request limits", () => {
             torrent: () => Effect.die("unused"),
             filesArrived: () => Effect.die("unused"),
             chooseFiles: () => Effect.die("unused"),
+            stopUpload: () => Effect.die("unused"),
             diskSpace: Effect.die("unused"),
             create: (input) => {
               received.push(input);
@@ -327,6 +329,7 @@ describe("looking an address up", () => {
           torrent: () => Effect.die("unused"),
           filesArrived: () => Effect.die("unused"),
           chooseFiles: () => Effect.die("unused"),
+          stopUpload: () => Effect.die("unused"),
           diskSpace: Effect.die("unused"),
           create: () => Effect.die("unused"),
           get: () => Effect.die("unused"),
@@ -588,6 +591,7 @@ describe("removing a job", () => {
           torrent: () => Effect.die("unused"),
           filesArrived: () => Effect.die("unused"),
           chooseFiles: () => Effect.die("unused"),
+          stopUpload: () => Effect.die("unused"),
           diskSpace: Effect.die("unused"),
           create: () => Effect.die("unused"),
           get: () => Effect.succeed(job),
