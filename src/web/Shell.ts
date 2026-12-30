@@ -353,7 +353,9 @@ export const ShellNoDeps = Html.component({
       Option.map(jobs, (all) => ({
         samples: model.samples,
         bps: totalSpeed(all),
-        downloading: all.filter((job) => job.state === "downloading").length,
+        downloading: all.filter(
+          (job) => job.state === "downloading" && job.waitingForPeers !== true,
+        ).length,
         queued: all.filter((job) => job.state === "queued").length,
       })),
     );

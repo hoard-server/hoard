@@ -33,6 +33,7 @@ import {
   CopyLink,
   HoldTimer,
   MoveJob,
+  OpenTorrentFile,
   RefreshJobs,
   RemoveJob,
   SetCategory,
@@ -44,6 +45,8 @@ import {
   shownInfo,
   sourceLabel,
   summarize,
+  torrentFiles,
+  torrentToAsk,
   totalSpeed,
 } from "../list.ts";
 import { DEFAULT_LIST, ListLayout } from "../listLayout.ts";
@@ -218,12 +221,13 @@ export const DownloadsNoDeps = DownloadsDef.make({
     ClickedAdd: ($) => $.evolve({ addOpen: true }),
     PressedAdd: ($) => $.evolve({ addOpen: true }),
     ClosedAddDialog: ($) =>
-      $.model.addOpen ? $.evolve({ addOpen: false }).run(focusAdd) : $.model,
+      $.model.addOpen ? $.evolve({ addOpen: false, offered: null }).run(focusAdd) : $.model,
     FocusedAdd: ($) => $.model,
     // The dialog closes and the new row lights up, in a view that shows it.
     AddedJob: ($, { job }) => {
       const next = $.evolve({
         addOpen: false,
+        offered: null,
         highlight: job.id,
         query: (query) => (matchesSearch(job, query) ? query : ""),
         announcement: `Added ${jobName(job)}.`,
@@ -567,6 +571,26 @@ export const DownloadsNoDeps = DownloadsDef.make({
     // Out of the address again, so a reload shows the list as it is by then.
     FollowedLink: ($, { id }) =>
       $.combine(showDetails(id), ($) => $.run(patch($.props.route, { download: undefined }))),
+    ListedTorrentFiles: ($) =>
+      $.evolve({
+        settledTorrents: () => torrentFiles(jobsOf($.queries.jobs)).map(({ id }) => id),
+      }),
+    ClickedOpenTorrent: ($, { id }) => {
+      const job = jobsOf($.queries.jobs).find((one) => one.id === id);
+      const next = $.evolve({ menuFor: null, actionError: null });
+      return job === undefined ? next : next.run(OpenTorrentFile.make({ id, name: jobName(job) }));
+    },
+    // The question had the focus, and is gone.
+    DeclinedTorrent: ($, { id }) =>
+      $.evolve({ settledTorrents: (settled) => [...(settled ?? []), id] }).run(focusAdd),
+    FoundTorrentFile: ($, offered) =>
+      $.evolve({
+        addOpen: true,
+        offered: () => offered,
+        settledTorrents: (settled) => [...(settled ?? []), offered.id],
+      }),
+    FailedOpenTorrent: ($, { status, reason }) =>
+      status === 401 ? $.emit(DownloadsEvents.LostSession()) : $.evolve({ actionError: reason }),
     LostSession: ($) => $.emit(DownloadsEvents.LostSession()),
     Ticked: ($, { now }) => $.evolve({ now }),
   },
@@ -579,6 +603,9 @@ export const DownloadsNoDeps = DownloadsDef.make({
             Stream.succeed(DownloadsMessage.FollowedLink({ id })),
           ),
         ]),
+    ...(model.settledTorrents === null && AsyncResult.isSuccess(queries.jobs)
+      ? [Subscription.make("torrent-files", Stream.succeed(DownloadsMessage.ListedTorrentFiles()))]
+      : []),
     // The relative times move on twice a minute.
     Subscription.make(
       "clock",
@@ -620,10 +647,10 @@ export const DownloadsNoDeps = DownloadsDef.make({
       Option.map(AsyncResult.value(h.queries.settings), (settings) => settings.downloadSpeedLimit),
     );
     const categories = categoriesOf(h.queries.categories);
-    const sortsIntoFolders = Option.exists(
-      AsyncResult.value(h.queries.settings),
-      (settings) => settings.sortIntoFolders,
+    const sorting = Option.getOrNull(
+      Option.map(AsyncResult.value(h.queries.settings), (settings) => settings.sortIntoFolders),
     );
+    const sortsIntoFolders = sorting === true;
     const facts = listFacts(h.queries.jobs, route, model, categories);
     const { jobs, info, shown } = facts;
     const ticked = tickedOf(shown, model.selected);
@@ -642,6 +669,7 @@ export const DownloadsNoDeps = DownloadsDef.make({
           job: job ?? null,
           gone: id !== null && job === undefined,
           category: categories?.find((one) => one.id === job?.category)?.name ?? null,
+          categories,
           source: job === undefined ? null : sourceLabel(job, keys),
           layout,
         },
@@ -735,7 +763,14 @@ export const DownloadsNoDeps = DownloadsDef.make({
             h.div
               .class("contents")
               .on("keydown", () => undefined)
-              .children(banners(h, model, facts.unreachable)),
+              .children(
+                banners(
+                  h,
+                  model,
+                  facts.unreachable,
+                  torrentToAsk(facts.all, model.settledTorrents),
+                ),
+              ),
             listContent(
               h,
               facts,
@@ -766,7 +801,12 @@ export const DownloadsNoDeps = DownloadsDef.make({
       fab ? addFab(h) : null,
       AddForm(h, {
         key: "add",
-        props: { open: model.addOpen, categories },
+        props: {
+          open: model.addOpen,
+          categories,
+          sortsIntoFolders: sorting,
+          offered: model.offered,
+        },
         onEmit: {
           Closed: () => DownloadsMessage.ClosedAddDialog(),
           Added: ({ job }) => DownloadsMessage.AddedJob({ job }),
@@ -813,6 +853,7 @@ export const Downloads = DownloadsNoDeps.pipe(
       ListJobs.layer,
       ControlJob.layer,
       MoveJob.layer,
+      OpenTorrentFile.layer,
       RemoveJob.layer,
       SetCategory.layer,
       RefreshJobs.layer,

@@ -1,5 +1,6 @@
 /** The window's titles: what Chrome shows on the window, so one left behind still reads right. */
 import type { JobState } from "../../domain/Job.ts";
+import { PEERS_LABEL } from "../../ui/torrentModel.ts";
 import type { Watched } from "./services/watchJob.ts";
 
 /** The confirm step's title. */
@@ -28,5 +29,7 @@ const BY_STATE: Readonly<Record<JobState, string>> = {
 export const progressTitle = (watched: Watched | null, lost = false): string => {
   if (lost) return "Hoard: Lost track of the download";
   if (watched === null) return RUNNING_TITLE;
-  return watched._tag === "Removed" ? "Hoard: Removed" : BY_STATE[watched.job.state];
+  if (watched._tag === "Removed") return "Hoard: Removed";
+  const { state, waitingForPeers } = watched.job;
+  return waitingForPeers === true ? `Hoard: ${PEERS_LABEL}` : BY_STATE[state];
 };

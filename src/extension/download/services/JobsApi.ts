@@ -1,11 +1,13 @@
 import { Context, Effect, Layer, Option, Predicate, Stream } from "effect";
 
 import type { ApiClient } from "../../../client/ApiClient.ts";
+import { type NewTorrent, type TorrentToInspect, torrentBody } from "../../../client/torrents.ts";
 import { ApiError } from "../../../domain/ApiError.ts";
 import type { Category } from "../../../domain/Category.ts";
 import type { DiskSpace } from "../../../domain/DiskSpace.ts";
 import { type CreateJob, type Job, type RemovedJob, wireMedia } from "../../../domain/Job.ts";
 import type { Resolved, ResolveRequest } from "../../../domain/Resolve.ts";
+import type { TorrentOffer } from "../../../domain/Torrent.ts";
 import { SettingsStore } from "../../shared/Browser.ts";
 import { HoardClient, request } from "../../shared/HoardClient.ts";
 
@@ -25,6 +27,9 @@ export class JobsApi extends Context.Service<
     create(input: CreateJob): Effect.Effect<Job, ApiError>;
     /** Looks a page up: what it is, and what can be taken from it. Adds no job. */
     resolve(input: ResolveRequest): Effect.Effect<Resolved, ApiError>;
+    /** What a torrent holds. For a magnet link this may take a minute, and interrupting ends it. */
+    inspectTorrent(torrent: TorrentToInspect): Effect.Effect<TorrentOffer, ApiError>;
+    addTorrent(torrent: NewTorrent): Effect.Effect<Job, ApiError>;
     /** What a download can be put in, `other` last. */
     readonly categories: Effect.Effect<ReadonlyArray<Category>, ApiError>;
     /** The room on the disk the server keeps downloads on. */
@@ -128,6 +133,14 @@ export class JobsApi extends Context.Service<
         resolve: ({ cookies, ...input }) =>
           Effect.flatMap(connect, (client) =>
             request(() => client.api.jobs.resolve.post({ ...input, cookies: [...cookies] })),
+          ),
+        inspectTorrent: (torrent) =>
+          Effect.flatMap(connect, (client) =>
+            request((signal) => client.api.torrents.inspect.post(torrent, { fetch: { signal } })),
+          ),
+        addTorrent: (torrent) =>
+          Effect.flatMap(connect, (client) =>
+            request(() => client.api.torrents.post(torrentBody(torrent))),
           ),
         categories: Effect.flatMap(connect, (client) => request(() => client.api.categories.get())),
         disk: Effect.flatMap(connect, (client) => request(() => client.api.disk.get())),

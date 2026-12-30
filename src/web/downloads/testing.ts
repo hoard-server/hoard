@@ -23,7 +23,7 @@ export const inRow = (name: string, locator: Locator.Locator) => Locator.inside(
 /** A button, by its name. */
 export const button = (name: string) => role("button", { name });
 /** The add dialog's address field. */
-export const address = role("textbox", { name: "Address" });
+export const address = role("textbox", { name: "Address or magnet link" });
 /** The add dialog's file name field. */
 export const fileName = role("textbox", { name: "File name" });
 /** The add dialog's category. */

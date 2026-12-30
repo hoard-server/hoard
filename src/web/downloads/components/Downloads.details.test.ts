@@ -1,10 +1,12 @@
 /** The downloads page: the details of one download, in the panel and in a phone's dialog. */
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { TestMediaQueries } from "effect/ui/html/testing";
+import { HtmlScene, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { Jobs } from "../../../server/ports/Jobs.ts";
+import { readTorrent } from "../../../server/torrents/metainfo.ts";
+import { Jobs, type TorrentSource } from "../../../server/ports/Jobs.ts";
+import { SILENT_MAGNET, TEST_TORRENT } from "../../../server/torrents/fakeTorrents.testing.ts";
 import { EVERY_STATE, eventually, job } from "../../testing.ts";
 import { PHONE } from "../../shell/Panel.ts";
 import { DEFAULT_DETAILS } from "../../shell/Preferences.ts";
@@ -18,9 +20,10 @@ import {
   playApp,
   role,
   row,
+  type Server,
 } from "../testing.ts";
 import { mediaWords, sizeWords } from "../views/DetailsTabs.ts";
-import { ROOMY } from "./Details.ts";
+import { DetailsNoDeps, ROOMY } from "./Details.ts";
 import { panelLayout } from "./model.ts";
 
 const panel = role("region", { name: "Download details" });
@@ -313,4 +316,155 @@ test("what a job takes, and how much has arrived, in words", () => {
   expect(sizeWords(job({ id: "a", state: "done", sizeBytes: 4096, doneBytes: 4096 }))).toBe(
     "4.0 KiB",
   );
+});
+
+describe("Downloads: a torrent's files", () => {
+  const add = (source: TorrentSource) => (server: Server) =>
+    server.runtime.runPromise(
+      Jobs.use((jobs) =>
+        jobs.createTorrent({ source, chosen: null }, { createdBy: null, createdByKeyId: null }),
+      ),
+    );
+  const series = { metainfo: TEST_TORRENT };
+  const filesOf = (server: Server) =>
+    Effect.promise(() =>
+      server.runtime.runPromise(
+        Effect.gen(function* () {
+          const jobs = yield* Jobs;
+          const [first] = yield* jobs.list;
+          return (yield* jobs.torrent(first!.id)).chosen;
+        }),
+      ),
+    );
+  const open = (page: Parameters<Parameters<typeof play>[1]>[1], name: string) =>
+    Effect.gen(function* () {
+      yield* eventually(page.expect(row(name)).toExist());
+      yield* page.fire(row(name), "dblclick");
+      yield* page.click(tab("Files"));
+    });
+  const box = (name: string) => inPanel(role("checkbox", { name }));
+
+  test("unticking files and applying it skips them; undo takes back what was not applied", () =>
+    play({ prepare: async (server) => void (await add(series)(server)) }, (server, page) =>
+      Effect.gen(function* () {
+        yield* open(page, "A series");
+        yield* eventually(page.expect(says("4 of 4 files")).toExist());
+        yield* page.expect(inPanel(button("Apply"))).toBeAbsent();
+
+        yield* page.click(box("Everything in Season 1"));
+        yield* page.expect(says("Not applied yet: skips 2 files.")).toExist();
+        yield* page.click(inPanel(button("Undo")));
+        yield* page.expect(says("4 of 4 files")).toExist();
+        yield* page.expect(says("Not applied yet")).toBeAbsent();
+
+        yield* page.click(box("Episode 2.mkv"));
+        // Another tab does not lose it.
+        yield* page.click(tab("Progress"));
+        yield* page.click(tab("Files"));
+        yield* eventually(page.expect(says("Not applied yet: skips 1 file.")).toExist());
+        yield* page.click(inPanel(button("Apply")));
+        yield* eventually(page.expect(says("Not applied yet")).toBeAbsent());
+        yield* page.expect(says("3 of 4 files")).toExist();
+        expect(yield* filesOf(server)).toHaveLength(3);
+
+        yield* page.click(box("Episode 2.mkv"));
+        yield* page.expect(says("Not applied yet: downloads 1 more file.")).toExist();
+        yield* page.click(inPanel(button("Apply")));
+        yield* eventually(page.expect(says("Not applied yet")).toBeAbsent());
+        expect(yield* filesOf(server)).toBeNull();
+      }),
+    ));
+
+  test("none can't be applied, and a refusal says why and keeps the ticks", () =>
+    play({ prepare: async (server) => void (await add(series)(server)) }, (server, page) =>
+      Effect.gen(function* () {
+        yield* open(page, "A series");
+        yield* eventually(page.expect(box("All files")).toExist());
+        yield* page.click(box("All files"));
+        yield* page.expect(says("Tick at least one file.")).toExist();
+        yield* page.expect(inPanel(button("Apply"))).toHaveAttribute("aria-disabled", "true");
+        yield* page.click(box("Read me.txt"));
+        const id = server.requests.find((one) => one.endsWith("/torrent"))!.split("/")[3]!;
+        server.state.fail.set(`/api/jobs/${id}/files`, 500);
+        yield* page.click(inPanel(button("Apply")));
+        yield* eventually(page.expect(says("The server hit an unexpected error")).toExist());
+        yield* page.expect(says("1 of 4 files")).toExist();
+      }),
+    ));
+
+  test("a magnet link without its list says so, and other downloads have no such tab", () =>
+    play(
+      {
+        jobs: EVERY_STATE,
+        prepare: async (server) => void (await add({ magnet: SILENT_MAGNET })(server)),
+      },
+      (_, page) =>
+        Effect.gen(function* () {
+          yield* open(page, "Forgotten");
+          yield* eventually(page.expect(says("The list of files is not here yet.")).toExist());
+          yield* page.fire(row("done.pdf"), "click", {});
+          yield* page.expect(tab("Files")).toBeAbsent();
+          yield* page.expect(tab("General")).toHaveAttribute("aria-selected", "true");
+          yield* page.fire(row("Forgotten"), "click", {});
+          yield* page.expect(tab("Files")).toHaveAttribute("aria-selected", "true");
+        }),
+    ));
+
+  test("one that waits for peers says so in its row and its details", () =>
+    play(
+      {
+        jobs: [
+          job({
+            id: "t",
+            engine: "torrent",
+            fileName: "Quiet",
+            state: "downloading",
+            waitingForPeers: true,
+          }),
+        ],
+      },
+      (_, page) =>
+        Effect.gen(function* () {
+          yield* eventually(page.expect(row("Quiet")).toExist());
+          yield* page.expect(inRow("Quiet", Locator.text("Waiting for peers"))).toExist();
+          yield* page.expect(inRow("Quiet", Locator.text("Downloading"))).toBeAbsent();
+          yield* page.fire(row("Quiet"), "dblclick");
+          yield* page.expect(says("Peers are the people who share this torrent.")).toExist();
+        }),
+    ));
+
+  test("a finished torrent shows its files, and they can't be changed", () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(DetailsNoDeps, {
+            job: job({ id: "series", engine: "torrent", state: "done" }),
+            gone: false,
+            category: null,
+            categories: null,
+            source: null,
+            layout: null,
+          });
+          s.click(role("tab", { name: "Files" }));
+          s.loaded("torrent", { info: readTorrent(TEST_TORRENT), chosen: [1] });
+          s.expect(Locator.text("Ticked files were downloaded")).toExist();
+          s.expect(Locator.attr("data-chosen")).toHaveText("1 of 4 files · 400 KB");
+          s.expect(role("checkbox", { name: "Episode 1.mkv" })).toHaveAttribute("disabled", "");
+          const statuses = () =>
+            Locator.all(s.root, Locator.className("file-status")).map(Locator.textOf);
+          // Its folder, itself, and what was skipped.
+          expect(statuses()).toEqual([
+            "Downloaded",
+            "Downloaded",
+            "Skipped",
+            "Skipped",
+            "Skipped",
+            "Skipped",
+          ]);
+          // It can still be searched.
+          s.type(role("searchbox", { name: "Find a file" }), "srt");
+          s.expect(role("checkbox", { name: "Episode 1.mkv" })).toBeAbsent();
+        }),
+      ),
+    ));
 });

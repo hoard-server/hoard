@@ -9,7 +9,9 @@ import { LookupBusy, LookupFailed } from "../../../domain/Resolve.ts";
 import { fakeLookup, TEST_FILE, TEST_PAGE } from "../../../server/jobs/testKit.testing.ts";
 import { Jobs } from "../../../server/ports/Jobs.ts";
 import { testRuntime } from "../../../server/testing.ts";
-import { COOKIE, PAGE, type Setup, testBrowser } from "../../testing.ts";
+import { SILENT_MAGNET, TEST_MAGNET } from "../../../server/torrents/fakeTorrents.testing.ts";
+import type { PendingDownload } from "../../shared/Settings.ts";
+import { COOKIE, PAGE, PENDING, type Setup, testBrowser } from "../../testing.ts";
 import {
   AddPage,
   ConfirmPageEvents,
@@ -618,6 +620,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
           title: CAUGHT.title,
@@ -647,6 +650,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
           title: CAUGHT.title,
@@ -677,6 +681,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
           title: CAUGHT.title,
@@ -706,6 +711,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
           title: CAUGHT.title,
@@ -738,6 +744,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
           title: CAUGHT.title,
@@ -796,6 +803,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
           title: CAUGHT.title,
@@ -824,6 +832,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          opens: false,
           ending: "mp4",
           suggestedName: CAUGHT.title,
           title: CAUGHT.title,
@@ -886,6 +895,68 @@ describe("A download taken over from Chrome", () => {
         });
         yield* window.expect(download).toExist();
         yield* window.expect(back).toBeAbsent();
+      }),
+    ));
+});
+
+describe("ConfirmPage: a torrent", () => {
+  const link = (url: string): PendingDownload => ({ ...PENDING, url });
+  const open = HtmlPlay.make(DownloadWindow, { pendingId: "p1", jobId: null, notice: null });
+  const added = (runtime: ReturnType<typeof testBrowser>["runtime"]) =>
+    Effect.promise(() =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const jobs = yield* Jobs;
+          const [job] = yield* jobs.list;
+          return job && { job, ...(yield* Effect.orDie(jobs.torrent(job.id))) };
+        }),
+      ),
+    );
+
+  for (const [what, url] of [
+    ["a magnet link", TEST_MAGNET],
+    ["a link to a torrent file", "https://files.example.com/series.torrent"],
+  ] as const) {
+    test(`${what} shows its files, and sends those ticked`, () =>
+      play({ pending: { p1: link(url) } }, ({ state, runtime }) =>
+        Effect.gen(function* () {
+          const window = yield* open;
+          yield* window.expect(Locator.attr("data-chosen")).toHaveText("4 of 4 files · 703 KB");
+          // The key may not read whether categories have folders, so the page makes no claim.
+          yield* window.expect(Locator.attr("data-saved-as")).toBeAbsent();
+          yield* window.click(role("checkbox", { name: "Episode 2.mkv" }));
+          yield* window.click(role("button", { name: "Download 403 KB" }));
+          yield* window.expect(status).toHaveText("Queued");
+          expect(yield* added(runtime)).toMatchObject({
+            job: { engine: "torrent", category: "video" },
+            chosen: [1, 3, 4],
+          });
+          expect(state.pending.size).toBe(0);
+        }),
+      ));
+  }
+
+  test("a magnet link nobody answers for can be sent as it is", () =>
+    play({ pending: { p1: link(SILENT_MAGNET) } }, ({ runtime }) =>
+      Effect.gen(function* () {
+        const window = yield* open;
+        yield* window.expect(status).toHaveText(/Nobody has sent the list of files yet\./);
+        yield* window.expect(role("button", { name: "Ask again" })).toExist();
+        yield* window.click(role("button", { name: "Take every file" }));
+        yield* window.expect(status).toHaveText("Queued");
+        expect(yield* added(runtime)).toMatchObject({ info: null, job: { fileName: "Forgotten" } });
+      }),
+    ));
+
+  test("the wait for a magnet link's files can be cut short", () =>
+    play({ pending: { p1: link(TEST_MAGNET) }, stalls: true }, ({ state, runtime }) =>
+      Effect.gen(function* () {
+        const window = yield* open;
+        yield* window.expect(status).toHaveText("Getting the list of files");
+        state.stalls = false;
+        yield* window.click(role("button", { name: "Take every file now" }));
+        yield* window.expect(status).toHaveText("Queued");
+        expect(yield* added(runtime)).toMatchObject({ info: null, chosen: null });
       }),
     ));
 });

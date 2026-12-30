@@ -48,7 +48,7 @@ describe("views", () => {
   test("count by view, and what runs for the status bar", () => {
     const jobs = STATES.map((state, index) => job({ id: String(index), state }));
     expect(countByView(jobs)).toEqual({ all: 7, unfinished: 6, finished: 1 });
-    expect(countRunning(jobs)).toEqual({ downloading: 3, queued: 1, paused: 1 });
+    expect(countRunning(jobs)).toEqual({ downloading: 3, peerless: 0, queued: 1, paused: 1 });
   });
 });
 
@@ -156,6 +156,10 @@ describe("summaries", () => {
     expect(summarize(EVERY_STATE)).toBe("5 items · 4.0 GiB total · 1 downloading");
     expect(summarize([job({ id: "a" })])).toBe("1 item");
     expect(summarize([])).toBe("0 items");
+    const quiet = job({ id: "t", state: "downloading", waitingForPeers: true });
+    expect(summarize([quiet, job({ id: "a", state: "downloading" })])).toBe(
+      "2 items · 1 downloading · 1 waiting for peers",
+    );
   });
 
   test("sum the speed of what downloads", () => {

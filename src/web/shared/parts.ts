@@ -1,6 +1,7 @@
 import type { Html } from "effect/ui/html";
 
 import type { Job, JobEngine, JobState } from "../../domain/Job.ts";
+import { isMagnet } from "../../domain/Torrent.ts";
 import { HINT } from "../../ui/tokens.ts";
 
 /**
@@ -74,6 +75,8 @@ export const statePill = <M>(h: Html.H<M>, state: JobState) =>
 /** A name for a job the engine hasn't named yet: the last part of its path, decoded, or the URL. */
 export const jobName = (job: Pick<Job, "fileName" | "url">): string => {
   if (job.fileName !== null) return job.fileName;
+  // A magnet link says nothing a person can read.
+  if (isMagnet(job.url)) return "Torrent";
   const last = URL.parse(job.url)?.pathname.split("/").filter(Boolean).pop();
   if (last === undefined) return job.url;
   try {
@@ -84,5 +87,6 @@ export const jobName = (job: Pick<Job, "fileName" | "url">): string => {
   }
 };
 
-/** The host a job downloads from, such as `example.com`. */
-export const jobHost = (job: Pick<Job, "url">): string => URL.parse(job.url)?.host ?? job.url;
+/** The host a job downloads from, such as `example.com`; a torrent comes from many. */
+export const jobHost = (job: Pick<Job, "url">): string =>
+  isMagnet(job.url) ? "Torrent" : (URL.parse(job.url)?.host ?? job.url);

@@ -111,7 +111,7 @@ export const group = <M>(h: Html.H<M>, key: string, legend: string, describedBy?
     .children(h.legend.class(`${LABEL} mb-1.5`).children(legend));
 
 /** One fact of a file, as a small chip. */
-const chip = <M>(h: Html.H<M>, text: string, tone: "plain" | "good" | "warn" = "plain") =>
+export const chip = <M>(h: Html.H<M>, text: string, tone: "plain" | "good" | "warn" = "plain") =>
   h.span
     .key(text)
     .class(
@@ -414,7 +414,7 @@ const nameField = <M>(
  * The category, a list as there may be many. The suggestion follows the name
  * and the choices above until one is picked.
  */
-const categoryField = <M>(h: Html.H<M>, category: TakeCategory<M> | null) => {
+export const categoryField = <M>(h: Html.H<M>, category: TakeCategory<M> | null) => {
   if (category === null) return null;
   const chosen = category.categories.find(({ id }) => id === category.chosen);
   return field(h, {
@@ -548,12 +548,8 @@ const fileDetails = <M>(h: Html.H<M>, options: TakeFormOptions<M>) =>
  * or a warning in its place when it would not fit. Only a warning: room may
  * be made before it starts. Nothing while the room is not known.
  */
-const spaceNote = <M>(
-  h: Html.H<M>,
-  { resolved, media, freeBytes }: Pick<TakeFormOptions<M>, "resolved" | "media" | "freeBytes">,
-) => {
+export const spaceNote = <M>(h: Html.H<M>, needed: number | null, freeBytes: number | null) => {
   if (freeBytes === null) return { line: null, warning: null };
-  const needed = expectedBytes(media, resolved);
   const free = shortSize(freeBytes);
   if (needed !== null && needed > freeBytes) {
     return {
@@ -574,7 +570,11 @@ const spaceNote = <M>(
 
 /** What to take from what was looked up: a page's choices, or a file's facts. */
 export const takeForm = <M>(h: Html.H<M>, options: TakeFormOptions<M>) => {
-  const { line, warning } = spaceNote(h, options);
+  const { line, warning } = spaceNote(
+    h,
+    expectedBytes(options.media, options.resolved),
+    options.freeBytes,
+  );
   // The line is not announced: it would be read out again at every other quality.
   return h.div.children(
     options.resolved.engine === "aria2"

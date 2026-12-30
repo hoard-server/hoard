@@ -1,6 +1,7 @@
 /** One job as a table row: tick box, file tile, name and origin, numbers and actions. */
 import type { Category } from "../../../domain/Category.ts";
 import type { Job } from "../../../domain/Job.ts";
+import { isDownloadedTorrentFile } from "../../../domain/Torrent.ts";
 import { CATEGORY_LOOK } from "../../../ui/categoryLook.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { icon, type IconName } from "../../../ui/icons.ts";
@@ -132,7 +133,7 @@ const mainAction = (h: H, job: Job, name: string, busy: boolean) => {
 
 /**
  * What a row's menu offers, from its "⋯" or a right click: pause or resume, a waiting job's
- * moves, its details, copy the link, change the category, remove.
+ * moves, open a torrent file, its details, copy the link, change the category, remove.
  */
 export const rowItems = (
   job: Job,
@@ -157,6 +158,15 @@ export const rowItems = (
       ]
     : []),
   ...queueItems(job.id, queue),
+  ...(isDownloadedTorrentFile(job)
+    ? [
+        {
+          label: "Open torrent…",
+          icon: "folder" as const,
+          onClick: DownloadsMessage.ClickedOpenTorrent({ id: job.id }),
+        },
+      ]
+    : []),
   {
     label: "Details…",
     icon: "about" as const,

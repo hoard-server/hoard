@@ -3,7 +3,7 @@ import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { HINT } from "../../../ui/tokens.ts";
-import { ExtensionPage } from "../../shared/Browser.ts";
+import { ExtensionPage, PendingDownloads } from "../../shared/Browser.ts";
 import { OpenDashboard } from "../../shared/commands.ts";
 import { windowHeader } from "../../shared/parts.ts";
 import { CONFIRM_TITLE } from "../titles.ts";
@@ -17,6 +17,11 @@ export const WindowMessage = UiSchema.TaggedEnum({
   FoundRunning: { jobId: Schema.String },
   /** It is to be downloaded once more all the same. */
   AskedAgain: {},
+  /** The torrent file that was downloaded is to be opened. */
+  AskedOpen: { jobId: Schema.String, url: Schema.String, name: Schema.String },
+  /** It waits under `pendingId`, for its files to be chosen. */
+  PreparedOpen: { pendingId: Schema.String },
+  FailedOpen: { reason: Schema.String },
   CompletedFocusStep: {},
   CompletedFitWindow: {},
   ClickedOpenDashboard: {},
@@ -43,6 +48,36 @@ export class FitWindow extends Command.Service<FitWindow>()("extension/FitWindow
   );
 }
 
+/** Puts a downloaded torrent file where the choosing step looks for what it is about. */
+export class PrepareOpen extends Command.Service<PrepareOpen>()("extension/PrepareOpen", {
+  args: { jobId: Schema.String, url: Schema.String, name: Schema.String },
+  success: WindowMessage,
+}) {
+  /** Runs over {@link PendingDownloads}. */
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const downloads = yield* PendingDownloads;
+      return ({ jobId, url, name }) => {
+        const pendingId = crypto.randomUUID();
+        return downloads
+          .set(pendingId, {
+            url,
+            pageUrl: url,
+            frameUrl: null,
+            storeId: null,
+            partitionKey: null,
+            title: name,
+            opens: jobId,
+          })
+          .pipe(
+            Effect.as(WindowMessage.PreparedOpen({ pendingId })),
+            Effect.catch(({ reason }) => Effect.succeed(WindowMessage.FailedOpen({ reason }))),
+          );
+      };
+    }),
+  );
+}
+
 /** Which step a window shows is read from its address. */
 export const windowProps = (search: string) => {
   const params = new URLSearchParams(search);
@@ -65,6 +100,7 @@ export const DownloadWindow = Html.component({
     notice: Schema.NullOr(Schema.String),
   }),
   model: Schema.Struct({
+    pendingId: Schema.NullOr(Schema.String),
     jobId: Schema.NullOr(Schema.String),
     /** What went wrong beside the download itself. */
     notice: Schema.NullOr(Schema.String),
@@ -77,6 +113,7 @@ export const DownloadWindow = Html.component({
 })
   .make({
     init: ($) => ({
+      pendingId: $.props.pendingId,
       jobId: $.props.jobId,
       notice: $.props.notice,
       already: false,
@@ -95,13 +132,19 @@ export const DownloadWindow = Html.component({
         $.evolve({ jobId: null, notice: null, already: false, again: true })
           .run(focusStep)
           .run(FitWindow.make({ step: "choose" })),
+      AskedOpen: ($, asked) => $.evolve({ notice: null }).run(PrepareOpen.make(asked)),
+      PreparedOpen: ($, { pendingId }) =>
+        $.evolve({ pendingId, jobId: null, notice: null, already: false, again: true })
+          .run(focusStep)
+          .run(FitWindow.make({ step: "choose" })),
+      FailedOpen: ($, { reason }) => $.evolve({ notice: reason }),
       CompletedFocusStep: ($) => $.model,
       CompletedFitWindow: ($) => $.model,
       ClickedOpenDashboard: ($) => $.run(OpenDashboard.make()),
     },
     head: () => [Head.title(CONFIRM_TITLE)],
     view: (h, model) => {
-      const { pendingId } = h.props;
+      const { pendingId } = model;
       return h.main
         .ref(Step)
         .attr("tabindex", "-1")
@@ -111,7 +154,10 @@ export const DownloadWindow = Html.component({
             ? JobProgress(h, {
                 key: model.jobId,
                 props: { id: model.jobId, notice: model.notice, already: model.already },
-                onEmit: { AskedAgain: () => WindowMessage.AskedAgain() },
+                onEmit: {
+                  AskedAgain: () => WindowMessage.AskedAgain(),
+                  AskedOpen: (asked) => WindowMessage.AskedOpen(asked),
+                },
               })
             : pendingId !== null
               ? ConfirmDownload(h, {
@@ -132,4 +178,4 @@ export const DownloadWindow = Html.component({
         );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(OpenDashboard.layer, FitWindow.layer)));
+  .pipe(Component.provide(Layer.mergeAll(OpenDashboard.layer, FitWindow.layer, PrepareOpen.layer)));

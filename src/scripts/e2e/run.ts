@@ -11,7 +11,7 @@
  * and without their files, a speed limit set through the settings API that
  * reaches aria2 and slows the download, a streaming-site job that runs yt-dlp
  * (skipped without yt-dlp and ffmpeg in `.tools/`), every kind of download the
- * mock site lists with an ending, and that no cookie or key
+ * mock site lists with an ending, a torrent of which only some files are taken, and that no cookie or key
  * reaches the server log or the database.
  *
  * Run it with `bun run e2e`; add `--build` to build `dist/hoard` and
@@ -50,6 +50,7 @@ import { SIZES } from "../mock/cases.ts";
 import { contentOf } from "../mock/content.ts";
 import { makeMedia, SUBTITLES } from "../mock/media.ts";
 import { MockSite } from "../mock/site.ts";
+import { TORRENT_FILES } from "../mock/torrent.ts";
 import {
   aria2Running,
   containsText,
@@ -264,6 +265,75 @@ const takeOver = async (context: BrowserContext, base: string, library: string):
   await options.getByRole("switch", { name: "Capture downloads", checked: false }).waitFor();
   await options.close();
   return window;
+};
+
+/**
+ * Sends the mock site's torrent from the extension with some of its files
+ * unticked, and checks that just the others are saved, byte for byte. Then
+ * asks what its magnet link holds, which only the client that shares it can say.
+ */
+const takeSomeOfTorrent = async (input: {
+  readonly context: BrowserContext;
+  readonly worker: Worker;
+  readonly address: string;
+  readonly key: string;
+  readonly siteUrl: string;
+  readonly downloads: string;
+}): Promise<void> => {
+  const { context, worker, address, key, siteUrl, downloads } = input;
+  const window = await clickDownload(
+    context,
+    worker,
+    `${siteUrl}/torrent/series.torrent`,
+    `${siteUrl}/library`,
+  );
+  for (const name of ["Everything in Season 1", "Read me.txt"]) {
+    await window.getByRole("checkbox", { name }).click();
+  }
+  await window.getByRole("button", { name: /^Download 3\.0 MB/ }).click();
+  await window.getByRole("status").filter({ hasText: "Done" }).waitFor({ timeout: 60_000 });
+  await window.close();
+
+  const headers = { authorization: `Bearer ${key}`, "content-type": "application/json" };
+  const jobs: ReadonlyArray<{ engine: string; folder: string; fileName: string }> = await fetch(
+    `${address}/api/jobs`,
+    { headers },
+  ).then((r) => r.json());
+  const job = jobs.find(({ engine }) => engine === "torrent");
+  if (job === undefined) return fail("the torrent is no job");
+  const saved = join(downloads, job.folder, job.fileName);
+  const found = readdirSync(saved, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name).slice(saved.length + 1))
+    .toSorted();
+  const wanted = TORRENT_FILES.filter(({ path }) => path.startsWith("Extras/"));
+  if (
+    found.join() !==
+    wanted
+      .map(({ path }) => path)
+      .toSorted()
+      .join()
+  ) {
+    fail(`the torrent saved ${found.join(", ")}`);
+  }
+  for (const { path, bytes } of wanted) {
+    if (Buffer.compare(await Bun.file(join(saved, path)).bytes(), bytes) !== 0) {
+      fail(`${path} of the torrent differs from what is shared`);
+    }
+  }
+
+  const page = await fetch(siteUrl).then((r) => r.text());
+  const magnet = /href="(magnet:[^"]+)"/.exec(page)?.[1]?.replaceAll("&amp;", "&");
+  const asked = await fetch(`${address}/api/torrents/inspect`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ magnet }),
+  });
+  if (!asked.ok) fail(`the magnet link answered ${asked.status}: ${await asked.text()}`);
+  const { info } = (await asked.json()) as { info: { files: ReadonlyArray<{ path: string }> } };
+  if (info.files.length !== TORRENT_FILES.length) {
+    fail(`the magnet link lists ${JSON.stringify(info.files)}`);
+  }
 };
 
 /** Turns both switches for the end of a download on, downloads a page's video, and waits for them. */
@@ -532,7 +602,12 @@ const scenario = async (workdir: string, tools: Tools) => {
   const media = join(workdir, "media");
   mkdirSync(media);
   if (tools.media) await makeMedia(tools.media.ffmpeg, media);
-  const site = new MockSite(tools.media ? { media } : {});
+  // Outside `workdir`, whose aria2c processes are Hoard's: the run checks that they stop.
+  const shared = mkdtempSync(join(tmpdir(), "hoard-seed-"));
+  const site = new MockSite({
+    share: { aria2c: tools.aria2, folder: shared },
+    ...(tools.media ? { media } : {}),
+  });
   hideSecret(site.cookieValue);
   const siteUrl = await site.start();
   /** The requests for the file behind the login, so far. */
@@ -562,6 +637,7 @@ const scenario = async (workdir: string, tools: Tools) => {
           }
         : {}),
       ALLOWED_HOSTS: "127.0.0.1,localhost",
+      TORRENT_PORT: String(freePort()),
     },
     address,
   );
@@ -1165,6 +1241,9 @@ const scenario = async (workdir: string, tools: Tools) => {
       step("the button on a video opens the window for that video, and stays where it is dragged");
     }
 
+    await takeSomeOfTorrent({ context, worker, address, key, siteUrl, downloads });
+    step("of a torrent only the ticked files are saved, whole; its magnet link lists the same");
+
     const quick = await fetch(`${address}/api/settings`, {
       method: "PATCH",
       headers: asAdmin,
@@ -1193,6 +1272,7 @@ const scenario = async (workdir: string, tools: Tools) => {
     // The folder is removed next, so wait for the aria2 that the killed Hoard leaves behind.
     if (!(await waitForAria2Exit(workdir))) stopAria2(workdir);
     await site.close();
+    rmSync(shared, { recursive: true, force: true });
   }
 };
 

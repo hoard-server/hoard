@@ -3,18 +3,20 @@
  * and the window offers what can be taken from it, with the same form as the
  * dashboard's Add URL. A link that cannot be looked up may still be
  * downloaded as a file. A stream Hoard found on a page is named after that
- * page, and the subtitle files the page loaded may be saved beside it.
+ * page, and the subtitle files the page loaded may be saved beside it. A magnet
+ * link, or a link to a torrent file, offers the torrent's files to choose from.
  */
 import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { type Category, extensionOf } from "../../../domain/Category.ts";
 import { AddressEngine, isFinished, Media } from "../../../domain/Job.ts";
 import type { Resolved } from "../../../domain/Resolve.ts";
+import { isMagnet, type TorrentOffer } from "../../../domain/Torrent.ts";
 import { button } from "../../../ui/IconButton.ts";
-import { Notice } from "../../../ui/Notice.ts";
+import { liveRegion, Notice } from "../../../ui/Notice.ts";
 import { choice, group, takeForm, WEB_PAGE } from "../../../ui/TakeForm.ts";
 import {
   categoryOf,
@@ -27,6 +29,18 @@ import {
   toggleSubtitle,
 } from "../../../ui/takeModel.ts";
 import { FOCUS, HINT } from "../../../ui/tokens.ts";
+import { silentNotice, torrentForm } from "../../../ui/TorrentForm.ts";
+import {
+  applyPick,
+  NO_PICKS,
+  Pick,
+  Picks,
+  sentFiles,
+  sentTorrentCategory,
+  takenFiles,
+  torrentCategory,
+  torrentLabel,
+} from "../../../ui/torrentModel.ts";
 import {
   type CookieJar,
   ExtensionPage,
@@ -68,6 +82,11 @@ export const ConfirmPageMessage = UiSchema.TaggedEnum({
     media: Schema.NullOr(Media),
     subtitleFiles: Schema.Array(SubtitleFile),
   },
+  /** Something was done to the list of the torrent's files. */
+  PickedFiles: { pick: Pick },
+  SubmittedTorrent: {},
+  /** The magnet link is sent without waiting for its list of files. */
+  ClickedTakeAll: {},
   ClickedOpenSettings: {},
   /** The same link is being downloaded already. */
   FoundRunning: { jobId: Schema.String },
@@ -185,6 +204,42 @@ export class AddPage extends Command.Service<AddPage>()("extension/AddPage", {
   );
 }
 
+/** Sends a torrent: its file with the files to take, or a magnet link for all it holds. */
+export class AddTorrent extends Command.Service<AddTorrent>()("extension/AddTorrent", {
+  args: {
+    pendingId: Schema.String,
+    source: Schema.Union([
+      Schema.Struct({ magnet: Schema.String }),
+      Schema.Struct({ metainfo: Schema.String }),
+    ]),
+    /** `null` for all. */
+    files: Schema.NullOr(Schema.Array(Schema.Int)),
+    /** `null` leaves it to the server. */
+    category: Schema.NullOr(Schema.String),
+  },
+  success: ConfirmPageMessage,
+}) {
+  /** Runs over the browser and the server. */
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const downloads = yield* PendingDownloads;
+      const page = yield* ExtensionPage;
+      const api = yield* JobsApi;
+      return ({ pendingId, ...torrent }) =>
+        Effect.gen(function* () {
+          const job = yield* api.addTorrent(torrent);
+          yield* page.showsJob(job.id, null);
+          yield* Effect.ignore(downloads.remove(pendingId));
+          return ConfirmPageMessage.SucceededAddPage({ jobId: job.id, notice: null });
+        }).pipe(
+          Effect.catch(({ reason }) =>
+            Effect.succeed(ConfirmPageMessage.FailedAddPage({ reason })),
+          ),
+        );
+    }),
+  );
+}
+
 /** Lets Chrome download what was taken over from it, and closes the window. */
 export class GiveBack extends Command.Service<GiveBack>()("extension/GiveBack", {
   args: { pendingId: Schema.String, url: Schema.String },
@@ -215,6 +270,9 @@ export class GiveBack extends Command.Service<GiveBack>()("extension/GiveBack", 
 /** The step's Model: only what the user chose; the lookup's answer stays in its query. */
 const ConfirmPageModel = Schema.Struct({
   ...TAKE_FIELDS,
+  picks: Picks,
+  /** The magnet link was sent as it is, which ends the wait for its list of files. */
+  tookAll: Schema.Boolean,
   /** `null` until the user types, so the suggestion shows. */
   fileName: Schema.NullOr(Schema.String),
   /** The link is downloaded as a file, though it could not be looked up. */
@@ -236,6 +294,7 @@ const isEdited = (model: Model): boolean =>
   model.category !== null ||
   model.fileName !== null ||
   model.subtitles.length > 0 ||
+  model.picks.skipped.length > 0 ||
   model.toggledFiles.length > 0;
 
 /** A link as a file nothing is known about, named after its address. */
@@ -261,6 +320,8 @@ const Props = Schema.Struct({
   kind: PendingKind,
   /** A link or a video file may be downloaded as it is when it cannot be looked up; nothing else may. */
   canBeFile: Schema.Boolean,
+  /** A torrent file the server has downloaded is opened. */
+  opens: Schema.Boolean,
   /** What a video file's name ends in, when nothing else says. */
   ending: Schema.String,
   /** The name in the address, for a link that cannot be looked up; a stream's page's title. */
@@ -447,32 +508,98 @@ const form = (
           ),
       model.error === null ? null : Notice(h, "danger", { announce: true }).children(model.error),
       // In sight while the choices scroll.
-      h.div
-        .class(
-          "sticky bottom-0 -mx-5 mt-auto -mb-5 flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-950",
-        )
-        .children(
-          button(h, {
-            kind: "icon-text",
-            tone: "primary",
-            type: "submit",
-            label: before ? "Download again" : downloadLabel(media, resolved),
-            busyLabel: "Sending…",
-            icon: "download",
-            busy: sending,
-            disabled: givingBack,
-            className: "flex-1",
-          }),
-          giveBack(h, props.caught, sending || givingBack),
-          button(h, {
-            kind: "icon",
-            label: "Settings",
-            icon: "settings",
-            onClick: ConfirmPageMessage.ClickedOpenSettings(),
-          }),
-        ),
+      h.div.class(FORM_FOOT).children(
+        button(h, {
+          kind: "icon-text",
+          tone: "primary",
+          type: "submit",
+          label: before ? "Download again" : downloadLabel(media, resolved),
+          busyLabel: "Sending…",
+          icon: "download",
+          busy: sending,
+          disabled: givingBack,
+          className: "flex-1",
+        }),
+        giveBack(h, props.caught, sending || givingBack),
+        button(h, {
+          kind: "icon",
+          label: "Settings",
+          icon: "settings",
+          onClick: ConfirmPageMessage.ClickedOpenSettings(),
+        }),
+      ),
     );
 };
+
+/** The torrent the lookup found, or `null`. */
+const offerOf = (lookup: AsyncResult.AsyncResult<Lookup, unknown>): TorrentOffer | null =>
+  Option.getOrNull(
+    Option.flatMap(AsyncResult.value(lookup), (found) =>
+      found._tag === "FoundTorrent" ? Option.some(found.offer) : Option.none(),
+    ),
+  );
+
+/** The buttons of a form, in sight while the choices scroll. */
+const FORM_FOOT =
+  "sticky bottom-0 z-10 -mx-5 mt-auto -mb-5 flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-950";
+
+/** The form for a torrent: its files to choose from, and the category. */
+const torrentStep = (
+  h: Html.H<Message>,
+  model: Model,
+  props: typeof Props.Type,
+  { info }: TorrentOffer,
+  /** `null` when they could not be read: the server picks one then. */
+  categories: ReadonlyArray<Category> | null,
+  freeBytes: number | null,
+  sending: boolean,
+  givingBack: boolean,
+) =>
+  h.form
+    .class("mt-4 flex flex-1 flex-col gap-4")
+    .on("submit", ConfirmPageMessage.SubmittedTorrent())
+    .children(
+      h.div.class("@container").children(
+        torrentForm(h, {
+          info,
+          picks: model.picks,
+          category:
+            categories === null
+              ? null
+              : {
+                  categories,
+                  chosen: torrentCategory(model.category, categories, info, model.picks),
+                  onChoose: (category) => ConfirmPageMessage.ChoseCategory({ category }),
+                },
+          freeBytes,
+          // Only the dashboard may read the server's settings.
+          sortsIntoFolders: null,
+          disabled: sending,
+          onPick: (pick) => ConfirmPageMessage.PickedFiles({ pick }),
+        }),
+      ),
+      model.error === null ? null : Notice(h, "danger", { announce: true }).children(model.error),
+      h.div.class(FORM_FOOT).children(
+        button(h, {
+          kind: "icon-text",
+          tone: "primary",
+          type: "submit",
+          label: torrentLabel(info, model.picks),
+          busyLabel: "Sending…",
+          icon: "download",
+          busy: sending,
+          disabled: givingBack || takenFiles(info, model.picks).length === 0,
+          className: "flex-1",
+        }),
+        giveBack(h, props.caught, sending || givingBack),
+        button(h, {
+          kind: "icon",
+          label: "Settings",
+          icon: "settings",
+          onClick: ConfirmPageMessage.ClickedOpenSettings(),
+        }),
+      ),
+    );
 
 /** The page step, without its Layers, for tests. */
 export const ConfirmPageNoDeps = Html.component({
@@ -485,7 +612,8 @@ export const ConfirmPageNoDeps = Html.component({
     lookup: {
       query: LookupPage,
       // A link taken as a file needs no answer: one waiting in line stops asking.
-      args: ({ props, model }) => (model.asFile ? undefined : { id: props.pendingId }),
+      args: ({ props, model }) =>
+        model.asFile || model.tookAll ? undefined : { id: props.pendingId },
     },
     same: {
       query: FindSame,
@@ -503,6 +631,8 @@ export const ConfirmPageNoDeps = Html.component({
 }).make({
   init: () => ({
     ...NO_CHOICES,
+    picks: NO_PICKS,
+    tookAll: false,
     fileName: null,
     asFile: false,
     toggledFiles: [],
@@ -524,7 +654,7 @@ export const ConfirmPageNoDeps = Html.component({
           toggled.includes(url) ? toggled.filter((one) => one !== url) : [...toggled, url],
       }),
     ClickedAsFile: ($) => $.evolve({ asFile: true }),
-    ClickedRetry: ($) => $.run(RetryLookup.make()),
+    ClickedRetry: ($) => $.evolve({ tookAll: false, error: () => null }).run(RetryLookup.make()),
     SubmittedForm: ($, { engine, fileName, category, media, subtitleFiles }) =>
       $.evolve({ error: () => null, sent: true }).run(
         AddPage.make({
@@ -534,6 +664,39 @@ export const ConfirmPageNoDeps = Html.component({
           engine,
           media,
           subtitleFiles,
+        }),
+      ),
+    PickedFiles: ($, { pick }) => {
+      const offer = offerOf($.queries.lookup);
+      return offer === null
+        ? $.model
+        : $.evolve({ picks: (picks) => applyPick(picks, offer.info, pick) });
+    },
+    SubmittedTorrent: ($) => {
+      const offer = offerOf($.queries.lookup);
+      const { picks, category } = $.model;
+      if (offer === null || takenFiles(offer.info, picks).length === 0) return $.model;
+      return $.evolve({ error: () => null, sent: true }).run(
+        AddTorrent.make({
+          pendingId: $.props.pendingId,
+          source: { metainfo: offer.metainfo },
+          files: sentFiles(offer.info, picks),
+          category: sentTorrentCategory(
+            category,
+            Option.getOrNull(AsyncResult.value($.queries.categories)),
+            offer.info,
+            picks,
+          ),
+        }),
+      );
+    },
+    ClickedTakeAll: ($) =>
+      $.evolve({ error: () => null, sent: true, tookAll: true }).run(
+        AddTorrent.make({
+          pendingId: $.props.pendingId,
+          source: { magnet: $.props.url },
+          files: null,
+          category: null,
         }),
       ),
     ClickedGiveBack: ($) =>
@@ -555,7 +718,7 @@ export const ConfirmPageNoDeps = Html.component({
   },
   view: (h, model) => {
     const { props } = h;
-    const sending = h.isRunning(AddPage);
+    const sending = h.isRunning(AddPage) || h.isRunning(AddTorrent);
     const givingBack = h.isRunning(GiveBack);
     const categories = Option.getOrNull(AsyncResult.value(h.queries.categories));
     const freeBytes = Option.getOrNull(AsyncResult.value(h.queries.disk))?.freeBytes ?? null;
@@ -573,6 +736,18 @@ export const ConfirmPageNoDeps = Html.component({
           onClick: ConfirmPageMessage.ClickedAsFile(),
         })
       : null;
+    const magnet = isMagnet(props.url);
+    /** For a magnet link, whose list of files need not be waited for. */
+    const takeAll = (label: string) =>
+      button(h, {
+        kind: "icon-text",
+        key: "take-all",
+        label,
+        busyLabel: "Sending…",
+        icon: "download",
+        busy: sending,
+        onClick: ConfirmPageMessage.ClickedTakeAll(),
+      });
     const wait = (inLine: boolean) =>
       h.div
         .key(inLine ? "in-line" : "asking")
@@ -587,12 +762,23 @@ export const ConfirmPageNoDeps = Html.component({
                   note: "Other pages are being looked up first",
                   inLine,
                 }
-              : {
-                  title: `Looking up ${siteName(props.url)}`,
-                  about: props.title,
-                  note: "This can take up to a minute",
-                },
+              : magnet
+                ? {
+                    title: "Getting the list of files",
+                    about: props.title,
+                    note: "Hoard asks the people who share this torrent, which can take up to a minute",
+                  }
+                : props.opens
+                  ? { title: "Opening the torrent", about: props.title, note: "Only a moment" }
+                  : {
+                      title: `Looking up ${siteName(props.url)}`,
+                      about: props.title,
+                      note: "This can take up to a minute",
+                    },
           ),
+          magnet
+            ? h.div.class("mb-3 flex justify-center").children(takeAll("Take every file now"))
+            : null,
           // A server too busy to look it up can still take it.
           inLine && asFile !== null
             ? h.div.class("mb-3 flex justify-center").children(asFile)
@@ -631,6 +817,24 @@ export const ConfirmPageNoDeps = Html.component({
           }),
         ),
       );
+    /** Nobody sent the list of files, or the link was sent without it and refused. */
+    const unlisted = (notice: View.Input<Message, never>) =>
+      h.div.class("mt-5 space-y-3").children(
+        notice,
+        model.error === null ? null : Notice(h, "danger", { announce: true }).children(model.error),
+        h.div.class("flex flex-wrap gap-2").children(
+          takeAll("Take every file"),
+          button(h, {
+            kind: "icon-text",
+            label: "Ask again",
+            busyLabel: "Asking…",
+            icon: "retry",
+            busy: h.isRunning(RetryLookup),
+            disabled: sending,
+            onClick: ConfirmPageMessage.ClickedRetry(),
+          }),
+        ),
+      );
     return h.div.class("flex flex-1 flex-col").children(
       props.configured
         ? null
@@ -655,28 +859,34 @@ export const ConfirmPageNoDeps = Html.component({
             givingBack,
             before !== null,
           )
-        : AsyncResult.match(h.queries.lookup, {
-            onInitial: () => wait(false),
-            onFailure: () => failed("Can't look the address up."),
-            onSuccess: ({ value }) =>
-              Lookup.match(value, {
-                Asking: () => wait(false),
-                InLine: () => wait(true),
-                Failed: ({ reason }) => failed(reason),
-                Found: ({ resolved }) =>
-                  form(
-                    h,
-                    model,
-                    props,
-                    resolved,
-                    categories,
-                    freeBytes,
-                    sending,
-                    givingBack,
-                    before !== null,
-                  ),
-              }),
-          }),
+        : model.tookAll
+          ? unlisted(null)
+          : AsyncResult.match(h.queries.lookup, {
+              onInitial: () => wait(false),
+              onFailure: () =>
+                failed(props.opens ? "Can't open the torrent." : "Can't look the address up."),
+              onSuccess: ({ value }) =>
+                Lookup.match(value, {
+                  Asking: () => wait(false),
+                  InLine: () => wait(true),
+                  Failed: ({ reason }) => failed(reason),
+                  Silent: () => unlisted(liveRegion(h, "status").children(silentNotice(h))),
+                  FoundTorrent: ({ offer }) =>
+                    torrentStep(h, model, props, offer, categories, freeBytes, sending, givingBack),
+                  Found: ({ resolved }) =>
+                    form(
+                      h,
+                      model,
+                      props,
+                      resolved,
+                      categories,
+                      freeBytes,
+                      sending,
+                      givingBack,
+                      before !== null,
+                    ),
+                }),
+            }),
     );
   },
 });
@@ -692,6 +902,7 @@ export const ConfirmPage = ConfirmPageNoDeps.pipe(
       GetDiskSpace.layer,
       RetryLookup.layer,
       AddPage.layer,
+      AddTorrent.layer,
       GiveBack.layer,
       OpenSettings.layer,
     ).pipe(Layer.provide(JobsApi.layer)),

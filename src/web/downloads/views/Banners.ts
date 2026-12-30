@@ -1,7 +1,11 @@
 /** The banners above the list: the server away, a failed row action, and bulk actions. */
+import type { Job } from "../../../domain/Job.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { Notice, NOTICE_TONE } from "../../../ui/Notice.ts";
+import { openQuestion } from "../../../ui/TorrentForm.ts";
+import { jobName } from "../../shared/parts.ts";
 import { REPORT_NAMES } from "../batch.ts";
+import { OpenTorrentFile } from "../commands.ts";
 import { DownloadsMessage, type H, type Model } from "../components/model.ts";
 import { plural } from "../list.ts";
 
@@ -79,7 +83,13 @@ const pendingBanner = (h: H, batch: NonNullable<Model["batch"]>) =>
     );
 
 /** Every banner the model calls for, in order. */
-export const banners = (h: H, model: Model, unreachable: boolean) => [
+export const banners = (
+  h: H,
+  model: Model,
+  unreachable: boolean,
+  /** A torrent file that has just been downloaded. */
+  asked: Job | null,
+) => [
   unreachable
     ? Notice(h, "warning", { announce: "status", className: "banner" })
         .key("unreachable")
@@ -91,6 +101,19 @@ export const banners = (h: H, model: Model, unreachable: boolean) => [
         .key("action-error")
         .class("banner")
         .children(Notice(h, "danger", { announce: true }).children(model.actionError)),
+  asked === null
+    ? null
+    : h.div
+        .key(`open-torrent:${asked.id}`)
+        .class("banner")
+        .children(
+          openQuestion(h, {
+            name: jobName(asked),
+            busy: h.isRunning(OpenTorrentFile),
+            onOpen: DownloadsMessage.ClickedOpenTorrent({ id: asked.id }),
+            onDecline: DownloadsMessage.DeclinedTorrent({ id: asked.id }),
+          }),
+        ),
   // Back or forward dropped a bulk action still waiting: its outcome isn't known here.
   model.trackingEnded
     ? h.div

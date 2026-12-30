@@ -1,6 +1,6 @@
 /**
  * What the details of a download show, one function for each tab: its facts,
- * the blocks of its file, its speed and its log.
+ * a torrent's files, the blocks of its file, its speed and its log.
  */
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -15,6 +15,11 @@ import {
   type LogLevel,
   type Media,
 } from "../../../domain/Job.ts";
+import type { Category } from "../../../domain/Category.ts";
+import type { JobTorrent, TorrentInfo } from "../../../domain/Torrent.ts";
+import { button } from "../../../ui/IconButton.ts";
+import { fileList } from "../../../ui/TorrentForm.ts";
+import { changedFiles, PEERS_HINT, type Picks, takenFiles } from "../../../ui/torrentModel.ts";
 import { Notice } from "../../../ui/Notice.ts";
 import { HINT } from "../../../ui/tokens.ts";
 import { blockMap, blocksOf, blockWords } from "../../../ui/BlockMap.ts";
@@ -27,7 +32,7 @@ import {
   formatSpeed,
 } from "../../shared/format.ts";
 import { waiting } from "../../shared/parts.ts";
-import type { DetailsH as H } from "../components/detailsModel.ts";
+import { DetailsMessage, type DetailsH as H } from "../components/detailsModel.ts";
 import { statusLabel } from "./RowCells.ts";
 
 /** What downloads it, in words. */
@@ -120,7 +125,10 @@ const fact = (h: H, name: string, value: string | null) =>
 export const generalTab = (h: H, job: Job, category: string | null, source: string | null) => {
   const added = formatDateTime(job.createdAt);
   return [
-    h.p.key("state").children(statusLabel(h, job.state)),
+    h.p.key("state").children(statusLabel(h, job)),
+    job.waitingForPeers === true
+      ? h.p.key("peers").class(`mt-1 ${HINT}`).children(PEERS_HINT)
+      : null,
     job.error === null
       ? null
       : Notice(h, job.state === "failed" ? "danger" : "warning", { className: "mt-3" })
@@ -155,6 +163,144 @@ export const generalTab = (h: H, job: Job, category: string | null, source: stri
           ),
       ),
   ];
+};
+
+/** `1 file`, `12 files`. */
+const filesWord = (count: number): string =>
+  `${count.toLocaleString("en")} ${count === 1 ? "file" : "files"}`;
+
+/** What applying would change, such as `Not applied yet: downloads 2 more files, skips 1 file.` */
+const changeWords = (added: number, dropped: number): string =>
+  `Not applied yet: ${[
+    added === 0
+      ? null
+      : `downloads ${added.toLocaleString("en")} more ${added === 1 ? "file" : "files"}`,
+    dropped === 0 ? null : `skips ${filesWord(dropped)}`,
+  ]
+    .filter((part) => part !== null)
+    .join(", ")}.`;
+
+/** What the ticks of a torrent's files mean, and whether they can be changed. */
+const ticksMean = (job: Job, alone: boolean): string => {
+  if (job.state === "done") return "Ticked files were downloaded, the others were skipped.";
+  if (job.state === "failed") return "This download has ended, so its files can't be changed.";
+  if (alone) return "This torrent is a single file.";
+  return "Ticked files are downloaded, the others are skipped. You can change this at any time until the download is finished.";
+};
+
+/** A torrent's files: which are downloaded and which are skipped, and the change of that. */
+export const filesTab = (
+  h: H,
+  options: {
+    readonly job: Job;
+    readonly torrent: AsyncResult.AsyncResult<JobTorrent, ApiError>;
+    /** The choice the server has, and as it is ticked now; `null` while the list is not known. */
+    readonly files: {
+      readonly info: TorrentInfo;
+      readonly kept: Picks;
+      readonly picks: Picks;
+    } | null;
+    /** Bytes that have arrived of each file, for an unfinished one; `null` while not known. */
+    readonly arrived: ReadonlyArray<number> | null;
+    /** Why the last change could not be applied. */
+    readonly error: string | null;
+    readonly categories: ReadonlyArray<Category> | null;
+    readonly applying: boolean;
+  },
+) => {
+  const { job, torrent, files, applying } = options;
+  const reason =
+    options.error ??
+    Option.getOrNull(Option.map(AsyncResult.error(torrent), (error) => error.reason));
+  const problem =
+    reason === null
+      ? null
+      : Notice(h, "danger", { announce: true }).key("problem").children(reason);
+  if (files === null) {
+    if (problem !== null) return problem;
+    if (Option.isNone(AsyncResult.value(torrent))) return waiting(h, "Loading the files…");
+    return h.p
+      .key("no-list")
+      .class(HINT)
+      .children(
+        isFinished(job.state)
+          ? "The list of files never arrived."
+          : "The list of files is not here yet. Hoard gets it from the people who share this torrent; it shows here once it arrives.",
+      );
+  }
+  const { info, kept, picks } = files;
+  const alone = info.files.length === 1;
+  const locked = isFinished(job.state) || alone;
+  const { added, dropped } = changedFiles(kept, picks);
+  const changed = !locked && added + dropped > 0;
+  const none = takenFiles(info, picks).length === 0;
+  const doneBytes =
+    job.state === "done"
+      ? info.files.map(({ sizeBytes }) => sizeBytes)
+      : job.state === "failed"
+        ? []
+        : options.arrived;
+  return h.div
+    .key("files")
+    .class("details-files")
+    .children(
+      h.div
+        .key("about")
+        .class("min-w-0 space-y-3")
+        .children(
+          h.p.class(HINT).children(ticksMean(job, alone)),
+          problem,
+          h.p
+            .key("change")
+            .class("text-sm font-medium empty:hidden")
+            .attr("role", "status")
+            .children(
+              !changed ? null : none ? "Tick at least one file." : changeWords(added, dropped),
+            ),
+          changed
+            ? h.div
+                .key("actions")
+                .class("flex flex-wrap gap-2")
+                .children(
+                  button(h, {
+                    kind: "icon-text",
+                    tone: "primary",
+                    key: "apply",
+                    label: "Apply",
+                    busyLabel: "Applying…",
+                    icon: "check",
+                    busy: applying,
+                    softDisabled: none,
+                    onClick: DetailsMessage.ClickedApplyFiles(),
+                  }),
+                  button(h, {
+                    kind: "text",
+                    key: "undo",
+                    label: "Undo",
+                    disabled: applying,
+                    onClick: DetailsMessage.ClickedUndoFiles(),
+                  }),
+                )
+            : null,
+        ),
+      fileList(h, {
+        info,
+        picks,
+        categories: options.categories,
+        disabled: applying,
+        locked,
+        progress:
+          doneBytes === null
+            ? undefined
+            : {
+                // Nothing arrives while it waits for peers, so its files wait too.
+                state: job.waitingForPeers === true ? "queued" : job.state,
+                kept,
+                doneBytes,
+              },
+        onPick: (pick) => DetailsMessage.PickedFiles({ pick }),
+      }).key("list"),
+    );
 };
 
 /** The file as blocks, with how many have arrived, or that its size is not known. */

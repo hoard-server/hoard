@@ -87,7 +87,7 @@ export interface ColumnInfo {
 export const COLUMN_INFO: Readonly<Record<ColumnKey, ColumnInfo>> = {
   size: { label: "Size", width: 96, sort: "size", end: true, card: true },
   downloaded: { label: "Downloaded", width: 112, sort: "downloaded", end: true, hidden: true },
-  status: { label: "Status", width: 136, sort: "status", card: true },
+  status: { label: "Status", width: 164, sort: "status", card: true },
   percent: { label: "Percentage", short: "%", width: 72, sort: "percent", end: true },
   progress: { label: "Progress", width: 120, card: true },
   speed: { label: "Speed", width: 96, end: true },

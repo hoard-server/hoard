@@ -1,13 +1,16 @@
 import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 
 import { isFinished, type Job, type JobState } from "../../../domain/Job.ts";
+import { isDownloadedTorrentFile } from "../../../domain/Torrent.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { blockMap, blocksOf } from "../../../ui/BlockMap.ts";
 import { meter, percentOf } from "../../../ui/Meter.ts";
+import { PEERS_HINT, PEERS_LABEL } from "../../../ui/torrentModel.ts";
 import { Notice } from "../../../ui/Notice.ts";
+import { openQuestion } from "../../../ui/TorrentForm.ts";
 import { CARD, FOCUS, HINT } from "../../../ui/tokens.ts";
 import { ExtensionPage, FeatureStore } from "../../shared/Browser.ts";
 import { OpenDashboard } from "../../shared/commands.ts";
@@ -43,10 +46,13 @@ export const ProgressMessage = UiSchema.TaggedEnum({
   ClickedControl: { action: Action },
   ClickedOpenDashboard: {},
   ClickedAgain: {},
+  /** The question about a downloaded torrent file was answered. */
+  ClickedOpenTorrent: { url: Schema.String, name: Schema.String },
+  ClickedNotNow: { name: Schema.String },
   SucceededControlJob: {},
   FailedControlJob: { reason: Schema.String },
   /** The watched job ended, well or not. */
-  FinishedJob: { name: Schema.String, done: Schema.Boolean },
+  FinishedJob: { name: Schema.String, done: Schema.Boolean, asks: Schema.Boolean },
   CompletedAfterFinish: {},
 });
 
@@ -54,6 +60,8 @@ export const ProgressMessage = UiSchema.TaggedEnum({
 export const ProgressEvents = UiSchema.TaggedEnum({
   /** Its link is to be downloaded once more, though this one is not done. */
   AskedAgain: {},
+  /** It is a torrent file, which is to be opened. */
+  AskedOpen: { jobId: Schema.String, url: Schema.String, name: Schema.String },
 });
 
 /**
@@ -93,6 +101,8 @@ export class AfterFinish extends Command.Service<AfterFinish>()("extension/After
     done: Schema.Boolean,
     /** Something in the window is still to be read or decided. */
     stay: Schema.Boolean,
+    /** The notification was shown already. */
+    told: Schema.Boolean,
   },
   success: ProgressMessage,
 }) {
@@ -101,10 +111,10 @@ export class AfterFinish extends Command.Service<AfterFinish>()("extension/After
     Effect.gen(function* () {
       const features = yield* FeatureStore;
       const page = yield* ExtensionPage;
-      return ({ name, done, stay }) =>
+      return ({ name, done, stay, told }) =>
         Effect.gen(function* () {
           const { closeWhenDone, notify } = yield* features.load;
-          if (notify) {
+          if (notify && !told) {
             yield* Effect.ignore(page.notify(done ? "Download finished" : "Download failed", name));
           }
           if (!closeWhenDone || !done || stay) return;
@@ -172,6 +182,7 @@ const details = (
 ) => {
   const { sizeBytes, doneBytes, speedBps, state } = job;
   const moving = state === "downloading";
+  const peerless = job.waitingForPeers === true;
   const percent = percentOf(job);
   const blocks = blocksOf(job);
   const eta = moving ? formatEta(sizeBytes, doneBytes, speedBps) : null;
@@ -182,19 +193,17 @@ const details = (
         .class("line-clamp-3 text-base leading-snug font-semibold break-words")
         .attr("title", jobName(job))
         .children(jobName(job)),
-      h.p
-        .class("flex items-center justify-between gap-4")
-        .children(
-          h.span
-            .class(`${STATE_BADGE} ${STATE_TONE[state]}`)
-            .attr("role", "status")
-            .children(STATE_LABEL[state]),
-          percent === null
-            ? null
-            : h.span
-                .class("text-3xl font-semibold tracking-tight tabular-nums")
-                .children(`${percent}%`),
-        ),
+      h.p.class("flex items-center justify-between gap-4").children(
+        h.span
+          .class(`${STATE_BADGE} ${STATE_TONE[peerless ? "queued" : state]}`)
+          .attr("role", "status")
+          .children(peerless ? PEERS_LABEL : STATE_LABEL[state]),
+        percent === null
+          ? null
+          : h.span
+              .class("text-3xl font-semibold tracking-tight tabular-nums")
+              .children(`${percent}%`),
+      ),
       meter(h, { label: "Download progress", percent, state, pieces: job.pieces }),
       h.dl
         .class(
@@ -211,6 +220,7 @@ const details = (
           moving ? fact(h, "Speed", formatSpeed(speedBps)) : null,
           eta === null ? null : fact(h, "Time left", eta),
         ),
+      peerless ? h.p.class(HINT).children(PEERS_HINT) : null,
       job.error === null ? null : Notice(h, "danger", { announce: true }).children(job.error),
       reconnecting
         ? h.p.class(HINT).children("Can't reach the server. Trying again…")
@@ -257,6 +267,11 @@ const removed = (h: Html.H<typeof ProgressMessage.Type>, job: Job | null) =>
         ),
     );
 
+/** The whole step, to keep the focus when the question that had it goes. */
+const Progress = Html.ref("Progress", "section");
+
+const focusProgress = HtmlCommand.focus(Progress, () => ProgressMessage.CompletedAfterFinish());
+
 /** Step 2, without its Layers, for tests. */
 export const JobProgressNoDeps = Html.component({
   name: "JobProgress",
@@ -271,6 +286,8 @@ export const JobProgressNoDeps = Html.component({
     error: Schema.NullOr(Schema.String),
     /** How it ended, as last seen: acted on once, however often the server says so. */
     ended: Schema.NullOr(Schema.Literals(["done", "failed"])),
+    /** The torrent file it downloaded stays a file. */
+    declined: Schema.Boolean,
   }),
   message: ProgressMessage,
   events: ProgressEvents,
@@ -285,25 +302,45 @@ export const JobProgressNoDeps = Html.component({
           ? ProgressMessage.FinishedJob({
               name: jobName(result.value.job),
               done: result.value.job.state === "done",
+              asks: isDownloadedTorrentFile(result.value.job),
             })
           : undefined,
     },
   },
 }).make({
-  init: () => ({ error: null, ended: null }),
+  init: () => ({ error: null, ended: null, declined: false }),
   update: {
     ClickedControl: ($, { action }) =>
       $.evolve({ error: null }).run(ControlJob.make({ id: $.props.id, action })),
     ClickedOpenDashboard: ($) => $.run(OpenDashboard.make()),
     ClickedAgain: ($) => $.emit(ProgressEvents.AskedAgain()),
+    ClickedOpenTorrent: ($, { url, name }) =>
+      $.emit(ProgressEvents.AskedOpen({ jobId: $.props.id, url, name })),
+    // The window may close now, as it would have for any other file.
+    ClickedNotNow: ($, { name }) =>
+      $.evolve({ declined: true })
+        .run(focusProgress)
+        .run(
+          AfterFinish.make({
+            name,
+            done: true,
+            stay: $.props.notice !== null || $.props.already,
+            told: true,
+          }),
+        ),
     SucceededControlJob: ($) => $.model,
-    FinishedJob: ($, { name, done }) => {
+    FinishedJob: ($, { name, done, asks }) => {
       const ended = done ? "done" : "failed";
       return $.model.ended === ended
         ? $.model
         : $.evolve({ ended }).run(
             // A repeated link is still to be sent again, or not.
-            AfterFinish.make({ name, done, stay: $.props.notice !== null || $.props.already }),
+            AfterFinish.make({
+              name,
+              done,
+              stay: asks || $.props.notice !== null || $.props.already,
+              told: false,
+            }),
           );
     },
     CompletedAfterFinish: ($) => $.model,
@@ -317,50 +354,73 @@ export const JobProgressNoDeps = Html.component({
       ),
     ),
   ],
-  view: (h, model) =>
-    h.section.class("flex flex-col").children(
-      windowHeader(h, "Hoard download", ProgressMessage.ClickedOpenDashboard()),
-      // Also once it ended: the link this window was opened for is still not sent.
-      h.props.already
-        ? h.div
-            .class("mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm")
-            .children(
-              h.p.children(
-                model.ended === null
-                  ? "This link is in your list already, so here is how far it is."
-                  : "This link was in your list already.",
-              ),
-              h.button
-                .class(
-                  `min-h-8 cursor-pointer rounded-md px-2 font-medium underline underline-offset-4 hover:bg-slate-900/5 pointer-coarse:min-h-11 dark:hover:bg-white/8 ${FOCUS}`,
-                )
-                .attr("type", "button")
-                .on("click", ProgressMessage.ClickedAgain())
-                .children("Download again anyway"),
-            )
-        : null,
-      AsyncResult.match(h.queries.watch, {
-        onInitial: () =>
-          loading(h, { title: "Connecting to Hoard", note: "Your download has been sent" }),
-        onFailure: () =>
-          Notice(h, "danger", { announce: true, className: "mt-5" }).children(
-            Option.match(AsyncResult.error(h.queries.watch), {
-              onNone: () => "Lost track of this job.",
-              onSome: ({ reason }) => reason,
-            }),
-          ),
-        onSuccess: ({ value, waiting }) =>
-          value._tag === "Removed"
-            ? removed(h, value.job)
-            : details(h, value, waiting, h.isRunning(ControlJob)),
-      }),
-      h.props.notice === null
-        ? null
-        : Notice(h, "warning", { announce: true, className: "mt-3" }).children(h.props.notice),
-      model.error === null
-        ? null
-        : Notice(h, "danger", { announce: true, className: "mt-3" }).children(model.error),
-    ),
+  view: (h, model) => {
+    const watched = Option.getOrNull(AsyncResult.value(h.queries.watch));
+    const openable =
+      watched !== null && watched._tag !== "Removed" && isDownloadedTorrentFile(watched.job)
+        ? watched.job
+        : null;
+    return h.section
+      .ref(Progress)
+      .attr("tabindex", "-1")
+      .class("flex flex-col outline-none")
+      .children(
+        windowHeader(h, "Hoard download", ProgressMessage.ClickedOpenDashboard()),
+        // Also once it ended: the link this window was opened for is still not sent.
+        h.props.already
+          ? h.div
+              .class("mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm")
+              .children(
+                h.p.children(
+                  model.ended === null
+                    ? "This link is in your list already, so here is how far it is."
+                    : "This link was in your list already.",
+                ),
+                h.button
+                  .class(
+                    `min-h-8 cursor-pointer rounded-md px-2 font-medium underline underline-offset-4 hover:bg-slate-900/5 pointer-coarse:min-h-11 dark:hover:bg-white/8 ${FOCUS}`,
+                  )
+                  .attr("type", "button")
+                  .on("click", ProgressMessage.ClickedAgain())
+                  .children("Download again anyway"),
+              )
+          : null,
+        openable === null || model.declined
+          ? null
+          : h.div.class("mt-4").children(
+              openQuestion(h, {
+                name: jobName(openable),
+                busy: false,
+                onOpen: ProgressMessage.ClickedOpenTorrent({
+                  url: openable.url,
+                  name: jobName(openable),
+                }),
+                onDecline: ProgressMessage.ClickedNotNow({ name: jobName(openable) }),
+              }),
+            ),
+        AsyncResult.match(h.queries.watch, {
+          onInitial: () =>
+            loading(h, { title: "Connecting to Hoard", note: "Your download has been sent" }),
+          onFailure: () =>
+            Notice(h, "danger", { announce: true, className: "mt-5" }).children(
+              Option.match(AsyncResult.error(h.queries.watch), {
+                onNone: () => "Lost track of this job.",
+                onSome: ({ reason }) => reason,
+              }),
+            ),
+          onSuccess: ({ value, waiting }) =>
+            value._tag === "Removed"
+              ? removed(h, value.job)
+              : details(h, value, waiting, h.isRunning(ControlJob)),
+        }),
+        h.props.notice === null
+          ? null
+          : Notice(h, "warning", { announce: true, className: "mt-3" }).children(h.props.notice),
+        model.error === null
+          ? null
+          : Notice(h, "danger", { announce: true, className: "mt-3" }).children(model.error),
+      );
+  },
 });
 
 /** Step 2: follow and control one job. Entry modules provide the platform. */

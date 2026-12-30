@@ -7,17 +7,21 @@ import { UiSchema, Validation } from "effect/ui";
 
 import { Job, LIMITS, Media } from "../../../domain/Job.ts";
 import { Resolved } from "../../../domain/Resolve.ts";
+import { isMagnet, TorrentOffer } from "../../../domain/Torrent.ts";
 import { TAKE_FIELDS } from "../../../ui/takeModel.ts";
+import { Pick, Picks } from "../../../ui/torrentModel.ts";
 
 /** Rules of the add form. */
 export const AddValidation = Validation.make(
   {
     url: {
-      required: "Enter an address",
+      required: "Enter an address, or choose a torrent file",
       rules: [
         [
-          (url) => /^https?:\/\/\S+$/i.test(url.trim()) && URL.canParse(url.trim()),
-          "Start with https:// or http://, such as https://example.com/file.iso",
+          (url) =>
+            isMagnet(url.trim()) ||
+            (/^https?:\/\/\S+$/i.test(url.trim()) && URL.canParse(url.trim())),
+          "Start with https://, http:// or magnet:, such as https://example.com/file.iso",
         ],
       ],
     },
@@ -46,7 +50,24 @@ export const AddFormMessage = UiSchema.TaggedEnum({
   ClosedDialog: {},
   /** Continue on step 1: the address is looked up. */
   SubmittedAddress: {},
-  SucceededLookup: { url: Schema.String, resolved: Resolved },
+  SucceededLookup: {
+    url: Schema.String,
+    resolved: Resolved,
+    /** Why a torrent file is offered as a plain one. */
+    note: Schema.optionalKey(Schema.String),
+  },
+  /** `source` is the address, or the name of the file it was read from. */
+  FoundTorrent: { source: Schema.String, offer: TorrentOffer },
+  /** It was opened with a downloaded torrent file, which its props hold. */
+  OpenedOffer: {},
+  /** Chosen, or dropped on the dialog. */
+  ChoseFiles: { files: Schema.Array(Schema.instanceOf(File)) },
+  DraggedIn: {},
+  DraggedOut: {},
+  /** Something was done to the list of the torrent's files. */
+  PickedFiles: { pick: Pick },
+  /** The magnet link is added without waiting for its list of files. */
+  ClickedTakeAll: {},
   FailedLookup: { status: Schema.Finite, reason: Schema.String },
   ClickedBack: {},
   ChoseKind: { kind: Media.fields.kind },
@@ -77,6 +98,10 @@ export const AddFormEvents = UiSchema.TaggedEnum({
 export const AddNotice = UiSchema.TaggedEnum({
   Idle: {},
   Refused: { reason: Schema.String },
+  /** The torrent is in the list already. */
+  Already: { reason: Schema.String },
+  /** Nobody sent the list of files of the magnet link. */
+  Silent: {},
 });
 
 /** The dialog's Model. The lookup's answer is kept with the address it is for. */
@@ -86,6 +111,13 @@ export const AddModel = Schema.Struct({
   looking: Schema.Boolean,
   /** What the lookup found, on step 2; `null` on step 1. */
   resolved: Schema.NullOr(Resolved),
+  /** The torrent found instead, on step 2. */
+  torrent: Schema.NullOr(Schema.Struct({ source: Schema.String, offer: TorrentOffer })),
+  picks: Picks,
+  /** Other people are asked for a magnet link's list of files, which can be cut short. */
+  asking: Schema.Boolean,
+  /** A file is held over the dialog. */
+  over: Schema.Boolean,
   ...TAKE_FIELDS,
   adding: Schema.Boolean,
   notice: AddNotice,

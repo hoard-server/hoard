@@ -3,10 +3,11 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import { Pick, Picks } from "../../../ui/torrentModel.ts";
 import { DetailsLayout } from "../../shell/Preferences.ts";
 
 /** What the details show at once. */
-export const DetailsTab = Schema.Literals(["general", "progress", "speed", "log"]);
+export const DetailsTab = Schema.Literals(["general", "files", "progress", "speed", "log"]);
 
 /** Decoded form of {@link DetailsTab}. */
 export type DetailsTab = typeof DetailsTab.Type;
@@ -31,6 +32,12 @@ export const DetailsMessage = UiSchema.TaggedEnum({
   /** The window became wide enough for the panel at the right, or stopped being. */
   ChangedRoom: { roomy: Schema.Boolean },
   LostSession: {},
+  /** Something was done to a torrent's list of files. */
+  PickedFiles: { pick: Pick },
+  ClickedUndoFiles: {},
+  ClickedApplyFiles: {},
+  AppliedFiles: { id: Schema.String },
+  FailedFiles: { id: Schema.String, reason: Schema.String },
 });
 
 /** Decoded form of {@link DetailsMessage}. */
@@ -48,6 +55,15 @@ export const DetailsEvents = UiSchema.TaggedEnum({
 export const DetailsModel = Schema.Struct({
   tab: DetailsTab,
   roomy: Schema.Boolean,
+  /** What was done to the files of the torrent `id`, not applied yet; `null` for nothing. */
+  files: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      picks: Picks,
+      /** Why it could not be applied. */
+      error: Schema.NullOr(Schema.String),
+    }),
+  ),
   /** The size while the edge moves; `null` for the size that is kept. */
   size: Schema.NullOr(Schema.Finite),
   /** A drag of the edge: where it started, and how large the panel was then. */

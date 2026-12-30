@@ -34,7 +34,8 @@ export class FindSame extends Query.Service<FindSame>()("extension/FindSame", {
       return ({ id }) =>
         Effect.gen(function* () {
           const pending = yield* downloads.get(id);
-          if (Option.isNone(pending)) return null;
+          // To open a downloaded torrent file is not to download it again.
+          if (Option.isNone(pending) || pending.value.opens !== undefined) return null;
           const job = sameDownload(yield* api.list, pending.value.url);
           return job === null ? null : { job, at: yield* Clock.currentTimeMillis };
         }).pipe(Effect.orElseSucceed(() => null));

@@ -2,6 +2,7 @@ import { Effect, Option, Schedule, Schema, Stream } from "effect";
 import { Query, UiSchema } from "effect/ui";
 
 import { Resolved } from "../../../domain/Resolve.ts";
+import { isMagnet, isTorrentFile, SILENT_STATUS, TorrentOffer } from "../../../domain/Torrent.ts";
 import {
   CookieJar,
   ExtensionPage,
@@ -21,6 +22,10 @@ export const Lookup = UiSchema.TaggedEnum({
   /** The server runs as many lookups as it allows: this one asks again until it is let in. */
   InLine: {},
   Found: { resolved: Resolved },
+  /** A magnet link, a link to a torrent file, or a downloaded one. */
+  FoundTorrent: { offer: TorrentOffer },
+  /** Nobody sent the list of files a magnet link stands for. */
+  Silent: {},
   /** `reason` is the server's, or the browser's, and safe to show. */
   Failed: { reason: Schema.String },
 });
@@ -51,7 +56,7 @@ export const pageCookies = Effect.fnUntraced(function* (pending: PendingDownload
 
 /**
  * What the server's lookup says about the page waiting under an id. A lookup
- * runs yt-dlp, so it runs once per window: the stream stays open after its
+ * runs yt-dlp, or asks other people about a torrent, so it runs once per window: the stream stays open after its
  * answer, as one that ended would be asked again when the window gets the focus.
  */
 export class LookupPage extends Query.StreamService<LookupPage>()("extension/LookupPage", {
@@ -74,15 +79,34 @@ export class LookupPage extends Query.StreamService<LookupPage>()("extension/Loo
           if (Option.isNone(pending)) {
             return Lookup.Failed({ reason: "This download was already sent" });
           }
+          const { url, opens } = pending.value;
+          if (opens !== undefined) {
+            return Lookup.FoundTorrent({ offer: yield* api.inspectTorrent({ job: opens }) });
+          }
+          if (isMagnet(url)) {
+            return Lookup.FoundTorrent({ offer: yield* api.inspectTorrent({ magnet: url }) });
+          }
           const cookies = yield* pageCookies(pending.value).pipe(Effect.provideContext(context));
-          const resolved = yield* api.resolve(siteRequest(pending.value, cookies, page.userAgent));
+          const request = siteRequest(pending.value, cookies, page.userAgent);
+          const resolved = yield* api.resolve(request);
+          if (
+            resolved.engine === "aria2" &&
+            isTorrentFile(resolved.suggestedName, resolved.file?.contentType)
+          ) {
+            const offer = yield* api.inspectTorrent({
+              link: { ...request, cookies: [...request.cookies] },
+            });
+            return Lookup.FoundTorrent({ offer });
+          }
           return Lookup.Found({ resolved });
         }).pipe(
           Effect.catch((error) =>
             Effect.succeed(
               error._tag === "ApiError" && error.status === BUSY
                 ? Lookup.InLine()
-                : Lookup.Failed({ reason: error.reason }),
+                : error._tag === "ApiError" && error.status === SILENT_STATUS
+                  ? Lookup.Silent()
+                  : Lookup.Failed({ reason: error.reason }),
             ),
           ),
         );

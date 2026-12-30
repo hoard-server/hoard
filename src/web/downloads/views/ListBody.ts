@@ -14,7 +14,7 @@ import { statusBar } from "../../shell/Panel.ts";
 import { type H, layoutOf, type Model } from "../components/model.ts";
 import { formatLimit } from "../../settings/speedLimit.ts";
 import { arrange, type JobGroup } from "../groups.ts";
-import { countRunning, isShown, shownInfo, type ViewInfo } from "../list.ts";
+import { countRunning, peerlessWords, isShown, shownInfo, type ViewInfo } from "../list.ts";
 import { shownIn } from "../selection.ts";
 import { sortOf } from "../sort.ts";
 import { emptyState, jobTable, skeletonTable } from "./Table.ts";
@@ -141,7 +141,7 @@ export const listStatus = (
     h,
     [
       h.span.children(
-        `${counts.downloading} downloading · ${counts.queued} queued · ${counts.paused} paused`,
+        `${counts.downloading} downloading${peerlessWords(counts.peerless)} · ${counts.queued} queued · ${counts.paused} paused`,
       ),
       updatedAt === null
         ? null

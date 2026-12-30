@@ -1,26 +1,39 @@
 /**
- * The details of one download, in tabs: its facts, the blocks of its file, its
- * speed and its log. On a wide window a panel under the list or at its right,
+ * The details of one download, in tabs: its facts, a torrent's files, the blocks
+ * of its file, its speed and its log. On a wide window a panel under the list or at its right,
  * whose edge is dragged, or moved with the arrow keys, to resize it; on a phone
  * the body of a dialog. The log and the speed are asked for only while shown.
  */
 import { Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component } from "effect/ui";
+import { Command, Component } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import type { ApiError } from "../../../domain/ApiError.ts";
-import { Job } from "../../../domain/Job.ts";
+import { Category } from "../../../domain/Category.ts";
+import { isFinished, Job } from "../../../domain/Job.ts";
+import type { JobTorrent, TorrentInfo } from "../../../domain/Torrent.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { Notice } from "../../../ui/Notice.ts";
 import { FOCUS, HINT } from "../../../ui/tokens.ts";
+import { applyPick, type Picks, picksOf, sentFiles, takenFiles } from "../../../ui/torrentModel.ts";
 import { jobName, waiting } from "../../shared/parts.ts";
 import { isSignedOut } from "../../shared/request.ts";
 import { DetailsLayout, PANEL_SIZE } from "../../shell/Preferences.ts";
 import { GetJobLog } from "../queries/GetJobLog.ts";
 import { GetJobSpeed } from "../queries/GetJobSpeed.ts";
+import { GetFilesArrived } from "../queries/GetFilesArrived.ts";
+import { GetJobTorrent } from "../queries/GetJobTorrent.ts";
+import { ChooseFiles } from "../commands.ts";
 import { JobsApi } from "../services/JobsApi.ts";
-import { generalTab, logTab, noSpeed, progressTab, speedFacts } from "../views/DetailsTabs.ts";
+import {
+  filesTab,
+  generalTab,
+  logTab,
+  noSpeed,
+  progressTab,
+  speedFacts,
+} from "../views/DetailsTabs.ts";
 import { scrollingName } from "../views/JobName.ts";
 import { DetailsEvents, DetailsMessage, DetailsModel, type DetailsTab } from "./detailsModel.ts";
 import { SpeedChart } from "./SpeedChart.ts";
@@ -35,10 +48,32 @@ const KEY_STEP = 24;
 
 const TABS: ReadonlyArray<{ readonly tab: DetailsTab; readonly label: string }> = [
   { tab: "general", label: "General" },
+  { tab: "files", label: "Files" },
   { tab: "progress", label: "Progress" },
   { tab: "speed", label: "Speed" },
   { tab: "log", label: "Log" },
 ];
+
+/** The tab shown: only a torrent has the one of files, which waits for the next torrent. */
+const tabOf = ({ tab }: { readonly tab: DetailsTab }, job: Job | null): DetailsTab =>
+  tab === "files" && job?.engine !== "torrent" ? "general" : tab;
+
+/** The torrent's files with what was done to them, once their list is known. */
+const filesOf = (
+  job: Job | null,
+  files: (typeof DetailsModel.Type)["files"],
+  torrent: AsyncResult.AsyncResult<JobTorrent, ApiError>,
+): {
+  readonly id: string;
+  readonly info: TorrentInfo;
+  readonly kept: Picks;
+  readonly picks: Picks;
+} | null => {
+  const known = Option.getOrNull(AsyncResult.value(torrent));
+  if (job === null || known === null || known.info === null) return null;
+  const kept = picksOf(known.info, known.chosen);
+  return { id: job.id, info: known.info, kept, picks: files?.id === job.id ? files.picks : kept };
+};
 
 /** The panel, whose size is measured once the page has laid it out. */
 const PanelRef = Html.ref("DetailsPanel", "section");
@@ -88,6 +123,8 @@ export const DetailsNoDeps = Html.component({
     /** The one that was shown is no longer in the list. */
     gone: Schema.Boolean,
     category: Schema.NullOr(Schema.String),
+    /** For the pictures of a torrent's files; `null` while not known. */
+    categories: Schema.NullOr(Schema.Array(Category)),
     /** Who added it, such as `from dashboard`; `null` when that is not known. */
     source: Schema.NullOr(Schema.String),
     /** How the panel is laid out; `null` inside a dialog, which has its own frame. */
@@ -97,6 +134,25 @@ export const DetailsNoDeps = Html.component({
   message: DetailsMessage,
   events: DetailsEvents,
   queries: {
+    torrent: {
+      query: GetJobTorrent,
+      args: ({ model, props }) =>
+        tabOf(model, props.job) === "files" && props.job !== null
+          ? { id: props.job.id }
+          : undefined,
+      dropPrevious: true,
+      onChange: lostSession,
+    },
+    arrived: {
+      query: GetFilesArrived,
+      // A finished one says it all by its state.
+      args: ({ model, props }) =>
+        tabOf(model, props.job) === "files" && props.job !== null && !isFinished(props.job.state)
+          ? { id: props.job.id }
+          : undefined,
+      dropPrevious: true,
+      onChange: lostSession,
+    },
     log: {
       query: GetJobLog,
       args: ({ model, props }) =>
@@ -114,7 +170,7 @@ export const DetailsNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({ tab: "general" as const, roomy: false, size: null, drag: null }),
+  init: () => ({ tab: "general" as const, files: null, roomy: false, size: null, drag: null }),
   update: {
     ChoseTab: ($, { tab }) => $.evolve({ tab }),
     ClickedCopyLink: ($) =>
@@ -181,12 +237,39 @@ export const DetailsNoDeps = Html.component({
     },
     ChangedRoom: ($, { roomy }) => $.evolve({ roomy, size: null, drag: null }),
     LostSession: ($) => $.emit(DetailsEvents.LostSession()),
+    PickedFiles: ($, { pick }) => {
+      const now = filesOf($.props.job, $.model.files, $.queries.torrent);
+      if (now === null) return $.model;
+      const picks = applyPick(now.picks, now.info, pick);
+      return $.evolve({ files: () => ({ id: now.id, picks, error: null }) });
+    },
+    ClickedUndoFiles: ($) => {
+      const now = filesOf($.props.job, $.model.files, $.queries.torrent);
+      if (now === null) return $.model;
+      const picks = { ...now.picks, skipped: now.kept.skipped };
+      return $.evolve({ files: () => ({ id: now.id, picks, error: null }) });
+    },
+    ClickedApplyFiles: ($) => {
+      const now = filesOf($.props.job, $.model.files, $.queries.torrent);
+      if (now === null || takenFiles(now.info, now.picks).length === 0) return $.model;
+      const { id, info, picks } = now;
+      return $.evolve({ files: () => ({ id, picks, error: null }) }).run(
+        ChooseFiles.make({ id, files: sentFiles(info, picks) }).pipe(
+          // Else the old choice would show again for a moment.
+          Command.afterRefetch("5 seconds"),
+        ),
+      );
+    },
+    AppliedFiles: ($) => $.model,
+    FailedFiles: ($, { id, reason }) =>
+      $.evolve({ files: (files) => (files?.id === id ? { ...files, error: reason } : files) }),
   },
   subscriptions: () => [
     HtmlSubscription.onMediaQuery(ROOMY, (roomy) => DetailsMessage.ChangedRoom({ roomy })),
   ],
   view: (h, model) => {
-    const { job, gone, category, source, layout } = h.props;
+    const { job, gone, category, categories, source, layout } = h.props;
+    const shownTab = tabOf(model, job);
     const tabId = (tab: DetailsTab) => h.id("tab", tab);
 
     const tabs = h.div
@@ -195,19 +278,20 @@ export const DetailsNoDeps = Html.component({
       // Chosen with Enter or a click, not by the arrow keys alone: a tab asks the server.
       .attrs({ role: "tablist", focusgroup: "tablist nomemory", "aria-label": "Details" })
       .children(
-        TABS.map(({ tab, label }) =>
-          h.button
-            .key(tab)
-            .class(`details-tab ${FOCUS}`)
-            .attrs({
-              id: tabId(tab),
-              type: "button",
-              role: "tab",
-              "aria-selected": tab === model.tab ? "true" : "false",
-              focusgroupstart: tab === model.tab ? "" : undefined,
-            })
-            .on("click", DetailsMessage.ChoseTab({ tab }))
-            .children(label),
+        TABS.filter(({ tab }) => tab !== "files" || job?.engine === "torrent").map(
+          ({ tab, label }) =>
+            h.button
+              .key(tab)
+              .class(`details-tab ${FOCUS}`)
+              .attrs({
+                id: tabId(tab),
+                type: "button",
+                role: "tab",
+                "aria-selected": tab === shownTab ? "true" : "false",
+                focusgroupstart: tab === shownTab ? "" : undefined,
+              })
+              .on("click", DetailsMessage.ChoseTab({ tab }))
+              .children(label),
         ),
       );
 
@@ -231,17 +315,28 @@ export const DetailsNoDeps = Html.component({
 
     const body = (shown: Job) =>
       h.div
-        .key(`${shown.id}:${model.tab}`)
+        .key(`${shown.id}:${shownTab}`)
         .class(`details-body ${FOCUS}`)
-        .attrs({ role: "tabpanel", tabindex: "0", "aria-labelledby": tabId(model.tab) })
+        .attrs({ role: "tabpanel", tabindex: "0", "aria-labelledby": tabId(shownTab) })
         .children(
-          model.tab === "general"
+          shownTab === "general"
             ? generalTab(h, shown, category, source)
-            : model.tab === "progress"
-              ? progressTab(h, shown)
-              : model.tab === "speed"
-                ? speedTab(shown)
-                : logTab(h, h.queries.log),
+            : shownTab === "files"
+              ? filesTab(h, {
+                  job: shown,
+                  torrent: h.queries.torrent,
+                  files: filesOf(shown, model.files, h.queries.torrent),
+                  arrived:
+                    Option.getOrNull(AsyncResult.value(h.queries.arrived))?.doneBytes ?? null,
+                  error: model.files?.id === shown.id ? model.files.error : null,
+                  categories,
+                  applying: h.isRunning(ChooseFiles, { id: shown.id }),
+                })
+              : shownTab === "progress"
+                ? progressTab(h, shown)
+                : shownTab === "speed"
+                  ? speedTab(shown)
+                  : logTab(h, h.queries.log),
         );
 
     const nothing = h.p
@@ -365,6 +460,12 @@ export const DetailsNoDeps = Html.component({
 /** The details with their Layers. The root provides the Eden client. */
 export const Details = DetailsNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(GetJobLog.layer, GetJobSpeed.layer).pipe(Layer.provide(JobsApi.layer)),
+    Layer.mergeAll(
+      GetJobLog.layer,
+      GetJobSpeed.layer,
+      GetJobTorrent.layer,
+      GetFilesArrived.layer,
+      ChooseFiles.layer,
+    ).pipe(Layer.provide(JobsApi.layer)),
   ),
 );

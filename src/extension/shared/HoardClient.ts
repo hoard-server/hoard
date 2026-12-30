@@ -49,15 +49,15 @@ const ErrorBody = Schema.Struct({ detail: Schema.String });
  * as a made-up 503 without a response, which becomes status 0 here, and the
  * server's own explanation replaces the generic reason.
  *
- * @param send - Starts the call. It runs once per Effect execution.
+ * @param send - Starts the call. It runs once per Effect execution; the signal ends one that is interrupted.
  */
 export const request = <R extends EdenResponse>(
-  send: () => PromiseLike<R>,
+  send: (signal: AbortSignal) => PromiseLike<R>,
 ): Effect.Effect<NonNullable<R["data"]>, ApiError> =>
   Effect.suspend(() => {
     let detail = Option.none<string>();
-    return fromEden(async () => {
-      const result = await send();
+    return fromEden(async (signal) => {
+      const result = await send(signal);
       if (result.error !== null && result.response === undefined) {
         throw new Error("The server can't be reached");
       }

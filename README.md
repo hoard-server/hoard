@@ -292,6 +292,38 @@ speed limit set, a stream comes one piece at a time.
 Some sites answer 403 to a program that gives the browser's name but does not connect as that browser
 does. A file is then asked for once more under aria2's own name.
 
+## Torrents
+
+**Add URL** takes a magnet link, the address of a `.torrent` file, or a `.torrent` file from your
+computer, chosen or dropped on the window. The extension's window takes links of both kinds. Either
+shows what the torrent holds, to choose which files to download. A magnet link names no files: Hoard
+asks the people who share the torrent for the list, up to a minute, and **Take every file now** skips
+the wait.
+
+- **Files** in a download's details shows how far each file is, and which are skipped. The choice can
+  be changed until the download is finished.
+- The people who share a torrent are its peers. When nobody has sent anything for a minute, the
+  download says **Waiting for peers** and gives its place in the queue to another. It goes on looking,
+  and counts again as soon as something arrives, so for a while more downloads than set may run.
+- While a torrent downloads, it also sends the parts it has to other peers. It stops when its files
+  are complete: Hoard does not go on sharing. The speed limit applies to the download, not to what is
+  sent.
+- When a finished download is itself a `.torrent` file, Hoard asks whether to open it. **Open
+  torrent…** in its menu does the same later.
+- A torrent that is still in the list unfinished is not added a second time.
+
+Peers reach Hoard on port 52413, TCP and UDP (`TORRENT_PORT`). Without it open to the internet,
+torrents still download, from the peers Hoard can reach itself; a torrent few people share may then
+be slow or find nobody. [deploy/README.md](deploy/README.md#torrents) says how to open it.
+
+Two things to know before using torrents:
+
+- **Peers see your internet address**, as with any torrent program. Hoard has no VPN of its own.
+- **Peers are not checked against your home network.** Hoard refuses to download from private
+  addresses, and trackers and files a torrent names by a web address keep to that rule. Peers, and
+  trackers asked over UDP, are contacted directly: a torrent can name an address in your own network,
+  and Hoard would try to connect to it. It does not search your network for peers.
+
 ## Streams on a page
 
 In the extension's settings, **Find streams** lists the videos a page plays: HLS (`.m3u8`) and
@@ -428,7 +460,8 @@ removing a download from the extension's window, a refused 30 MB body without a 
 stream while that key's download still completes intact, removing jobs with and
 without their files, a speed limit set through the settings API that reaches
 aria2 and slows the download (and turning it off and applying it), a download taken over
-from Chrome, HLS and DASH streams found on a page and saved with their subtitles, the button on a video, a finished
+from Chrome, HLS and DASH streams found on a page and saved with their subtitles, a torrent with only
+some of its files, the button on a video, a finished
 download that notifies and closes its window, that every kind of download on the mock site
 ends as its page says, and that no
 cookie or key leaks into the server log.
@@ -451,8 +484,9 @@ removed at the end (`HOARD_E2E_KEEP=1` keeps the folder). It is not part of
 `bun run mock` starts a small site to try Hoard on, at <http://127.0.0.1:5070>. Its page lists
 every kind of download with what the site does and what Hoard does with it: fast, slow and huge
 files, files of unknown size or that cannot be resumed, a dozen for the queue, odd names, logins,
-redirects, links that expire, errors, dropped connections, and pages that play HLS, DASH and MP4
-videos. The videos need ffmpeg, from `src/scripts/fetch-tools.sh` or the PATH.
+redirects, links that expire, errors, dropped connections, pages that play HLS, DASH and MP4
+videos, and a torrent, which the site itself shares. The videos need ffmpeg, from
+`src/scripts/fetch-tools.sh` or the PATH; the torrent needs aria2c, found as for the end-to-end test.
 
 ```sh
 bun run mock                  # only this computer reaches it

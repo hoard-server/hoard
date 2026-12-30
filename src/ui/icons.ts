@@ -80,6 +80,7 @@ import {
   Sun,
   Trash2,
   TriangleAlert,
+  Upload,
   Wrench,
   X,
 } from "lucide";
@@ -174,6 +175,7 @@ export const ICONS = {
   /** The programs Hoard runs, on the Tools page. */
   tools: Wrench,
   unfinished: CircleDashed,
+  upload: Upload,
   verified: ShieldCheck,
   /** How the downloads list is shown. */
   view: SlidersHorizontal,

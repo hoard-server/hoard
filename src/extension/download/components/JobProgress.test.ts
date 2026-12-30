@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Fiber, Layer, type Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
@@ -75,6 +76,21 @@ describe("JobProgress", () => {
           .toBeAbsent()
           .expect(Locator.text("every second"))
           .toBeAbsent();
+      }),
+    ));
+
+  test("a torrent nobody sends anything says that it waits, and what for", () =>
+    run(
+      Effect.gen(function* () {
+        const s = yield* scene({
+          ...downloading,
+          engine: "torrent",
+          speedBps: 0,
+          waitingForPeers: true,
+        });
+        s.expect(role("status")).toHaveText("Waiting for peers");
+        s.expect(Locator.text("Peers are the people who share this torrent.")).toExist();
+        s.expect(button("Pause")).toExist();
       }),
     ));
 
@@ -258,13 +274,13 @@ describe("After a download ended", () => {
   /** What the browser did, half a second and then two seconds after the window heard of the end. */
   const after = (
     features: Partial<Features>,
-    end: { readonly done: boolean; readonly stay?: boolean },
+    end: { readonly done: boolean; readonly stay?: boolean; readonly told?: boolean },
   ) => {
     const { layer, state } = testBrowser({ features });
     return Effect.runPromise(
       Effect.gen(function* () {
         const running = yield* Effect.forkChild(
-          AfterFinish.make({ name: "big.iso", stay: false, ...end }).effect,
+          AfterFinish.make({ name: "big.iso", stay: false, told: false, ...end }).effect,
         );
         yield* TestClock.adjust("500 millis");
         const early = state.closed;
@@ -294,6 +310,7 @@ describe("After a download ended", () => {
   });
 
   test("a notification says how it ended", async () => {
+    expect((await after({ notify: true }, { done: true, told: true })).notified).toEqual([]);
     expect((await after({ notify: true }, { done: true })).notified).toEqual([
       "Download finished: big.iso",
     ]);
@@ -312,9 +329,32 @@ describe("After a download ended", () => {
             already,
           });
           s.loaded("watch", following({ ...downloading, state: "done" }, null));
-          s.expectExact(AfterFinish.make({ name: "big.iso", done: true, stay: already }));
+          s.expectExact(
+            AfterFinish.make({ name: "big.iso", done: true, stay: already, told: false }),
+          );
           s.resolve(AfterFinish, ProgressMessage.CompletedAfterFinish());
         }
+      }),
+    ));
+
+  test("a torrent file asks to be opened, and the window closes only once it is not", () =>
+    run(
+      Effect.gen(function* () {
+        const name = "series.torrent";
+        const finished = { name, done: true };
+        const s = yield* scene({ ...downloading, fileName: name });
+        s.expect(Locator.text("Open this torrent?")).toBeAbsent();
+        s.loaded("watch", following({ ...downloading, fileName: name, state: "done" }, null))
+          .expectExact(AfterFinish.make({ ...finished, stay: true, told: false }))
+          .resolve(AfterFinish, ProgressMessage.CompletedAfterFinish());
+        s.expect(Locator.text("Open this torrent?")).toExist();
+        s.click(button("Open"));
+        s.emitted(ProgressEvents.AskedOpen({ jobId: "j1", url: downloading.url, name }));
+        s.click(button("Not now"));
+        s.expect(Locator.text("Open this torrent?")).toBeAbsent();
+        s.resolve(HtmlCommand.Focus, { found: true });
+        s.expectExact(AfterFinish.make({ ...finished, stay: false, told: true }));
+        s.resolve(AfterFinish, ProgressMessage.CompletedAfterFinish());
       }),
     ));
 

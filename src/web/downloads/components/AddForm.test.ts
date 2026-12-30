@@ -5,10 +5,25 @@ import { Locator, Story } from "effect/ui/testing";
 
 import { BUILT_IN_CATEGORIES } from "../../../domain/Category.ts";
 import { TEST_FILE, TEST_PAGE } from "../../../server/jobs/testKit.testing.ts";
-import { AddFormMessage, AddJob, AddFormNoDeps, AddValidation, LookUpAddress } from "./AddForm.ts";
+import { TEST_MAGNET, TEST_TORRENT } from "../../../server/torrents/fakeTorrents.testing.ts";
+import { readTorrent } from "../../../server/torrents/metainfo.ts";
+import {
+  AddFormMessage,
+  AddFormNoDeps,
+  AddJob,
+  AddTorrent,
+  AddValidation,
+  LookUpAddress,
+  ReadTorrentFile,
+} from "./AddForm.ts";
 
 const role = HtmlLocator.role;
-const PROPS = { open: true, categories: BUILT_IN_CATEGORIES };
+const PROPS = {
+  offered: null,
+  open: true,
+  categories: BUILT_IN_CATEGORIES,
+  sortsIntoFolders: true,
+};
 
 const story = <E>(program: Effect.Effect<void, E, Scope.Scope>) =>
   Effect.runPromise(Effect.scoped(program));
@@ -126,7 +141,7 @@ describe("Add dialog: the room on the disk", () => {
         const space = Locator.attr("data-space");
         const warning = Locator.attr("data-space", "low");
         s.loaded("disk", { freeBytes: 300_000_000, totalBytes: 1_000_000_000 });
-        s.type(role("textbox", { name: "Address" }), url);
+        s.type(role("textbox", { name: "Address or magnet link" }), url);
         s.click(role("button", { name: "Continue" }));
         s.resolve(LookUpAddress, AddFormMessage.SucceededLookup({ url, resolved: TEST_PAGE }));
         s.expect(warning).toHaveText(
@@ -141,6 +156,102 @@ describe("Add dialog: the room on the disk", () => {
         s.expect(space).toHaveText("Size unknown · 300 MB free on the server");
         s.loaded("disk", { freeBytes: null, totalBytes: null });
         s.expect(space).toBeAbsent();
+      }),
+    ));
+});
+
+describe("Add dialog: a torrent", () => {
+  const info = readTorrent(TEST_TORRENT);
+  const offer = { info, metainfo: Buffer.from(TEST_TORRENT).toString("base64") };
+  const file = new File([Buffer.from(TEST_TORRENT)], "series.torrent");
+  const dropped = Locator.className("torrent-drop");
+  const field = role("textbox", { name: "Address or magnet link" });
+  const press = (name: string) => role("button", { name });
+
+  test("a chosen file leads to its files, and only the ticked ones are sent", () =>
+    story(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(AddFormNoDeps, PROPS);
+        s.loaded("disk", { freeBytes: 500_000, totalBytes: 1_000_000 });
+        s.change(Locator.inside(dropped, Locator.tag("input")), { files: [file] });
+        s.expectExact(ReadTorrentFile.make({ file }));
+        s.resolve(
+          ReadTorrentFile,
+          AddFormMessage.FoundTorrent({ source: "series.torrent", offer }),
+        );
+        s.expect(role("heading", { name: "Download torrent" })).toExist();
+        s.expect(Locator.attr("data-address")).toHaveText("series.torrent");
+        s.expect(Locator.attr("data-chosen")).toHaveText("4 of 4 files · 703 KB");
+        s.expect(Locator.attr("data-saved-as")).toHaveText("Saved as the folder Video/A series");
+        s.expect(Locator.attr("data-space", "low")).toExist();
+        s.click(role("checkbox", { name: "Episode 1.mkv" }));
+        s.expect(Locator.attr("data-chosen")).toHaveText("3 of 4 files · 303 KB");
+        s.expect(Locator.attr("data-space")).toHaveText(
+          "Needs about 303 KB · 500 KB free on the server",
+        );
+        s.click(press("Download 303 KB"));
+        s.expectExact(
+          AddTorrent.make({
+            source: { metainfo: offer.metainfo },
+            files: [2, 3, 4],
+            category: "video",
+          }),
+        );
+        s.resolve(AddTorrent, AddFormMessage.FailedAddJob({ status: 409, reason: "Is there." }));
+        s.expect(Locator.text("Is there.")).toExist();
+        // Nothing ticked, nothing to download.
+        s.click(role("checkbox", { name: "All files" }));
+        s.click(role("checkbox", { name: "All files" }));
+        s.expect(press("Choose a file")).toHaveAttribute("disabled", "");
+        s.click(press("Back"));
+        s.expect(field).toExist();
+      }),
+    ));
+
+  test("a file dropped on the dialog is read on step 1 only", () =>
+    story(
+      Effect.gen(function* () {
+        const s = yield* Story.make(AddFormNoDeps, PROPS);
+        s.keepPending("disk");
+        s.send(AddFormMessage.DraggedIn());
+        expect(s.model.over).toBe(true);
+        s.send(AddFormMessage.ChoseFiles({ files: [file] }));
+        expect(s.model.over).toBe(false);
+        s.resolve(ReadTorrentFile, AddFormMessage.FoundTorrent({ source: file.name, offer }));
+        s.send(AddFormMessage.ChoseFiles({ files: [file] }));
+        expect(s.model.looking).toBe(false);
+      }),
+    ));
+
+  test("asking for a magnet link's files can be stopped, or cut short to take them all", () =>
+    story(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(AddFormNoDeps, PROPS);
+        s.keepPending("disk");
+        const all = AddTorrent.make({
+          source: { magnet: TEST_MAGNET },
+          files: null,
+          category: null,
+        });
+        s.type(field, TEST_MAGNET);
+        s.click(press("Continue")).keepPending(LookUpAddress);
+        s.expect(Locator.attr("data-magnet-wait")).toExist();
+        s.expect(dropped).toBeAbsent();
+        s.click(press("Cancel"));
+        expect(s.interrupted.map(({ name }) => name)).toEqual(["downloads/LookUpAddress"]);
+        s.expect(dropped).toExist();
+        s.expect(field).toHaveValue(TEST_MAGNET);
+        s.click(press("Continue")).keepPending(LookUpAddress);
+        s.click(press("Take every file now"));
+        s.expectExact(all);
+        s.resolve(AddTorrent, AddFormMessage.FailedAddJob({ status: 500, reason: "Down." }));
+        s.click(press("Continue"));
+        s.resolve(LookUpAddress, AddFormMessage.FailedLookup({ status: 424, reason: "" }));
+        s.expect(role("status")).toHaveText(/Nobody has sent the list of files yet\./);
+        s.expect(press("Ask again")).toExist();
+        s.click(press("Take every file"));
+        s.expectExact(all);
+        s.resolve(AddTorrent, AddFormMessage.FailedAddJob({ status: 500, reason: "Down." }));
       }),
     ));
 });

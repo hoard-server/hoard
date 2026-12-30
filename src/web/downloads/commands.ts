@@ -8,7 +8,10 @@ import { ListKeys } from "../keys/queries/ListKeys.ts";
 import type { ApiError } from "../../domain/ApiError.ts";
 import type { Job } from "../../domain/Job.ts";
 import { placesAfterMove, queueOf } from "../../domain/queue.ts";
+import { DetailsMessage } from "./components/detailsModel.ts";
 import { type Batch, DownloadsMessage, RunAction } from "./components/model.ts";
+import { GetFilesArrived } from "./queries/GetFilesArrived.ts";
+import { GetJobTorrent } from "./queries/GetJobTorrent.ts";
 import { ListJobs } from "./queries/ListJobs.ts";
 import { JobsApi } from "./services/JobsApi.ts";
 
@@ -29,6 +32,27 @@ export class ControlJob extends Command.Service<ControlJob>()("downloads/Control
             onSuccess: () => DownloadsMessage.SucceededControlJob({ id, batch }),
             onFailure: ({ status, reason }) =>
               DownloadsMessage.FailedControlJob({ id, batch, status, reason }),
+          }),
+        );
+    }),
+  );
+}
+
+/** Asks the server what a downloaded torrent file holds, to open it. */
+export class OpenTorrentFile extends Command.Service<OpenTorrentFile>()(
+  "downloads/OpenTorrentFile",
+  { args: { id: Schema.String, name: Schema.String }, success: DownloadsMessage },
+) {
+  /** Runs through {@link JobsApi}. */
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* JobsApi;
+      return ({ id, name }) =>
+        api.inspectTorrent({ job: id }).pipe(
+          Effect.match({
+            onSuccess: (offer) => DownloadsMessage.FoundTorrentFile({ id, source: name, offer }),
+            onFailure: ({ status, reason }) =>
+              DownloadsMessage.FailedOpenTorrent({ status, reason }),
           }),
         );
     }),
@@ -241,6 +265,28 @@ export class CopyLink extends Command.Service<CopyLink>()("downloads/CopyLink", 
           Effect.match({
             onSuccess: () => DownloadsMessage.CopiedLink({ name }),
             onFailure: () => DownloadsMessage.FailedCopyLink(),
+          }),
+        );
+    }),
+  );
+}
+
+/** Changes which files a torrent downloads. It is told once the new choice is read back. */
+export class ChooseFiles extends Command.Service<ChooseFiles>()("downloads/ChooseFiles", {
+  args: { id: Schema.String, files: Schema.NullOr(Schema.Array(Schema.Int)) },
+  group: ["id"],
+  success: DetailsMessage,
+  invalidates: ({ id }) => [ListJobs, GetJobTorrent.entry({ id }), GetFilesArrived.entry({ id })],
+}) {
+  /** Runs through {@link JobsApi}. */
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* JobsApi;
+      return ({ id, files }) =>
+        api.chooseFiles(id, files).pipe(
+          Effect.match({
+            onSuccess: () => DetailsMessage.AppliedFiles({ id }),
+            onFailure: ({ reason }) => DetailsMessage.FailedFiles({ id, reason }),
           }),
         );
     }),

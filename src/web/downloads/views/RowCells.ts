@@ -4,6 +4,7 @@ import type { Html } from "effect/ui/html";
 import type { Job, JobState } from "../../../domain/Job.ts";
 import { icon, type IconName } from "../../../ui/icons.ts";
 import { meter, percentOf } from "../../../ui/Meter.ts";
+import { PEERS_HINT, PEERS_LABEL } from "../../../ui/torrentModel.ts";
 import {
   formatAdded,
   formatBytes,
@@ -16,10 +17,14 @@ import type { H } from "../components/model.ts";
 import { hasProgress } from "../list.ts";
 import type { ColumnKey } from "../listLayout.ts";
 
+interface Look {
+  readonly icon: IconName;
+  readonly tone: string;
+  readonly spin?: boolean;
+}
+
 /** Each state's icon and colour, so the column reads by shape, colour and word. */
-const STATE_LOOK: Readonly<
-  Record<JobState, { readonly icon: IconName; readonly tone: string; readonly spin?: boolean }>
-> = {
+const STATE_LOOK: Readonly<Record<JobState, Look>> = {
   queued: { icon: "queued", tone: "text-slate-500 dark:text-slate-400" },
   resolving: { icon: "loading", tone: "text-sky-700 dark:text-sky-300", spin: true },
   downloading: { icon: "downloading", tone: "text-emerald-700 dark:text-emerald-400" },
@@ -36,14 +41,22 @@ export const none = (h: H, words: string) =>
     h.span.class("sr-only").children(words),
   );
 
+/** A torrent nobody sends anything: it runs, but looks like what waits. */
+const PEERS_LOOK: Look = STATE_LOOK.queued;
+
 /** The state as an icon and a word; `place` is a card's place in the queue, a table's has a column. */
-export const statusLabel = <M>(h: Html.H<M>, state: JobState, place: number | null = null) => {
-  const look = STATE_LOOK[state];
+export const statusLabel = <M>(
+  h: Html.H<M>,
+  { state, waitingForPeers = false }: Pick<Job, "state" | "waitingForPeers">,
+  place: number | null = null,
+) => {
+  const look = waitingForPeers ? PEERS_LOOK : STATE_LOOK[state];
   return h.span
     .class(`inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${look.tone}`)
+    .attr("title", waitingForPeers ? PEERS_HINT : undefined)
     .children(
       icon(h, look.icon, { size: "size-4", spin: look.spin ?? false }),
-      STATE_LABEL[state],
+      waitingForPeers ? PEERS_LABEL : STATE_LABEL[state],
       place === null
         ? null
         : h.span.class("queue-place font-normal tabular-nums").children(`· number ${place}`),
@@ -122,7 +135,7 @@ export const columnCell = (h: H, job: Job, key: ColumnKey, context: CellContext)
     case "downloaded":
       return job.doneBytes === 0 ? none(h, "Nothing yet") : formatBytes(job.doneBytes);
     case "status":
-      return statusLabel(h, job.state, context.queueColumn ? (context.queue?.place ?? null) : null);
+      return statusLabel(h, job, context.queueColumn ? (context.queue?.place ?? null) : null);
     case "percent": {
       const percent = hasProgress(job) ? percentOf(job) : null;
       return percent === null
