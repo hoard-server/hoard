@@ -141,7 +141,9 @@ export class MockSite {
       ports.push((server.address() as AddressInfo).port);
     }
     this.ports = [ports[0] ?? 0, ports[1] ?? 0];
-    const origin = `http://127.0.0.1:${this.ports[0]}`;
+    // One that listens at a single address is not at 127.0.0.1 too.
+    const own = ["0.0.0.0", "::"].includes(host) ? "127.0.0.1" : host;
+    const origin = `http://${own}:${this.ports[0]}`;
     const { share } = this.options;
     if (share) {
       await this.torrent.share(share.aria2c, share.folder, origin, host !== "127.0.0.1");
@@ -446,7 +448,7 @@ export class MockSite {
       [
         TORRENT_PATHS.tracker,
         (request, response, url) => {
-          response.end(this.torrent.announce(url, request.socket.remoteAddress ?? ""));
+          response.end(this.torrent.announce(url, request.socket));
         },
       ],
 

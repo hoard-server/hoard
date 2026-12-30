@@ -147,6 +147,30 @@ describe("the site", () => {
     expect(await ask(6882)).toContain("5:peers12:");
     expect(await ask(6881, "stopped")).toContain("5:peers6:");
   });
+
+  test("its tracker names one on its own computer by the address another reached it at", () => {
+    const torrent = new MockTorrent();
+    const ask = (port: number, remoteAddress: string, localAddress: string) =>
+      Buffer.from(
+        torrent.announce(new URL(`http://mock.lan/torrent/announce?port=${port}`), {
+          remoteAddress,
+          localAddress,
+        }),
+      ).toString("latin1");
+    ask(6881, "127.0.0.1", "127.0.0.1");
+    // 192.168.1.10, not the other's own 127.0.0.1.
+    expect(ask(6882, "::ffff:192.168.1.20", "::ffff:192.168.1.10")).toContain(
+      "\xc0\xa8\x01\x0a\x1a\xe1",
+    );
+  });
+
+  test("tells its address when it listens at one only", async () => {
+    const other = new MockSite({ host: "localhost" });
+    const address = await other.start();
+    expect(address).toStartWith("http://localhost:");
+    expect((await fetch(address)).status).toBe(200);
+    await other.close();
+  });
 });
 
 /** Every source file that ends up in a build of `entrypoints`, from the repository's root. */

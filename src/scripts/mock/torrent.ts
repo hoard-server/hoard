@@ -1,4 +1,4 @@
-import { isIPv4 } from "node:net";
+import { isIPv4, type Socket } from "node:net";
 import { join } from "node:path";
 
 import { magnetLink, readTorrent } from "../../server/torrents/metainfo.ts";
@@ -51,16 +51,17 @@ export class MockTorrent {
 
   /**
    * The tracker's answer: everybody who asked before. One on this computer is
-   * named by the address `url` reached it at, so a Hoard in Docker finds it too.
+   * named by the address `socket` reached it at, so a Hoard in Docker finds it too.
    */
-  announce(url: URL, from: string): Uint8Array {
+  announce(url: URL, socket: Pick<Socket, "localAddress" | "remoteAddress">): Uint8Array {
     const port = Number(url.searchParams.get("port"));
-    const host = from.replace(/^::ffff:/, "");
+    const plain = (address = ""): string => address.replace(/^::ffff:/, "");
+    const host = plain(socket.remoteAddress);
     const key = `${host}:${port}`;
     if (url.searchParams.get("event") === "stopped") this.peers.delete(key);
     else if (Number.isInteger(port) && port > 0 && port < 65_536)
       this.peers.set(key, { host, port });
-    const here = isIPv4(url.hostname) ? url.hostname : "127.0.0.1";
+    const here = plain(socket.localAddress);
     const others = [...this.peers.values()]
       .map((peer) => ({ ...peer, host: peer.host.startsWith("127.") ? here : peer.host }))
       .filter((peer) => isIPv4(peer.host))
