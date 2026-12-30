@@ -65,6 +65,7 @@ describe("a torrent file", () => {
     const { files } = readTorrent(torrent);
     expect(readLayout(torrent)).toEqual({
       total: 12,
+      count: 3,
       files: [
         { offset: 0, sizeBytes: 1 },
         { offset: 10, sizeBytes: 2 },

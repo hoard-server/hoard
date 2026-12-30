@@ -240,14 +240,15 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
   };
 
   const add = async (request: EngineRequest): Promise<string> => {
-    const { info, files, metainfo } = planOf(request);
+    const { files, metainfo } = planOf(request);
+    const { count } = readLayout(metainfo);
     const folder = arriving(stagingOf(request));
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const options = {
       ...(await client.proxied()),
       dir: folder,
       "select-file": files.map(({ index }) => index).join(","),
-      "index-out": info.files.map(({ index }) => `${index}=${index}`),
+      "index-out": Array.from({ length: count }, (_, at) => `${at + 1}=${at + 1}`),
       // Stops as soon as the chosen files are here.
       "seed-time": "0",
       continue: "true",

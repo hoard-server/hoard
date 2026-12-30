@@ -27,6 +27,7 @@ import {
   freePort,
   madeFiles,
   type MadeFile,
+  makeHybrid,
   makeTorrent,
   startSeeder,
   startTracker,
@@ -86,18 +87,22 @@ const setup = async (
     readonly name?: string;
     readonly single?: boolean;
     readonly uploadLimit?: number;
+    readonly hybrid?: boolean;
   } = {},
 ) => {
   tracker = startTracker();
   closing.push(tracker.close);
   const { files = FILES, name = "Pack", single = false } = options;
-  const torrent = makeTorrent(name, files, tracker.announce, single);
+  const { torrent, onDisk } =
+    options.hybrid === true
+      ? makeHybrid(name, files, tracker.announce)
+      : { torrent: makeTorrent(name, files, tracker.announce, single), onDisk: files };
   const base = mkdtempSync(join(root, "t-"));
   const seeder = await startSeeder({
     aria2cPath: ARIA2C,
     folder: join(base, "seed"),
     name,
-    files,
+    files: onDisk,
     torrent,
     announce: `http://127.0.0.1:${tracker.port}/announce`,
     single,
@@ -187,6 +192,24 @@ describe("the torrent engine", () => {
     ]);
     expect(holds(join(directory, "Pack (1)", "sub/映画.bin"), FILES[1]!.bytes)).toBe(true);
     expect(readdirSync(join(directory, "Pack"))).toEqual(["mine.txt"]);
+  });
+
+  test("downloads a torrent that is of the old and the newer kind, without its filler", async () => {
+    const { directory, request } = await setup({
+      files: madeFiles({ "a.bin": 200_000, "b.bin": 300_000 }),
+      hybrid: true,
+    });
+    const engine = makeTorrentEngine(client());
+    await Effect.runPromise(engine.download(request(), silent).pipe(Stream.runDrain));
+    // Nothing in it is named by the torrent, filler neither.
+    const arrived = readdirSync(join(stagingDirectory(directory, "job-1"), "files"));
+    expect(arrived.filter((name) => !/^\d+(\.aria2)?$/.test(name))).toEqual([]);
+    const placed = await Effect.runPromise(engine.publish(request(), () => ""));
+    expect(placed).toEqual({ fileName: "Pack", folder: "", sizeBytes: 500_000 });
+    expect(readdirSync(join(directory, "Pack")).toSorted()).toEqual(["a.bin", "b.bin"]);
+    const [a, b] = madeFiles({ "a.bin": 200_000, "b.bin": 300_000 });
+    expect(holds(join(directory, "Pack/a.bin"), a!.bytes)).toBe(true);
+    expect(holds(join(directory, "Pack/b.bin"), b!.bytes)).toBe(true);
   });
 
   test("saves a torrent of one file as that file", async () => {

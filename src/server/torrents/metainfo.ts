@@ -127,6 +127,8 @@ export const readTorrent = (bytes: Uint8Array): TorrentInfo => {
 export interface TorrentLayout {
   /** Its size with the filler between the files, which {@link readTorrent} leaves out. */
   readonly total: number;
+  /** How many files it lists, with the filler; they are numbered from 1. */
+  readonly count: number;
   /** As `TorrentInfo.files`, and in that order. */
   readonly files: ReadonlyArray<{ readonly offset: number; readonly sizeBytes: number }>;
 }
@@ -139,7 +141,7 @@ export const readLayout = (bytes: Uint8Array): TorrentLayout => {
   const list = isDictionary(info) ? info.entries.get("files") : undefined;
   if (!Array.isArray(list)) {
     const sizeBytes = files[0]?.sizeBytes ?? 0;
-    return { total: sizeBytes, files: [{ offset: 0, sizeBytes }] };
+    return { total: sizeBytes, count: 1, files: [{ offset: 0, sizeBytes }] };
   }
   let total = 0;
   const offsets = list.map((entry: Bencode) => {
@@ -150,6 +152,7 @@ export const readLayout = (bytes: Uint8Array): TorrentLayout => {
   });
   return {
     total,
+    count: list.length,
     files: files.map(({ index, sizeBytes }) => ({ offset: offsets[index - 1] ?? 0, sizeBytes })),
   };
 };

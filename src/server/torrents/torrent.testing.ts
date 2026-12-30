@@ -78,6 +78,48 @@ export const makeTorrent = (
   });
 };
 
+/**
+ * {@link makeTorrent} for both kinds of client: the old list with filler, so
+ * that every file starts a piece, and the newer tree beside it. `onDisk` is
+ * what somebody who uploads it needs. The hashes of the tree are made up, as
+ * a client of the old kind does not read them.
+ */
+export const makeHybrid = (
+  name: string,
+  files: ReadonlyArray<MadeFile>,
+  announce: string,
+): { readonly torrent: Uint8Array; readonly onDisk: ReadonlyArray<MadeFile> } => {
+  const onDisk = files.flatMap((file) => {
+    const size = (PIECE - (file.bytes.length % PIECE)) % PIECE;
+    return size === 0 ? [file] : [file, { path: `.pad/${size}`, bytes: new Uint8Array(size) }];
+  });
+  const all = Buffer.concat(onDisk.map(({ bytes }) => bytes));
+  const pieces = Array.from({ length: Math.ceil(all.length / PIECE) }, (_, at) =>
+    new Bun.CryptoHasher("sha1").update(all.subarray(at * PIECE, (at + 1) * PIECE)).digest(),
+  );
+  const torrent = bencode({
+    announce,
+    info: {
+      name,
+      "piece length": PIECE,
+      pieces: Buffer.concat(pieces),
+      "meta version": 2,
+      files: onDisk.map(({ path, bytes }) => ({
+        length: bytes.length,
+        path: path.split("/"),
+        ...(path.startsWith(".pad/") ? { attr: "p" } : {}),
+      })),
+      "file tree": Object.fromEntries(
+        files.map(({ path, bytes }) => [
+          path,
+          { "": { length: bytes.length, "pieces root": new Uint8Array(32).fill(1) } },
+        ]),
+      ),
+    },
+  });
+  return { torrent, onDisk };
+};
+
 /** A tracker that tells every peer of all the others. */
 export const startTracker = () => {
   const ports = new Set<number>();
