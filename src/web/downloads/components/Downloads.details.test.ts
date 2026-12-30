@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { HtmlScene, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ApiError } from "../../../domain/ApiError.ts";
 import { readTorrent } from "../../../server/torrents/metainfo.ts";
 import { Jobs, type TorrentSource } from "../../../server/ports/Jobs.ts";
 import { SILENT_MAGNET, TEST_TORRENT } from "../../../server/torrents/fakeTorrents.testing.ts";
@@ -450,6 +451,24 @@ describe("Downloads: a torrent's files", () => {
       }),
     ));
 
+  test("a choice made on another page shows here too", () =>
+    play({ prepare: async (server) => void (await add(series)(server)) }, (server, page) =>
+      Effect.gen(function* () {
+        yield* open(page, "A series");
+        yield* eventually(page.expect(says("4 of 4 files")).toExist());
+        yield* Effect.promise(() =>
+          server.runtime.runPromise(
+            Effect.gen(function* () {
+              const jobs = yield* Jobs;
+              const [first] = yield* jobs.list;
+              yield* jobs.chooseFiles(first!.id, [1, 2]);
+            }),
+          ),
+        );
+        yield* eventually(page.expect(says("2 of 4 files")).toExist());
+      }),
+    ));
+
   const info = readTorrent(TEST_TORRENT);
   const scene = (state: "downloading" | "done") =>
     HtmlScene.make(DetailsNoDeps, {
@@ -467,19 +486,26 @@ describe("Downloads: a torrent's files", () => {
         Effect.gen(function* () {
           const s = yield* scene("downloading");
           s.click(role("tab", { name: "Files" }));
+          const arrived = (chosen: ReadonlyArray<number> | null) =>
+            s.loaded("arrived", { doneBytes: [0, 0, 0, 0], chosen });
           s.loaded("torrent", { info, chosen: null });
-          s.loaded("arrived", { doneBytes: [0, 0, 0, 0] });
+          arrived(null);
           s.type(role("searchbox", { name: "Find a file" }), "episode 1");
           const episode = role("checkbox", { name: "Episode 1.mkv" });
           s.click(episode);
           s.click(button("Apply"));
           s.resolve(ChooseFiles, DetailsMessage.AppliedFiles({ id: "series" }));
-          s.loaded("torrent", { info, chosen: [2, 3, 4] });
-          s.loaded("arrived", { doneBytes: [0, 0, 0, 0] });
+          // It was applied, but could not be read back: what was applied stays.
+          const down = new ApiError({ status: 500, reason: "Down." });
+          s.loadFailed("torrent", down);
+          s.loadFailed("arrived", down);
           const chosen = Locator.attr("data-chosen");
           s.expect(chosen).toHaveText(/^3 of 4 files/);
+          s.expect(Locator.text("Not applied yet", { exact: false })).toBeAbsent();
+          arrived([2, 3, 4]);
+          s.expect(chosen).toHaveText(/^3 of 4 files/);
           // Another tab of the browser took it back.
-          s.loaded("torrent", { info, chosen: null });
+          arrived(null);
           s.expect(chosen).toHaveText(/^4 of 4 files/);
           s.expect(Locator.text("Not applied yet", { exact: false })).toBeAbsent();
           s.expect(role("searchbox", { name: "Find a file" })).toHaveValue("episode 1");
@@ -489,6 +515,9 @@ describe("Downloads: a torrent's files", () => {
           s.expect(chosen).toHaveText(/^3 of 4 files/);
           s.props((props) => ({ ...props, job: { ...props.job!, state: "done" } }));
           s.expect(chosen).toHaveText(/^4 of 4 files/);
+          // It is asked once more, as it may have been changed elsewhere just before.
+          arrived([1]);
+          s.expect(chosen).toHaveText(/^1 of 4 files/);
           s.expect(role("searchbox", { name: "Find a file" })).toHaveValue("episode 1");
         }),
       ),
@@ -501,6 +530,7 @@ describe("Downloads: a torrent's files", () => {
           const s = yield* scene("done");
           s.click(role("tab", { name: "Files" }));
           s.loaded("torrent", { info, chosen: [1] });
+          s.keepPending("arrived");
           s.expect(Locator.text("Ticked files were downloaded")).toExist();
           s.expect(Locator.attr("data-chosen")).toHaveText("1 of 4 files · 400 KB");
           s.expect(role("checkbox", { name: "Episode 1.mkv" })).toHaveAttribute("disabled", "");

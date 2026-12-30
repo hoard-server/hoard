@@ -81,7 +81,8 @@ const whileThere = (signal: AbortSignal) =>
  *
  * `GET /api/jobs/:id/torrent` answers what a torrent job takes, as `JobTorrent`.
  *
- * `GET /api/jobs/:id/files` answers how much of each file has arrived, as `FilesArrived`.
+ * `GET /api/jobs/:id/files` answers how much of each file has arrived and which it
+ * takes, as `FilesArrived`.
  *
  * `POST /api/jobs/:id/files` `{files}`, `null` for all, changes that, also while
  * it runs; 409 `InvalidJobState` once it is finished.

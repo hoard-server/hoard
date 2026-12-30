@@ -37,6 +37,8 @@ export const DetailsMessage = UiSchema.TaggedEnum({
   ClickedUndoFiles: {},
   ClickedApplyFiles: {},
   AppliedFiles: { id: Schema.String },
+  /** The server said anew which files a torrent takes. */
+  ReadChoice: {},
   FailedFiles: { id: Schema.String, reason: Schema.String },
 });
 
@@ -60,8 +62,11 @@ export const DetailsModel = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       picks: Picks,
-      /** Ticks were changed and not applied: until then the server's choice shows. */
-      changed: Schema.Boolean,
+      /**
+       * Whose ticks show. `server`: what it said last. `changed`: ticked here and
+       * not applied. `applied`: it took them, and has not been read since.
+       */
+      ticks: Schema.Literals(["server", "changed", "applied"]),
       /** Why it could not be applied. */
       error: Schema.NullOr(Schema.String),
     }),

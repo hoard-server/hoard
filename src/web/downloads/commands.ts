@@ -276,7 +276,11 @@ export class ChooseFiles extends Command.Service<ChooseFiles>()("downloads/Choos
   args: { id: Schema.String, files: Schema.NullOr(Schema.Array(Schema.Int)) },
   group: ["id"],
   success: DetailsMessage,
-  invalidates: ({ id }) => [ListJobs, GetJobTorrent.entry({ id }), GetFilesArrived.entry({ id })],
+  invalidates: ({ id }) => [
+    ListJobs,
+    GetJobTorrent.entry({ id }),
+    GetFilesArrived.entry({ id, over: false }),
+  ],
 }) {
   /** Runs through {@link JobsApi}. */
   static readonly layer = this.toLayer(

@@ -1306,13 +1306,14 @@ export const jobCoreLayer = (
             const record = yield* find(id);
             if (record.engine !== "torrent") return yield* notTorrent;
             const torrent = yield* knownTorrent(record);
-            if (torrent === null) return { doneBytes: [] };
+            if (torrent === null) return { doneBytes: [], chosen: null };
             if (record.state === "done") {
               const taken = new Set(torrent.files.map(({ index }) => index));
               return {
                 doneBytes: torrent.info.files.map(({ index, sizeBytes }) =>
                   taken.has(index) ? sizeBytes : 0,
                 ),
+                chosen: torrent.request.chosen,
               };
             }
             const request = engineRequest(
@@ -1321,7 +1322,10 @@ export const jobCoreLayer = (
               null,
               torrent.request,
             );
-            return { doneBytes: yield* engine.arrived(request) };
+            return {
+              doneBytes: yield* engine.arrived(request),
+              chosen: torrent.request.chosen,
+            };
           }),
 
         chooseFiles: (id, wanted) =>

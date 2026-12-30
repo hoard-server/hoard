@@ -12,7 +12,7 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import type { ApiError } from "../../../domain/ApiError.ts";
 import { Category } from "../../../domain/Category.ts";
 import { isFinished, Job } from "../../../domain/Job.ts";
-import type { JobTorrent, TorrentInfo } from "../../../domain/Torrent.ts";
+import type { FilesArrived, JobTorrent, TorrentInfo } from "../../../domain/Torrent.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { Notice } from "../../../ui/Notice.ts";
 import { FOCUS, HINT } from "../../../ui/tokens.ts";
@@ -69,7 +69,13 @@ const tabOf = ({ tab }: { readonly tab: DetailsTab }, job: Job | null): DetailsT
 const filesOf = (
   job: Job | null,
   files: (typeof DetailsModel.Type)["files"],
-  torrent: AsyncResult.AsyncResult<JobTorrent, ApiError>,
+  {
+    torrent,
+    arrived,
+  }: {
+    readonly torrent: AsyncResult.AsyncResult<JobTorrent, ApiError>;
+    readonly arrived: AsyncResult.AsyncResult<FilesArrived, ApiError>;
+  },
 ): {
   readonly id: string;
   readonly info: TorrentInfo;
@@ -78,14 +84,16 @@ const filesOf = (
 } | null => {
   const known = Option.getOrNull(AsyncResult.value(torrent));
   if (job === null || known === null || known.info === null) return null;
-  const kept = picksOf(known.info, known.chosen);
+  // Asked again and again, unlike the list: another page may change the choice.
+  const { chosen } = Option.getOrElse(AsyncResult.value(arrived), () => known);
+  const kept = picksOf(known.info, chosen);
   if (files?.id !== job.id) return { id: job.id, info: known.info, kept, picks: kept };
   // What was ticked and not applied by the time it finished is not what was downloaded.
   const picks =
-    files.changed && !isFinished(job.state)
+    files.ticks === "applied" || (files.ticks === "changed" && !isFinished(job.state))
       ? files.picks
       : { ...files.picks, skipped: kept.skipped };
-  return { id: job.id, info: known.info, kept, picks };
+  return { id: job.id, info: known.info, kept: files.ticks === "applied" ? picks : kept, picks };
 };
 
 /** The panel, whose size is measured once the page has laid it out. */
@@ -158,13 +166,15 @@ export const DetailsNoDeps = Html.component({
     },
     arrived: {
       query: GetFilesArrived,
-      // A finished one says it all by its state.
       args: ({ model, props }) =>
-        tabOf(model, props.job) === "files" && props.job !== null && !isFinished(props.job.state)
-          ? { id: props.job.id }
+        tabOf(model, props.job) === "files" && props.job !== null
+          ? { id: props.job.id, over: isFinished(props.job.state) }
           : undefined,
       dropPrevious: true,
-      onChange: lostSession,
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) && !result.waiting
+          ? DetailsMessage.ReadChoice()
+          : lostSession(result),
     },
     log: {
       query: GetJobLog,
@@ -251,34 +261,39 @@ export const DetailsNoDeps = Html.component({
     ChangedRoom: ($, { roomy }) => $.evolve({ roomy, size: null, drag: null }),
     LostSession: ($) => $.emit(DetailsEvents.LostSession()),
     PickedFiles: ($, { pick }) => {
-      const now = filesOf($.props.job, $.model.files, $.queries.torrent);
+      const now = filesOf($.props.job, $.model.files, $.queries);
       if (now === null) return $.model;
       const picks = applyPick(now.picks, now.info, pick);
       const { added, dropped } = changedFiles(now.kept, picks);
-      const changed = added + dropped > 0;
-      return $.evolve({ files: () => ({ id: now.id, picks, changed, error: null }) });
+      const ticks =
+        added + dropped > 0 ? "changed" : $.model.files?.ticks === "applied" ? "applied" : "server";
+      return $.evolve({ files: () => ({ id: now.id, picks, ticks, error: null }) });
     },
     ClickedUndoFiles: ($) => {
-      const now = filesOf($.props.job, $.model.files, $.queries.torrent);
+      const now = filesOf($.props.job, $.model.files, $.queries);
       if (now === null) return $.model;
       return $.evolve({
-        files: () => ({ id: now.id, picks: now.picks, changed: false, error: null }),
+        files: () => ({ id: now.id, picks: now.picks, ticks: "server", error: null }),
       });
     },
     ClickedApplyFiles: ($) => {
-      const now = filesOf($.props.job, $.model.files, $.queries.torrent);
+      const now = filesOf($.props.job, $.model.files, $.queries);
       if (now === null || takenFiles(now.info, now.picks).length === 0) return $.model;
       const { id, info, picks } = now;
-      return $.evolve({ files: () => ({ id, picks, changed: true, error: null }) }).run(
+      return $.evolve({ files: () => ({ id, picks, ticks: "changed", error: null }) }).run(
         ChooseFiles.make({ id, files: sentFiles(info, picks) }).pipe(
           // Else the old choice would show again for a moment.
           Command.afterRefetch("5 seconds"),
         ),
       );
     },
-    // The search and the folds stay; the ticks are the server's again.
+    // Reading them back may have failed, so they stay until that is done.
     AppliedFiles: ($, { id }) =>
-      $.evolve({ files: (files) => (files?.id === id ? { ...files, changed: false } : files) }),
+      $.evolve({ files: (files) => (files?.id === id ? { ...files, ticks: "applied" } : files) }),
+    ReadChoice: ($) =>
+      $.model.files?.ticks === "applied"
+        ? $.evolve({ files: (files) => files && { ...files, ticks: "server" } })
+        : $.model,
     FailedFiles: ($, { id, reason }) =>
       $.evolve({ files: (files) => (files?.id === id ? { ...files, error: reason } : files) }),
   },
@@ -343,7 +358,7 @@ export const DetailsNoDeps = Html.component({
               ? filesTab(h, {
                   job: shown,
                   torrent: h.queries.torrent,
-                  files: filesOf(shown, model.files, h.queries.torrent),
+                  files: filesOf(shown, model.files, h.queries),
                   arrived:
                     Option.getOrNull(AsyncResult.value(h.queries.arrived))?.doneBytes ?? null,
                   error: model.files?.id === shown.id ? model.files.error : null,

@@ -72,7 +72,10 @@ describe("the torrent routes", () => {
       status: 200,
       body: { sizeBytes: 3000 },
     });
-    expect(await send(`/jobs/${id}/files`)).toEqual({ status: 200, body: { doneBytes: [] } });
+    expect(await send(`/jobs/${id}/files`)).toEqual({
+      status: 200,
+      body: { doneBytes: [], chosen: null },
+    });
     expect(await send(`/jobs/${id}/torrent`)).toMatchObject({
       status: 200,
       body: { chosen: null, info: { name: "Pack" } },

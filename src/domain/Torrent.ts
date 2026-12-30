@@ -60,10 +60,12 @@ export const JobTorrent = Schema.Struct({
 /** Decoded form of {@link JobTorrent}. */
 export type JobTorrent = typeof JobTorrent.Type;
 
-/** How much has arrived of each file of a torrent job. */
+/** How much has arrived of each file of a torrent job, and which it takes. */
 export const FilesArrived = Schema.Struct({
   /** Bytes, in the order of `TorrentInfo.files`; empty while that list is not known. */
   doneBytes: Schema.Array(Schema.Finite),
+  /** The files it takes, as `JobTorrent.chosen`: another page may have changed them since. */
+  chosen: Schema.NullOr(Schema.Array(Schema.Int)),
 });
 
 /** Decoded form of {@link FilesArrived}. */

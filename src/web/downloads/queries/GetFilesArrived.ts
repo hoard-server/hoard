@@ -10,15 +10,17 @@ import { JobsApi } from "../services/JobsApi.ts";
 const POLL_INTERVAL = "2 seconds";
 
 /**
- * How much of each file of an unfinished torrent has arrived. Apart from the
+ * How much of each file of a torrent has arrived, and which it takes. Apart from the
  * list of files, which may be long, so that is not sent again each time.
  */
 export class GetFilesArrived extends Query.Service<GetFilesArrived>()("downloads/GetFilesArrived", {
-  args: { id: Schema.String },
+  // It is asked once more when it is over, and then not again: nothing changes any more.
+  args: { id: Schema.String, over: Schema.Boolean },
   success: FilesArrived,
   error: ApiError,
   staleTime: "1 second",
-  refetchInterval: (result) =>
+  refetchInterval: (result, { over }) =>
+    over ||
     Option.exists(AsyncResult.error(result), ({ status }) => status === 401 || status === 404)
       ? undefined
       : POLL_INTERVAL,
