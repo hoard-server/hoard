@@ -3,7 +3,7 @@ import { Context, type Effect, type Option } from "effect";
 import type { Job, JobLogEntry, JobNotFound, JobSpeed } from "../../domain/Job.ts";
 
 /** A job as stored: the public fields plus what the engine needs. */
-export interface JobRecord extends Omit<Job, "pieces"> {
+export interface JobRecord extends Omit<Job, "pieces" | "waitingForPeers"> {
   /** As `Job.pieces`, kept until the next snapshot; `null` when not known. */
   readonly pieces: string | null;
   readonly referer: string | null;
@@ -29,11 +29,22 @@ export type JobPatch = Partial<
   Omit<JobRecord, "id" | "createdAt" | "createdBy" | "createdByKeyId">
 >;
 
+/** What a torrent job downloads. */
+export interface StoredTorrent {
+  /** As `TorrentInfo.infoHash`. */
+  readonly infoHash: string;
+  /** The `.torrent` file; `null` until a magnet link's is found. */
+  readonly metainfo: Uint8Array | null;
+  /** The numbers of the files to take; `null` for all. */
+  readonly chosen: ReadonlyArray<number> | null;
+}
+
 /** Persistent job storage. Storage failures are defects. */
 export class JobRepository extends Context.Service<
   JobRepository,
   {
-    insert(record: JobRecord): Effect.Effect<void>;
+    /** `torrent` is stored with a torrent job, both or neither. */
+    insert(record: JobRecord, torrent?: StoredTorrent): Effect.Effect<void>;
     find(id: string): Effect.Effect<Option.Option<JobRecord>>;
     /** Oldest first. */
     readonly list: Effect.Effect<ReadonlyArray<ListedJob>>;
@@ -51,7 +62,13 @@ export class JobRepository extends Context.Service<
     saveSpeed(id: string, speed: JobSpeed): Effect.Effect<void>;
     /** How fast the job downloaded, if that was ever kept. */
     speed(id: string): Effect.Effect<Option.Option<JobSpeed>>;
-    /** Deletes the job's record, its cookies, log and speed included. `false` when there was none. */
+    /** What a torrent job downloads; none for any other job. */
+    torrent(id: string): Effect.Effect<Option.Option<StoredTorrent>>;
+    /** Changes what a torrent job downloads. */
+    updateTorrent(id: string, patch: Partial<Omit<StoredTorrent, "infoHash">>): Effect.Effect<void>;
+    /** The ids of the jobs that download this torrent, in any state. */
+    jobsOfTorrent(infoHash: string): Effect.Effect<ReadonlyArray<string>>;
+    /** Deletes the job's record, its cookies, log, speed and torrent included. `false` when there was none. */
     remove(id: string): Effect.Effect<boolean>;
   }
 >()("hoard/JobRepository") {}

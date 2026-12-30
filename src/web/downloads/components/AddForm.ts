@@ -14,7 +14,7 @@ import { Html } from "effect/ui/html";
 import { FormFocusInvalid } from "effect/ui/kit";
 
 import { Category } from "../../../domain/Category.ts";
-import { JobEngine, Media } from "../../../domain/Job.ts";
+import { AddressEngine, Media } from "../../../domain/Job.ts";
 import { dialogActions, dialogTitle, modalDialog } from "../../../ui/Dialog.ts";
 import { field, firstError } from "../../../ui/form.ts";
 import { button } from "../../../ui/IconButton.ts";
@@ -44,7 +44,7 @@ export class AddJob extends Command.Service<AddJob>()("downloads/AddJob", {
     fileName: Schema.String,
     /** `null` leaves it to the server. */
     category: Schema.NullOr(Schema.String),
-    engine: JobEngine,
+    engine: AddressEngine,
     media: Schema.NullOr(Media),
   },
   success: AddFormMessage,

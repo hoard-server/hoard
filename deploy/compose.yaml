@@ -10,8 +10,13 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      TORRENT_PORT: "${TORRENT_PORT:-52413}"
     ports:
       - "${HOARD_PORT:-3000}:3000"
+      # Torrent peers connect here. Hoard tells them this number, so it is the same on both sides.
+      - "${TORRENT_PORT:-52413}:${TORRENT_PORT:-52413}/tcp"
+      - "${TORRENT_PORT:-52413}:${TORRENT_PORT:-52413}/udp"
     volumes:
       # A name is a Docker volume, owned by uid 1000 from the start. A path
       # (HOARD_DOWNLOADS=/srv/hoard/downloads) is a host folder, which you create

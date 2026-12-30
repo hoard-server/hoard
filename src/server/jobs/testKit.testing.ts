@@ -34,7 +34,8 @@ import {
 } from "../../domain/Settings.ts";
 import type { EjsEngine } from "../../domain/Tools.ts";
 import { Categories } from "../ports/Categories.ts";
-import { type JobRecord, JobRepository } from "../ports/JobRepository.ts";
+import { type JobRecord, JobRepository, type StoredTorrent } from "../ports/JobRepository.ts";
+import { Metainfos } from "../ports/Metainfos.ts";
 import { Jobs } from "../ports/Jobs.ts";
 import { PageLookup } from "../ports/PageLookup.ts";
 import { Settings } from "../ports/Settings.ts";
@@ -62,6 +63,8 @@ export const fakeEngine = () => {
     publishing: false,
     publishFails: false,
     completedFails: false,
+    /** What a torrent has of each of its files. */
+    arrived: [] as ReadonlyArray<number>,
     publishGate: Promise.resolve(),
     discardFails: false,
     onDiscard: (_jobId: string): void => {},
@@ -92,6 +95,7 @@ export const fakeEngine = () => {
         const sizeBytes = done.get(job.jobId) ?? 0;
         return { fileName, folder: folderFor(fileName), sizeBytes };
       }),
+    arrived: () => Effect.sync(() => control.arrived),
     discard: (job) =>
       Effect.sync(() => {
         control.onDiscard(job.jobId);
@@ -179,7 +183,7 @@ export const TEST_FILE: Resolved = {
 /**
  * A lookup that runs nothing: an address with `/watch` is {@link TEST_PAGE},
  * one with `/unknown` is unknown to yt-dlp, one with `/broken` fails, and
- * any other is a direct file. `answer` replaces that rule.
+ * any other is a direct file, a torrent's for one that ends in `.torrent`. `answer` replaces that rule.
  */
 export const fakeLookup = (
   answer?: (
@@ -195,7 +199,11 @@ export const fakeLookup = (
     if (request.url.includes("/broken")) {
       return Effect.fail(new LookupFailed({ kind: "failed", reason: "HTTP Error 403: Forbidden" }));
     }
-    return Effect.succeed({ ...TEST_FILE, title: "file", file: null });
+    return Effect.succeed(
+      request.url.endsWith(".torrent")
+        ? { ...TEST_FILE, suggestedName: "series.torrent" }
+        : { ...TEST_FILE, title: "file", file: null },
+    );
   };
   const ask = (request: ResolveRequest) =>
     Effect.suspend(() => {
@@ -225,11 +233,33 @@ export const fakeLookup = (
   return { layer, asked };
 };
 
+/** Peers a test makes up: `send` gives the `.torrent` file to all who asked for one and will ask. */
+export const fakeMetainfos = () => {
+  const asked: Array<string> = [];
+  const found = Promise.withResolvers<Uint8Array>();
+  /** Web addresses torrent files were downloaded from. */
+  const downloaded: Array<string> = [];
+  const layer = Layer.succeed(Metainfos, {
+    download: ({ url }) =>
+      Effect.suspend(() => {
+        downloaded.push(url);
+        return Effect.promise(() => found.promise);
+      }),
+    fetch: (link) =>
+      Effect.suspend(() => {
+        asked.push(link);
+        return Effect.promise(() => found.promise);
+      }),
+  });
+  return { layer, asked, downloaded, send: (metainfo: Uint8Array) => found.resolve(metainfo) };
+};
+
 /** A job repository in memory. `records` outlives a runtime, like a database. */
 export const memoryRepository = () => {
   const records = new Map<string, JobRecord>();
   const logs = new Map<string, ReadonlyArray<JobLogEntry>>();
   const speeds = new Map<string, JobSpeed>();
+  const torrents = new Map<string, StoredTorrent>();
   let entries = 0;
   /**
    * After `skip` good calls of `list`, the next `fail` ones die, and so do the
@@ -241,7 +271,21 @@ export const memoryRepository = () => {
   /** How often `find` was called. */
   const calls = { find: 0 };
   const layer = Layer.succeed(JobRepository, {
-    insert: (record) => Effect.sync(() => void records.set(record.id, record)),
+    insert: (record, torrent) =>
+      Effect.sync(() => {
+        records.set(record.id, record);
+        if (torrent !== undefined) torrents.set(record.id, torrent);
+      }),
+    torrent: (id) => Effect.sync(() => Option.fromUndefinedOr(torrents.get(id))),
+    updateTorrent: (id, patch) =>
+      Effect.sync(() => {
+        const torrent = torrents.get(id);
+        if (torrent !== undefined) torrents.set(id, { ...torrent, ...patch });
+      }),
+    jobsOfTorrent: (infoHash) =>
+      Effect.sync(() =>
+        [...torrents].flatMap(([id, torrent]) => (torrent.infoHash === infoHash ? [id] : [])),
+      ),
     find: (id) =>
       Effect.sync(() => {
         calls.find += 1;
@@ -311,10 +355,11 @@ export const memoryRepository = () => {
         }
         logs.delete(id);
         speeds.delete(id);
+        torrents.delete(id);
         return Effect.succeed(records.delete(id));
       }),
   });
-  return { records, speeds, faults, calls, layer };
+  return { records, speeds, torrents, faults, calls, layer };
 };
 
 /**

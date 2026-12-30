@@ -46,6 +46,7 @@ import { Plugins } from "./ports/Plugins.ts";
 import { Tools } from "./ports/Tools.ts";
 import { readAddress } from "./plugins/release.ts";
 import { SESSION_COOKIE } from "./routes/access.ts";
+import { fakeTorrents } from "./torrents/fakeTorrents.testing.ts";
 
 /** A key every test database holds, named `laptop`. */
 export const TEST_KEY = "hk_test_laptop";
@@ -488,6 +489,7 @@ const fakeJobs = Layer.sync(Jobs, () => {
         return job;
       }),
     get,
+    ...fakeTorrents(jobs),
     log: (id) => Effect.as(get(id), []),
     speed: (id) => Effect.as(get(id), NO_SPEED),
     diskSpace: Effect.succeed(TEST_DISK),

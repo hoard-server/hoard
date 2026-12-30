@@ -2,6 +2,7 @@ import { Layer } from "effect";
 
 import { enginesLayer } from "../engines/index.ts";
 import type { YtdlpSource } from "../engines/ytdlp.ts";
+import type { TorrentClientOptions } from "../torrents/aria2Rpc.ts";
 import type { Categories } from "../ports/Categories.ts";
 import type { JobRepository } from "../ports/JobRepository.ts";
 import type { Jobs } from "../ports/Jobs.ts";
@@ -10,6 +11,9 @@ import type { PageLookup } from "../ports/PageLookup.ts";
 import type { Settings } from "../ports/Settings.ts";
 import { hostGuardLayer, type Lookup } from "./hostGuard.ts";
 import { jobCoreLayer } from "./service.ts";
+
+/** The port peers connect to unless `TORRENT_PORT` says another; trackers refuse the usual 6881 at times. */
+export const TORRENT_PORT = 52413;
 
 /** Settings of the job core. */
 export interface JobsConfig {
@@ -20,6 +24,8 @@ export interface JobsConfig {
   readonly aria2cPath: string;
   /** yt-dlp and the programs it runs, for streaming sites; asked at every spawn when an Effect. */
   readonly ytdlp: YtdlpSource;
+  /** The port and the DHT of torrents; without it they use {@link TORRENT_PORT} and no DHT. */
+  readonly torrents?: Omit<TorrentClientOptions, "aria2cPath">;
   /** Hosts allowed although they resolve to private addresses. */
   readonly allowedHosts: ReadonlyArray<string>;
   /** The plugin for an address; none are used when left out. */
@@ -47,6 +53,7 @@ export const jobsLayerWith = (
         : { retryWaitSeconds: overrides.retryWaitSeconds }),
     },
     config.ytdlp,
+    config.torrents ?? { port: TORRENT_PORT, dhtFile: null },
     config.claimPlugin,
     config.recordPluginRun,
   ).pipe(Layer.provideMerge(hostGuardLayer(config.allowedHosts, overrides.lookup)));

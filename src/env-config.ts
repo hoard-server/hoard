@@ -90,6 +90,11 @@ class EnvConfig {
     return resolve(Bun.env["PLUGINS_DIR"] || join(dirname(this.DATABASE_PATH), "plugins"));
   }
 
+  /** Port torrent peers connect to, TCP and UDP. Trackers tell it to others, so it must be the same outside Docker. */
+  torrentPort(fallback: number): number {
+    return positiveInteger("TORRENT_PORT", fallback, 65535);
+  }
+
   /** Hosts downloads may use although they resolve to private addresses. */
   get ALLOWED_HOSTS(): ReadonlyArray<string> {
     return (Bun.env["ALLOWED_HOSTS"] ?? "")

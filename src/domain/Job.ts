@@ -28,8 +28,8 @@ export const isFinished = (state: JobState): boolean => state === "done" || stat
 
 /** Limits that keep one API key from exhausting the server. */
 export const LIMITS = {
-  /** Largest request body the server reads. */
-  requestBytes: 1024 * 1024,
+  /** Largest request body the server reads; a `.torrent` file has to fit in one (see `TORRENT_LIMITS`). */
+  requestBytes: 8 * 1024 * 1024,
   /** All cookie fields of one job together, in UTF-8 bytes. */
   cookieBytes: 64 * 1024,
   fileNameLength: 255,
@@ -58,9 +58,10 @@ export const cookieBytes = (
 
 /**
  * What downloads a job: `aria2` fetches a file by its address; `ytdlp` takes a
- * page of a streaming site (YouTube and others) and fetches its video or audio.
+ * page of a streaming site (YouTube and others) and fetches its video or audio;
+ * `torrent` fetches the files of a torrent from its peers, over the aria2 all torrents share.
  */
-export const Engine = Schema.Literals(["aria2", "ytdlp"]);
+export const Engine = Schema.Literals(["aria2", "ytdlp", "torrent"]);
 
 /** Decoded form of {@link Engine}. */
 export type Engine = typeof Engine.Type;
@@ -71,10 +72,16 @@ export type Engine = typeof Engine.Type;
  * a page of a streaming site goes to `ytdlp`, anything else to `aria2`. The
  * job then names the engine it got.
  */
-export const JobEngine = Schema.Literals(["aria2", "ytdlp", "auto"]);
+export const JobEngine = Schema.Literals(["aria2", "ytdlp", "torrent", "auto"]);
 
 /** Decoded form of {@link JobEngine}. */
 export type JobEngine = typeof JobEngine.Type;
+
+/** The engines a client may name for a web address; a torrent is added in its own way. */
+export const AddressEngine = Schema.Literals(["aria2", "ytdlp", "auto"]);
+
+/** Decoded form of {@link AddressEngine}. */
+export type AddressEngine = typeof AddressEngine.Type;
 
 /** The heights the dashboard offers to cap a streaming download at; `null` in {@link Media} is the best there is. */
 export const MAX_HEIGHTS = [1080, 720, 480] as const;
@@ -171,6 +178,11 @@ export const Job = Schema.Struct({
    * all. Absent when that is not known, as for `ytdlp`.
    */
   pieces: Schema.optionalKey(Schema.String),
+  /**
+   * A running torrent that nobody has sent anything for a while. It goes on
+   * looking, but gives its place in the queue to another job. Absent otherwise.
+   */
+  waitingForPeers: Schema.optionalKey(Schema.Boolean),
   error: Schema.NullOr(Schema.String),
   /** ISO 8601. */
   createdAt: Schema.String,
@@ -263,7 +275,7 @@ export type Cookie = typeof Cookie.Type;
 export const CreateJob = Schema.Struct({
   url: Schema.String,
   /** `aria2` when absent. */
-  engine: Schema.optionalKey(JobEngine),
+  engine: Schema.optionalKey(AddressEngine),
   /** Only for `ytdlp`, which takes {@link DEFAULT_MEDIA} when it is absent; `auto` takes that too. */
   media: Schema.optionalKey(Media),
   fileName: Schema.optionalKey(Schema.String),
@@ -324,7 +336,7 @@ export type RemovedJob = typeof RemovedJob.Type;
 
 /**
  * The finished file is not one Hoard may delete or move: its name leads outside
- * the download folder, or it is not a regular file (a link, a folder); or it
+ * the download folder, or it is not a regular file (a link, or a folder that is no torrent's); or it
  * could not be moved. The job is left as it was. `reason` is safe to show.
  */
 export class FileRefused extends Schema.TaggedError<FileRefused>()("FileRefused", {

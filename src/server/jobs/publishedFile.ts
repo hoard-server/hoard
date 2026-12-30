@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync, unlinkSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { folderProblem } from "../../domain/Category.ts";
@@ -17,6 +17,8 @@ export interface StoredFile {
   /** Inside the download folder; empty for that folder itself. */
   readonly folder: string;
   readonly fileName: string | null;
+  /** For a torrent that is a folder: the paths of its files in there. Without it a folder is refused. */
+  readonly contents?: ReadonlyArray<string>;
 }
 
 const refused = (reason: string) => ({ kind: "refused", reason }) as const;
@@ -45,15 +47,15 @@ export type FileCheck =
 /**
  * Finds the file a finished job published, only if it lies inside the download
  * folder: the stored folder and name must each be one plain name, as Hoard
- * publishes them, looked up in the download folder's real path; a link or anything but a regular file is
- * refused, wherever it points. A file that is not there is `missing`, not a
+ * publishes them, looked up in the download folder's real path; a link or anything but a regular file
+ * (or a torrent's folder) is refused, wherever it points. A file that is not there is `missing`, not a
  * failure. Errors other than "not there" (permissions, I/O) are thrown.
  *
  * @param directory - The download folder; it may itself be a link, such as a mount.
  */
 export const checkPublishedFile = (
   directory: string,
-  { folder: inside, fileName }: StoredFile,
+  { folder: inside, fileName, contents }: StoredFile,
 ): FileCheck => {
   if (fileName === null || fileName === "") return { kind: "missing" };
   // One plain name: no separator, so no `..` step and no absolute path, and no
@@ -73,8 +75,24 @@ export const checkPublishedFile = (
   if (stats === null) return { kind: "missing" };
   // A link is never followed: its target may be anywhere, inside the folder or not.
   if (stats.isSymbolicLink()) return refused("The file is a link, which Hoard does not touch");
+  if (stats.isDirectory() && contents !== undefined) return { kind: "file", path: target };
   if (!stats.isFile()) return refused("It is not a regular file, which Hoard does not touch");
   return { kind: "file", path: target };
+};
+
+/**
+ * Deletes these files of a torrent's folder, and those of its folders that are
+ * empty then. What somebody else put in there stays, and links are not followed.
+ */
+const deleteContents = (folder: string, contents: ReadonlyArray<string>, inside = ""): void => {
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) {
+      const within = `${inside}${entry.name}/`;
+      if (contents.some((file) => file.startsWith(within))) deleteContents(path, contents, within);
+    } else if (contents.includes(inside + entry.name)) unlinkSync(path);
+  }
+  if (readdirSync(folder).length === 0) rmdirSync(folder);
 };
 
 /**
@@ -88,7 +106,9 @@ export const deletePublishedFile = (directory: string, file: StoredFile): FileDe
   if (check.kind !== "file") return check;
   // Gone between the check and now: someone else deleted it first.
   const unlinked = unlessGone(() => {
-    unlinkSync(check.path);
+    if (lstatSync(check.path).isDirectory()) {
+      deleteContents(check.path, file.contents ?? []);
+    } else unlinkSync(check.path);
     return true;
   });
   return unlinked === null ? { kind: "missing" } : { kind: "deleted" };

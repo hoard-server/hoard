@@ -11,7 +11,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { type Category, extensionOf } from "../../../domain/Category.ts";
-import { Engine, isFinished, Media } from "../../../domain/Job.ts";
+import { AddressEngine, isFinished, Media } from "../../../domain/Job.ts";
 import type { Resolved } from "../../../domain/Resolve.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { Notice } from "../../../ui/Notice.ts";
@@ -62,7 +62,7 @@ export const ConfirmPageMessage = UiSchema.TaggedEnum({
   ClickedAsFile: {},
   ClickedRetry: {},
   SubmittedForm: {
-    engine: Engine,
+    engine: AddressEngine,
     fileName: Schema.String,
     category: Schema.NullOr(Schema.String),
     media: Schema.NullOr(Media),
@@ -116,7 +116,7 @@ export class AddPage extends Command.Service<AddPage>()("extension/AddPage", {
     fileName: Schema.String,
     /** `null` leaves it to the server. */
     category: Schema.NullOr(Schema.String),
-    engine: Engine,
+    engine: AddressEngine,
     media: Schema.NullOr(Media),
     /** Addresses of separate subtitle files to save beside the video. */
     subtitleFiles: Schema.Array(SubtitleFile),

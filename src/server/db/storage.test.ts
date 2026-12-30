@@ -259,6 +259,33 @@ describe("JobRepository", () => {
     expect(await speedOf("two")).toEqual(Option.some(speed));
   });
 
+  test("keeps what a torrent job downloads across reopen, and deletes it with the job", async () => {
+    const infoHash = "a".repeat(40);
+    await run(
+      Effect.gen(function* () {
+        const jobs = yield* JobRepository;
+        yield* jobs.insert(record("one"), { infoHash, metainfo: null, chosen: null });
+        yield* jobs.insert(record("two"), { infoHash, metainfo: null, chosen: [4] });
+        yield* jobs.insert(record("three"));
+        yield* jobs.updateTorrent("one", { metainfo: new Uint8Array([1, 2]) });
+        yield* jobs.updateTorrent("one", { chosen: [2, 5] });
+        yield* jobs.updateTorrent("two", { chosen: null });
+      }),
+    );
+    const torrentOf = (id: string) => run(JobRepository.use((jobs) => jobs.torrent(id)));
+    const withIt = () => run(JobRepository.use((jobs) => jobs.jobsOfTorrent(infoHash)));
+    expect(await torrentOf("one")).toEqual(
+      Option.some({ infoHash, metainfo: new Uint8Array([1, 2]), chosen: [2, 5] }),
+    );
+    expect(await torrentOf("two")).toEqual(Option.some({ infoHash, metainfo: null, chosen: null }));
+    expect(await torrentOf("three")).toEqual(Option.none());
+    expect((await withIt()).toSorted()).toEqual(["one", "two"]);
+
+    await run(JobRepository.use((jobs) => jobs.remove("one")));
+    expect(await torrentOf("one")).toEqual(Option.none());
+    expect(await withIt()).toEqual(["two"]);
+  });
+
   test("warns when a reader keeps deleted cookies in the write-ahead log", async () => {
     const sqlite = openDatabase(databasePath);
     sqlite.run("PRAGMA busy_timeout = 50");

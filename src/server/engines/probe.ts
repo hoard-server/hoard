@@ -109,12 +109,69 @@ const unknownAt = (url: URL): Probed => ({
   fileName: null,
 });
 
+/** What {@link visit} does with where the redirects end. */
+interface Visit<A> {
+  /** Sent besides what the input says. */
+  readonly headers: Readonly<Record<string, string>>;
+  readonly signal: AbortSignal;
+  /** Told where each redirect leads. */
+  readonly moved?: (url: URL) => void;
+  /** Reads the final answer, whatever its status, before the session closes. */
+  readonly answer: (response: Response, url: URL) => A | Promise<A>;
+  /** For a refused host, with the reason, or an address that led nowhere. */
+  readonly nowhere: (url: URL, refusal: string | null) => A;
+}
+
+/**
+ * A GET through the guard proxy, with redirects followed by hand, at most
+ * {@link MAX_REDIRECTS}, each through the proxy: a refused host ends it with
+ * nothing learned from it. Rejects when the site cannot be reached.
+ */
+const visit = async <A>(proxy: GuardProxy, input: ProbeInput, use: Visit<A>): Promise<A> => {
+  let url = new URL(input.url);
+  const session = proxy.open(() => {});
+  const via = new URL(session.url);
+  via.username = session.user;
+  via.password = session.password;
+  try {
+    for (let hops = 0; hops <= MAX_REDIRECTS; hops += 1) {
+      const headers: Record<string, string> = { ...input.headers, ...use.headers };
+      if (input.userAgent !== null) headers["user-agent"] = input.userAgent;
+      if (input.referer !== null) headers["referer"] = input.referer;
+      const cookie = cookieHeader(input.cookies, url);
+      if (cookie !== null) headers["cookie"] = cookie;
+      const response = await fetch(url, {
+        method: "GET",
+        redirect: "manual",
+        proxy: via.href,
+        headers,
+        signal: use.signal,
+      });
+      const location = response.headers.get("location");
+      const moved = response.status >= 300 && response.status < 400 && location !== null;
+      // The proxy refused the host: nothing it said is the file's.
+      if (session.refusal() !== null || moved) {
+        await response.body?.cancel().catch(() => undefined);
+      }
+      if (session.refusal() !== null) return use.nowhere(url, session.refusal());
+      if (!moved) return await use.answer(response, url);
+      const next = URL.parse(location, url);
+      if (next === null || (next.protocol !== "http:" && next.protocol !== "https:")) {
+        return use.nowhere(url, null);
+      }
+      url = next;
+      use.moved?.(url);
+    }
+    return use.nowhere(url, null);
+  } finally {
+    session.close();
+  }
+};
+
 /**
  * Asks for the file's first byte (`Range: bytes=0-0`) through the guard proxy.
  * A 206 says it resumes and gives its size; a 200 gives the size and says it
- * does not. Redirects are followed by hand, at most {@link MAX_REDIRECTS},
- * each through the proxy, so a refused host stops the probe with nothing
- * learned from it. Never fails: what it cannot learn is `null`.
+ * does not. Never fails: what it cannot learn is `null`.
  *
  * @param proxy - The guard proxy downloads go through.
  * @param input - What a download of the address would send.
@@ -125,64 +182,79 @@ export const probeFile = async (
   input: ProbeInput,
   timeoutMs: number = LOOKUP_LIMITS.probeSeconds * 1000,
 ): Promise<Probed> => {
-  let url = new URL(input.url);
-  const session = proxy.open(() => {});
-  const via = new URL(session.url);
-  via.username = session.user;
-  via.password = session.password;
-  const signal = AbortSignal.timeout(timeoutMs);
+  let reached = new URL(input.url);
   try {
-    for (let hops = 0; hops <= MAX_REDIRECTS; hops += 1) {
-      const headers: Record<string, string> = {
-        ...input.headers,
-        range: "bytes=0-0",
-        "accept-encoding": "identity",
-      };
-      if (input.userAgent !== null) headers["user-agent"] = input.userAgent;
-      if (input.referer !== null) headers["referer"] = input.referer;
-      const cookie = cookieHeader(input.cookies, url);
-      if (cookie !== null) headers["cookie"] = cookie;
-      const response = await fetch(url, {
-        method: "GET",
-        redirect: "manual",
-        proxy: via.href,
-        headers,
-        signal,
-      });
-      await response.body?.cancel().catch(() => undefined);
-      // The proxy refused the host: nothing it said is the file's.
-      if (session.refusal() !== null) return unknownAt(url);
-      const location = response.headers.get("location");
-      if (response.status >= 300 && response.status < 400 && location !== null) {
-        const next = URL.parse(location, url);
-        if (next === null || (next.protocol !== "http:" && next.protocol !== "https:")) {
-          return unknownAt(url);
-        }
-        url = next;
-        continue;
-      }
-      if (response.status !== 200 && response.status !== 206) return unknownAt(url);
-      return {
-        file: {
-          host: url.hostname,
-          sizeBytes:
-            response.status === 206
-              ? rangeTotal(response.headers.get("content-range"))
-              : lengthOf(response.headers.get("content-length")),
-          contentType: plain(
-            response.headers.get("content-type")?.split(";")[0] ?? null,
-            LOOKUP_LIMITS.contentTypeLength,
-          ),
-          resumable: response.status === 206,
-        },
-        fileName: dispositionName(response.headers.get("content-disposition")),
-      };
-    }
-    return unknownAt(url);
+    return await visit(proxy, input, {
+      moved: (url) => (reached = url),
+      headers: { range: "bytes=0-0", "accept-encoding": "identity" },
+      signal: AbortSignal.timeout(timeoutMs),
+      nowhere: unknownAt,
+      answer: async (response, url) => {
+        await response.body?.cancel().catch(() => undefined);
+        if (response.status !== 200 && response.status !== 206) return unknownAt(url);
+        return {
+          file: {
+            host: url.hostname,
+            sizeBytes:
+              response.status === 206
+                ? rangeTotal(response.headers.get("content-range"))
+                : lengthOf(response.headers.get("content-length")),
+            contentType: plain(
+              response.headers.get("content-type")?.split(";")[0] ?? null,
+              LOOKUP_LIMITS.contentTypeLength,
+            ),
+            resumable: response.status === 206,
+          },
+          fileName: dispositionName(response.headers.get("content-disposition")),
+        };
+      },
+    });
   } catch {
     // Unreachable, refused or too slow: the size and kind stay unknown.
-    return unknownAt(url);
-  } finally {
-    session.close();
+    return unknownAt(reached);
+  }
+};
+
+/** A small file could not be read. The message is safe to show. */
+export class SmallFileError extends Error {}
+
+/**
+ * Reads a small file whole, as a download would ask for it.
+ *
+ * @param maxBytes - One that is larger is given up.
+ * @param signal - Gives it up, such as after a while.
+ * @throws {@link SmallFileError} with the reason when there is none to read.
+ */
+export const readSmallFile = async (
+  proxy: GuardProxy,
+  input: ProbeInput,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<Uint8Array> => {
+  try {
+    return await visit(proxy, input, {
+      headers: {},
+      signal,
+      nowhere: (url, refusal) => {
+        throw new SmallFileError(refusal ?? `${url.hostname} sent no file`);
+      },
+      answer: async (response, url) => {
+        if (response.status !== 200 || response.body === null) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new SmallFileError(`${url.hostname} answered ${response.status}, not the file`);
+        }
+        const chunks: Array<Uint8Array> = [];
+        let size = 0;
+        for await (const chunk of response.body) {
+          size += chunk.byteLength;
+          if (size > maxBytes) throw new SmallFileError("The file is too large");
+          chunks.push(chunk);
+        }
+        return new Uint8Array(Buffer.concat(chunks));
+      },
+    });
+  } catch (error) {
+    if (error instanceof SmallFileError) throw error;
+    throw new SmallFileError(`${new URL(input.url).hostname} could not be reached`);
   }
 };

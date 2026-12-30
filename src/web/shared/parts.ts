@@ -49,6 +49,7 @@ export const STATE_LABEL: Readonly<Record<JobState, string>> = {
 export const ENGINE_NAME: Readonly<Record<JobEngine, string>> = {
   aria2: "aria2",
   ytdlp: "yt-dlp",
+  torrent: "Torrent",
   auto: "Not chosen yet",
 };
 

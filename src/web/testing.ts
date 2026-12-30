@@ -45,6 +45,7 @@ import { type Prefs, Preferences } from "./shell/Preferences.ts";
 import { lastPlace, placesAfterMove } from "../domain/queue.ts";
 import { NO_SPEED } from "../server/jobs/speedHistory.ts";
 import { fakeLookup } from "../server/jobs/testKit.testing.ts";
+import { fakeTorrents } from "../server/torrents/fakeTorrents.testing.ts";
 
 /** Ids of the keys every test database holds, in the order they were made. */
 export const LAPTOP_KEY_ID = 1;
@@ -108,7 +109,7 @@ export const EVERY_STATE: ReadonlyArray<Job> = [
 
 /**
  * Jobs over a map, seeded newest first, that move by the server's rules and
- * download nothing. A finished job's file is deleted when asked, unless its id
+ * download nothing, but one of an address with `/at-once/` is finished when added. A finished job's file is deleted when asked, unless its id
  * is in `missing`: then it was gone already.
  */
 const seededJobs = (seed: ReadonlyArray<Job>, missing: ReadonlySet<string>, disk: DiskSpace) =>
@@ -158,6 +159,7 @@ const seededJobs = (seed: ReadonlyArray<Job>, missing: ReadonlySet<string>, disk
             fileName: input.fileName ?? null,
             ...(input.category === undefined ? {} : { category: input.category }),
             createdAt: new Date().toISOString(),
+            ...(input.url.includes("/at-once/") ? { state: "done" as const } : {}),
             ...creator,
             queuePosition: lastPlace([...jobs.values()]),
           });
@@ -165,6 +167,7 @@ const seededJobs = (seed: ReadonlyArray<Job>, missing: ReadonlySet<string>, disk
           return Effect.succeed(created);
         }),
       get,
+      ...fakeTorrents(jobs),
       // Every job was added; a failed one says why.
       log: (id) =>
         Effect.map(get(id), ({ createdAt: at, error }) => [

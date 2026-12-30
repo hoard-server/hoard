@@ -2,6 +2,14 @@ import { Context, type Effect, Schema, type Stream } from "effect";
 
 import type { Cookie, Engine, LogLevel, Media } from "../../domain/Job.ts";
 
+/** What a `torrent` job downloads. */
+export interface TorrentRequest {
+  /** The `.torrent` file. */
+  readonly metainfo: Uint8Array;
+  /** The numbers of the files to take, at least one; `null` for all. */
+  readonly chosen: ReadonlyArray<number> | null;
+}
+
 /** What an engine needs to fetch one file. */
 export interface EngineRequest {
   readonly jobId: string;
@@ -22,6 +30,8 @@ export interface EngineRequest {
   readonly cookies: ReadonlyArray<Cookie>;
   /** Bytes per second this download may use; `null` for no limit. Read only by `download`. */
   readonly speedLimit: number | null;
+  /** Only for the `torrent` engine, which needs it. */
+  readonly torrent?: TorrentRequest;
 }
 
 /**
@@ -100,6 +110,11 @@ export class DownloadEngine extends Context.Service<
       request: EngineRequest,
       folderFor: (fileName: string) => string,
     ): Effect.Effect<PublishedFile, EngineError>;
+    /**
+     * How many bytes have arrived of each file of a torrent, as `TorrentInfo.files`
+     * is ordered; none for a job that is not a torrent's.
+     */
+    arrived(request: EngineRequest): Effect.Effect<ReadonlyArray<number>>;
     /** Deletes what is kept for a job, never a published file. */
     discard(request: EngineRequest): Effect.Effect<void>;
   }

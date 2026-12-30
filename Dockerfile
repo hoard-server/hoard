@@ -66,6 +66,8 @@ USER 1000:1000
 WORKDIR /data
 VOLUME ["/data", "/downloads"]
 EXPOSE 3000
+# Torrent peers connect here, unless TORRENT_PORT says another port.
+EXPOSE 52413/tcp 52413/udp
 # The image has no curl or wget: Hoard asks itself, on 127.0.0.1 and the port in SERVER_PORT.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["hoard", "healthcheck"]

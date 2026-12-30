@@ -52,6 +52,11 @@ const paused = () => {
       fakePlugins(),
       fakeLookup().layer,
       Layer.succeed(Jobs, {
+        inspectTorrent: () => Effect.die("unused"),
+        createTorrent: () => Effect.die("unused"),
+        torrent: () => Effect.die("unused"),
+        filesArrived: () => Effect.die("unused"),
+        chooseFiles: () => Effect.die("unused"),
         diskSpace: Effect.die("unused"),
         create: () => Effect.die("unused"),
         get: () => Effect.succeed(job),
@@ -159,6 +164,11 @@ describe("request limits", () => {
           fakePlugins(),
           fakeLookup().layer,
           Layer.succeed(Jobs, {
+            inspectTorrent: () => Effect.die("unused"),
+            createTorrent: () => Effect.die("unused"),
+            torrent: () => Effect.die("unused"),
+            filesArrived: () => Effect.die("unused"),
+            chooseFiles: () => Effect.die("unused"),
             diskSpace: Effect.die("unused"),
             create: (input) => {
               received.push(input);
@@ -308,6 +318,11 @@ describe("looking an address up", () => {
         fakePlugins(),
         pages.layer,
         Layer.succeed(Jobs, {
+          inspectTorrent: () => Effect.die("unused"),
+          createTorrent: () => Effect.die("unused"),
+          torrent: () => Effect.die("unused"),
+          filesArrived: () => Effect.die("unused"),
+          chooseFiles: () => Effect.die("unused"),
           diskSpace: Effect.die("unused"),
           create: () => Effect.die("unused"),
           get: () => Effect.die("unused"),
@@ -562,6 +577,11 @@ describe("removing a job", () => {
         fakePlugins(),
         fakeLookup().layer,
         Layer.succeed(Jobs, {
+          inspectTorrent: () => Effect.die("unused"),
+          createTorrent: () => Effect.die("unused"),
+          torrent: () => Effect.die("unused"),
+          filesArrived: () => Effect.die("unused"),
+          chooseFiles: () => Effect.die("unused"),
           diskSpace: Effect.die("unused"),
           create: () => Effect.die("unused"),
           get: () => Effect.succeed(job),

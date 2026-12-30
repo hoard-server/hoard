@@ -7,7 +7,7 @@ import {
   type Job,
   type JobLogEntry,
   type JobSpeed,
-  type JobEngine,
+  type AddressEngine,
   type Media,
   type RemovedJob,
   wireMedia,
@@ -25,7 +25,7 @@ export interface NewJob {
   readonly fileName: string;
   /** A category's id, or `null` to leave it to the server. */
   readonly category: string | null;
-  readonly engine: JobEngine;
+  readonly engine: AddressEngine;
   /** What a streaming download takes; `null` for a direct file. */
   readonly media: Media | null;
 }

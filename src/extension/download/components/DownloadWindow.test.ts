@@ -48,6 +48,11 @@ const oneJob = (state: JobState, more: Partial<Job> = {}) => {
   return ManagedRuntime.make(
     Layer.mergeAll(
       Layer.succeed(Jobs, {
+        inspectTorrent: () => Effect.die("unused"),
+        createTorrent: () => Effect.die("unused"),
+        torrent: () => Effect.die("unused"),
+        filesArrived: () => Effect.die("unused"),
+        chooseFiles: () => Effect.die("unused"),
         diskSpace: Effect.die("unused"),
         create: () => unused,
         get: () => Effect.succeed(job),

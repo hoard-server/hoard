@@ -15,13 +15,15 @@ interface EdenResponse {
  * Turns an Eden `{ data, error }` call into an Effect. This is the only place
  * the UI reads that shape.
  *
- * @param request - Starts the call. It runs once per Effect execution.
+ * @param request - Starts the call. It runs once per Effect execution. A call
+ *   that takes long passes the signal on (`fetch: { signal }`), so an
+ *   interrupted one is ended.
  * @returns The response data, or an {@link ApiError} whose status is 0 when no
  *   readable response arrived. Eden rejects an unparseable body before it gives
  *   out the status.
  */
 export const fromEden = <R extends EdenResponse>(
-  request: () => PromiseLike<R>,
+  request: (signal: AbortSignal) => PromiseLike<R>,
 ): Effect.Effect<NonNullable<R["data"]>, ApiError> =>
   Effect.tryPromise({
     try: request,

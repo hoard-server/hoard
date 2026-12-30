@@ -218,3 +218,49 @@ describe("a file in a category's folder", () => {
     }
   });
 });
+
+describe("a torrent's folder", () => {
+  /** A finished torrent `Pack` with two files, and what somebody added to it. */
+  const pack = () => {
+    const made = folders();
+    const folder = join(made.downloads, "Pack");
+    mkdirSync(join(folder, "sub/deep"), { recursive: true });
+    writeFileSync(join(folder, "a.bin"), "a");
+    writeFileSync(join(folder, "sub/deep/b.bin"), "b");
+    const file = { folder: "", fileName: "Pack", contents: ["a.bin", "sub/deep/b.bin"] };
+    return { ...made, folder, file };
+  };
+
+  test("is deleted with its files and the folders in it", () => {
+    const { downloads, folder, file } = pack();
+    expect(deletePublishedFile(downloads, file)).toEqual({ kind: "deleted" });
+    expect(existsSync(folder)).toBe(false);
+    expect(deletePublishedFile(downloads, file)).toEqual({ kind: "missing" });
+  });
+
+  test("keeps what is not the torrent's, and follows no link", () => {
+    const { downloads, folder, file, outside, secret } = pack();
+    writeFileSync(join(folder, "sub/notes.txt"), "mine");
+    mkdirSync(join(folder, "my own/empty"), { recursive: true });
+    symlinkSync(outside, join(folder, "link"));
+    const contents = [...file.contents, "link/secret.txt"];
+    expect(deletePublishedFile(downloads, { ...file, contents })).toEqual({ kind: "deleted" });
+    expect(readdirSync(folder).toSorted()).toEqual(["link", "my own", "sub"]);
+    expect(existsSync(join(folder, "my own/empty"))).toBe(true);
+    expect(readdirSync(join(folder, "sub"))).toEqual(["notes.txt"]);
+    expect(existsSync(secret)).toBe(true);
+  });
+
+  test("moves whole, and is refused for a job that is no torrent", () => {
+    const { downloads, folder, file } = pack();
+    expect(movePublishedFile(downloads, { folder: "", fileName: "Pack" }, "Videos")).toMatchObject(
+      refused,
+    );
+    expect(movePublishedFile(downloads, file, "Videos")).toEqual({
+      kind: "moved",
+      fileName: "Pack",
+    });
+    expect(existsSync(folder)).toBe(false);
+    expect(readFileSync(join(downloads, "Videos/Pack/sub/deep/b.bin"), "utf8")).toBe("b");
+  });
+});

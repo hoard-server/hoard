@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { PIECE_CELLS } from "../../domain/Job.ts";
-import { pieceMap } from "./pieceMap.ts";
+import { bytesOf, pieceMap, readBitfield } from "./pieceMap.ts";
 
 const MB = 1024 * 1024;
 
@@ -88,4 +88,20 @@ describe("pieceMap", () => {
     expect(pieceMap(control(100 * MB, [0], [], 2))).toBeNull();
     expect(pieceMap(control(0, []))).toBeNull();
   });
+});
+
+test("each part of a download gets the bytes that arrived in it", () => {
+  // Pieces 0, 1 and 3 of four pieces of 100 bytes, the last one short.
+  const arrived = readBitfield("d0", 100, 350)!;
+  expect(arrived.ranges).toEqual([
+    [0, 200],
+    [300, 350],
+  ]);
+  const parts = [
+    { offset: 0, sizeBytes: 150 },
+    { offset: 150, sizeBytes: 0 },
+    { offset: 150, sizeBytes: 170 },
+    { offset: 320, sizeBytes: 30 },
+  ];
+  expect(bytesOf(arrived, parts)).toEqual([150, 0, 70, 30]);
 });

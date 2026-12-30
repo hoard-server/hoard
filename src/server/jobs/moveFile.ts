@@ -6,6 +6,7 @@ import {
   mkdirSync,
   openSync,
   renameSync,
+  rmdirSync,
   rmSync,
   unlinkSync,
 } from "node:fs";
@@ -21,6 +22,24 @@ const NO_HARD_LINKS: ReadonlySet<string> = new Set(["EPERM", "ENOTSUP", "EOPNOTS
 export const errorCode = (error: unknown): string =>
   error instanceof Error && "code" in error ? String(error.code) : "";
 
+/** {@link moveExclusive} for a folder, such as a torrent's: a rename, as folders have no hard links. */
+const moveFolder = (source: string, target: string): boolean => {
+  try {
+    // Claim the name first: `rename` alone would replace an empty folder.
+    mkdirSync(target);
+  } catch (error) {
+    if (errorCode(error) === "EEXIST") return false;
+    throw error;
+  }
+  try {
+    renameSync(source, target);
+  } catch (error) {
+    rmdirSync(target);
+    throw error;
+  }
+  return true;
+};
+
 /**
  * Moves `source` to `target` only if `target` does not exist.
  *
@@ -28,6 +47,7 @@ export const errorCode = (error: unknown): string =>
  *   removed. Otherwise the move is undone and throws, so no copy is left behind.
  */
 const moveExclusive = (source: string, target: string, ownsSource: boolean): boolean => {
+  if (lstatSync(source).isDirectory()) return moveFolder(source, target);
   let linked = false;
   try {
     linkSync(source, target);
@@ -84,7 +104,7 @@ const openFolder = (directory: string, folder: string): string => {
 };
 
 /**
- * Moves a file into a category's folder under a free name: `name`, or with a
+ * Moves a file, or a torrent's folder, into a category's folder under a free name: `name`, or with a
  * counter, `name (1).ext`. Synchronous, so it cannot be interrupted halfway.
  *
  * @param options.before - Called with each name just before it is tried.
