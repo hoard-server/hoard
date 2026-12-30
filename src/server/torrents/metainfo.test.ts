@@ -98,7 +98,11 @@ describe("a torrent file", () => {
       ["A/b/c", "a/B"],
       ["A/b/c", "a/1-B"],
     ],
-  ])("keeps files and folders of the same name apart: %j", (paths, expected) => {
+    [
+      ["\u304c.mkv", "\u304b\u3099.mkv"],
+      ["\u304c.mkv", "1-\u304b\u3099.mkv"],
+    ],
+  ])("keeps what a disk would see as the same name apart: %j", (paths, expected) => {
     const files = paths.map((path) => ({ length: 1, path: path.split("/") }));
     expect(readTorrent(withInfo({ files })).files.map(({ path }) => path)).toEqual(expected);
   });
