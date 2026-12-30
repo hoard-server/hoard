@@ -523,6 +523,41 @@ describe("Downloads: a torrent's files", () => {
       ),
     ));
 
+  test("what the server says of a finished torrent counts, not a late answer to Apply", () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* scene("downloading");
+          s.click(role("tab", { name: "Files" }));
+          s.loaded("torrent", { info, chosen: null });
+          s.loaded("arrived", { doneBytes: [], chosen: null });
+          s.click(role("checkbox", { name: "Episode 1.mkv" }));
+          s.click(button("Apply"));
+          // Another page took it back, and it finished, before this page was told.
+          s.props((props) => ({ ...props, job: { ...props.job!, state: "done" } }));
+          s.loaded("arrived", { doneBytes: [], chosen: null });
+          s.resolve(ChooseFiles, DetailsMessage.AppliedFiles({ id: "series" }));
+          s.waitExpired(ChooseFiles);
+          s.expect(Locator.attr("data-chosen")).toHaveText(/^4 of 4 files/);
+        }),
+      ),
+    ));
+
+  test("a finished torrent is asked about again after the server failed to answer", () =>
+    play(
+      {
+        jobs: [job({ id: "over", engine: "torrent", fileName: "Over", state: "done" })],
+        prepare: async (server) => void server.state.fail.set("/api/jobs/over/files", 500),
+      },
+      (server, page) =>
+        Effect.gen(function* () {
+          yield* open(page, "Over");
+          yield* eventually(
+            Effect.sync(() => expect(asked(server, "/over/files")).toBeGreaterThan(1)),
+          );
+        }),
+    ));
+
   test("a finished torrent shows its files, and they can't be changed", () =>
     Effect.runPromise(
       Effect.scoped(

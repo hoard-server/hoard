@@ -14,13 +14,13 @@ const POLL_INTERVAL = "2 seconds";
  * list of files, which may be long, so that is not sent again each time.
  */
 export class GetFilesArrived extends Query.Service<GetFilesArrived>()("downloads/GetFilesArrived", {
-  // It is asked once more when it is over, and then not again: nothing changes any more.
+  // Once it is over, one answer is enough: nothing changes any more.
   args: { id: Schema.String, over: Schema.Boolean },
   success: FilesArrived,
   error: ApiError,
   staleTime: "1 second",
   refetchInterval: (result, { over }) =>
-    over ||
+    (over && AsyncResult.isSuccess(result)) ||
     Option.exists(AsyncResult.error(result), ({ status }) => status === 401 || status === 404)
       ? undefined
       : POLL_INTERVAL,

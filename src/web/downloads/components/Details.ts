@@ -287,9 +287,13 @@ export const DetailsNoDeps = Html.component({
         ),
       );
     },
-    // Reading them back may have failed, so they stay until that is done.
-    AppliedFiles: ($, { id }) =>
-      $.evolve({ files: (files) => (files?.id === id ? { ...files, ticks: "applied" } : files) }),
+    // Reading them back may have failed, so they stay until that is done. A torrent
+    // that finished meanwhile is asked about until it answers, and that is the last word.
+    AppliedFiles: ($, { id }) => {
+      const over = $.props.job !== null && isFinished($.props.job.state);
+      const ticks = over ? "server" : "applied";
+      return $.evolve({ files: (files) => (files?.id === id ? { ...files, ticks } : files) });
+    },
     ReadChoice: ($) =>
       $.model.files?.ticks === "applied"
         ? $.evolve({ files: (files) => files && { ...files, ticks: "server" } })
