@@ -464,6 +464,20 @@ describe("uploading", () => {
     expect(after).not.toHaveProperty("uploadBps");
   });
 
+  test("gives up when aria2 stops each time before anything is sent", async () => {
+    const { uploads, id, jobs } = await uploading(3);
+    for (let start = 1; start <= 6; start += 1) {
+      await eventually(() => uploads.started.length === start && uploads.running.has(id));
+      uploads.sends(id, 0);
+      await Bun.sleep(20);
+      uploads.fail(id, new UploadLost({ reason: "aria2 has stopped" }));
+    }
+    await Bun.sleep(60);
+    expect(uploads.started).toHaveLength(6);
+    const log = await jobs.run((service) => service.log(id));
+    expect(JSON.stringify(log)).toContain("it is uploaded again after a restart");
+  });
+
   test("counts on after a restart and after aria2 stopped", async () => {
     const { uploads, id, jobs, start } = await uploading(3);
     uploads.sends(id, 6000);

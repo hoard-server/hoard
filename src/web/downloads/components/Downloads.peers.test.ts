@@ -157,6 +157,18 @@ describe("the trackers of a torrent", () => {
       s.expect(question).toBeAbsent();
     }));
 
+  test("typed for one torrent stay when those of another are refused", () =>
+    run({ state: "paused" }, (s) => {
+      s.click(tab("Trackers"));
+      s.loaded("trackers", { trackers: [OWN], changed: false });
+      s.type(box, "udp://new.test:80");
+      s.click(button("Save"));
+      s.resolve(SetTrackers, DetailsMessage.FailedTrackers({ id: "another", reason: "No." }));
+      s.loaded("trackers", { trackers: [OWN], changed: false });
+      s.expect(box).toHaveValue("udp://new.test:80");
+      s.expect(text("No.")).toBeAbsent();
+    }));
+
   test("of a finished one can only be read", () =>
     run({ state: "done" }, (s) => {
       s.click(tab("Trackers"));

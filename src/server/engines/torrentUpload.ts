@@ -1,5 +1,6 @@
 /** Uploading a finished torrent to others, over the aria2 that all torrents share. */
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 import { Effect, Queue, Stream } from "effect";
 
@@ -14,6 +15,9 @@ import { uploadFolder } from "./torrentFiles.ts";
 
 /** How often an upload is asked how far it is. */
 const POLL = "1 second";
+
+const changed = () =>
+  new UploadEnded({ reason: "The files have changed since they were downloaded" });
 
 /**
  * Uploads what {@link keepForUpload} kept, until interrupted. Fails when that
@@ -34,14 +38,19 @@ export const uploadTorrent = (
         }
         const { metainfo, chosen } = torrent;
         const { count } = readLayout(metainfo);
+        const files = chosenFiles(readTorrent(metainfo), chosen);
+        // Even to check a file, aria2 first cuts off what is longer than the torrent says.
+        const sizeOf = (index: number) =>
+          statSync(join(folder, `${index}`), { throwIfNoEntry: false })?.size;
+        if (files.some(({ index, sizeBytes }) => sizeOf(index) !== sizeBytes)) {
+          return yield* changed();
+        }
         const start = async (options: Readonly<Record<string, string>>) =>
           readGid(
             await client.call("addTorrent", Buffer.from(metainfo).toString("base64"), [], {
               ...(await client.proxied()),
               dir: folder,
-              "select-file": chosenFiles(readTorrent(metainfo), chosen)
-                .map(({ index }) => index)
-                .join(","),
+              "select-file": files.map(({ index }) => index).join(","),
               "index-out": Array.from({ length: count }, (_, at) => `${at + 1}=${at + 1}`),
               // Hoard decides when it is enough.
               "seed-ratio": "0.0",
@@ -62,9 +71,7 @@ export const uploadTorrent = (
                   return;
                 }
                 if (status.status === "complete" || status.status === "error") {
-                  return yield* new UploadEnded({
-                    reason: "The files have changed since they were downloaded",
-                  });
+                  return yield* changed();
                 }
                 yield* Effect.sleep("250 millis");
               }
@@ -85,7 +92,8 @@ export const uploadTorrent = (
               Effect.gen(function* () {
                 while (true) {
                   const status = yield* statusOf(client, gid);
-                  if (status.status !== "active") {
+                  // It waits for a moment before it starts.
+                  if (status.status !== "active" && status.status !== "waiting") {
                     return yield* new UploadEnded({ reason: failureOf(status) });
                   }
                   Queue.offerUnsafe(queue, {

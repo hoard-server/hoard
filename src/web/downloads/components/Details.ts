@@ -382,12 +382,11 @@ export const DetailsNoDeps = Html.component({
     },
     FailedTrackers: ($, { id, reason }) =>
       $.evolve({
-        trackers: (trackers) => ({
-          id,
-          text: trackers?.id === id ? trackers.text : null,
-          saved: false,
-          error: reason,
-        }),
+        // What is typed for another download by now stays.
+        trackers: (trackers) =>
+          trackers !== null && trackers.id !== id
+            ? trackers
+            : { id, text: trackers?.text ?? null, saved: false, error: reason },
       }),
     ClickedRestart: ($) => {
       const id = $.model.restarting;

@@ -121,8 +121,9 @@ export const makeUploadKeeper = (core: UploadCore) => {
         const failure = yield* uploads.upload(request).pipe(
           Stream.mapEffect((progress) =>
             Effect.gen(function* () {
-              lost = 0;
               const more = progress.sentBytes - sent;
+              // Only what was sent shows that it works: one that stops each time says it began, too.
+              if (more > 0) lost = 0;
               sent = progress.sentBytes;
               uploadedBytes += more;
               const before = speeds.get(id);

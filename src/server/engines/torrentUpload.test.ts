@@ -189,3 +189,16 @@ test("does not upload, or mend, a file somebody has changed", async () => {
   expect(error).toMatchObject({ reason: "The files have changed since they were downloaded" });
   expect(holds(join(library, "a.bin"), mine)).toBe(true);
 });
+
+test("keeps what somebody has added to the end of a file, and does not upload it", async () => {
+  const { shared, request, library } = await downloaded();
+  const longer = Buffer.concat([FILES[1]!.bytes, Buffer.from("my own notes")]);
+  writeFileSync(join(library, "b.bin"), longer);
+  const upload = Effect.runPromise(
+    Effect.flip(Stream.runDrain(uploadTorrent(shared, request))).pipe(Effect.timeout("5 seconds")),
+  ).catch(() => "goes on");
+  expect(await upload).toMatchObject({
+    reason: "The files have changed since they were downloaded",
+  });
+  expect(holds(join(library, "b.bin"), longer)).toBe(true);
+});
