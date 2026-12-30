@@ -56,6 +56,7 @@ const SETTINGS_ROUTES: ReadonlySet<AppRoute["_tag"]> = new Set([
   "Speed",
   "SpeedLimit",
   "Categories",
+  "Torrents",
   "Capture",
   "Keys",
   "Tools",

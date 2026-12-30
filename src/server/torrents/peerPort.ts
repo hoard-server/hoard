@@ -1,4 +1,5 @@
 /** Whether peers can connect: on this computer, and from the internet. */
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { request as requestPlain } from "node:http";
 import { request as requestSecure } from "node:https";
 
@@ -32,6 +33,63 @@ export const openPort = async (port: number): Promise<ClosePort | null> => {
     return null;
   }
 };
+
+/** The state of a socket that waits for connections, in `/proc/<pid>/net/tcp`. */
+const LISTENING = "0A";
+
+/** A table of the process' sockets; empty where there is none, as `tcp6` without IPv6. */
+const readTable = (file: string): ReadonlyArray<string> => {
+  try {
+    return readFileSync(file, "utf8").split("\n");
+  } catch {
+    return [];
+  }
+};
+
+/** Whether the process waits for connections on the port, as Linux tells it. */
+export const listensByProc = (pid: number, port: number, proc = "/proc"): boolean => {
+  const sockets = new Set(
+    ["tcp", "tcp6"]
+      .flatMap((table) => readTable(`${proc}/${pid}/net/${table}`))
+      .flatMap((line) => {
+        const [, local, , state, , , , , , inode] = line.trim().split(/\s+/);
+        const listens = state === LISTENING && parseInt(local?.split(":")[1] ?? "", 16) === port;
+        return listens ? [`socket:[${inode}]`] : [];
+      }),
+  );
+  if (sockets.size === 0) return false;
+  try {
+    return readdirSync(`${proc}/${pid}/fd`).some((fd) => {
+      try {
+        return sockets.has(readlinkSync(`${proc}/${pid}/fd/${fd}`));
+      } catch {
+        // Closed meanwhile.
+        return false;
+      }
+    });
+  } catch {
+    // The process has ended.
+    return false;
+  }
+};
+
+/** The same by `lsof`, which macOS comes with; it has no `/proc`. */
+export const listensByLsof = async (pid: number, port: number): Promise<boolean> => {
+  try {
+    const lsof = Bun.spawn(
+      ["lsof", "-nP", "-a", "-p", `${pid}`, `-iTCP:${port}`, "-sTCP:LISTEN", "-t"],
+      { stdio: ["ignore", "pipe", "ignore"] },
+    );
+    return (await new Response(lsof.stdout).text()).trim() === `${pid}`;
+  } catch {
+    // It is not there.
+    return false;
+  }
+};
+
+/** Whether that process waits for connections on the port, TCP. */
+export const listensOn = async (pid: number, port: number): Promise<boolean> =>
+  process.platform === "darwin" ? listensByLsof(pid, port) : listensByProc(pid, port);
 
 /** Connects back to the address that asks, by TCP. Free, and without an account. */
 const CHECK_SITE = "https://ifconfig.co/port";
@@ -112,21 +170,29 @@ export const makePeerPort = (
   client: Pick<TorrentClient, "withPort">,
   port: number,
   ask: (port: number) => Promise<PortCheck> = askSite,
-): PeerPort["Service"] => ({
-  state: Effect.promise(() => client.withPort(async (state) => ({ port, state }))),
-  check: Effect.tryPromise({
-    try: () =>
-      client.withPort((state) => {
-        if (state === "taken") {
-          throw new PortCheckFailed({
-            reason: `Hoard can't use port ${port}, so there is nothing to reach.`,
-          });
-        }
-        return ask(port);
-      }),
-    catch: (error) =>
-      error instanceof PortCheckFailed
-        ? error
-        : new PortCheckFailed({ reason: "The port could not be checked" }),
-  }),
-});
+): PeerPort["Service"] => {
+  let running: Promise<PortCheck> | null = null;
+  const check = () =>
+    client.withPort((state) => {
+      if (state === "taken") {
+        throw new PortCheckFailed({
+          reason: `Hoard can't use port ${port}, so there is nothing to reach.`,
+        });
+      }
+      return ask(port);
+    });
+  return {
+    state: Effect.promise(() => client.withPort(async (state) => ({ port, state }))),
+    check: Effect.tryPromise({
+      // Who asks while a check runs gets its answer, and does not wait for a second one.
+      try: () =>
+        (running ??= check().finally(() => {
+          running = null;
+        })),
+      catch: (error) =>
+        error instanceof PortCheckFailed
+          ? error
+          : new PortCheckFailed({ reason: "The port could not be checked" }),
+    }),
+  };
+};

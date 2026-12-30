@@ -451,7 +451,7 @@ describe("the torrent engine", () => {
     const state = () => shared.withPort(async (now) => now);
     expect(await state()).toBe("free");
 
-    const { request } = await setup({ uploadLimit: 20_000 });
+    const { request, torrent } = await setup({ uploadLimit: 20_000 });
     const run = Effect.runFork(
       Stream.runDrain(makeTorrentEngine(shared).download(request(), () => {})),
     );
@@ -469,11 +469,35 @@ describe("the torrent engine", () => {
     udp.close();
     // Both are let go of again after a look.
     expect(await waiting.withPort(async (now) => now)).toBe("free");
-    // aria2 started without it: that it runs does not make the port Hoard's.
+    // aria2 runs without it: that it runs does not make the port Hoard's.
     const late = await Bun.udpSocket({ hostname: "127.0.0.1", port: other });
     await waiting.call("getVersion");
     expect(await waiting.withPort(async (now) => now)).toBe("taken");
     late.close();
+    // Once the other program is gone, the next torrent opens it.
+    const metainfo = Buffer.from(torrent).toString("base64");
+    await waiting.call("addTorrent", metainfo, [], { dir: root });
+    expect(await waiting.withPort(async (now) => now)).toBe("open");
+  });
+
+  test("a torrent just accepted opens the port before a check holds it, and goes on meanwhile", async () => {
+    const { torrent, directory } = await setup({ uploadLimit: 20_000 });
+    const shared = client();
+    mkdirSync(directory, { recursive: true });
+    const metainfo = Buffer.from(torrent).toString("base64");
+    const added = shared.call("addTorrent", metainfo, [], { dir: directory });
+    await Promise.resolve();
+    const site = Promise.withResolvers<void>();
+    const state = await new Promise<string>((resolve) => {
+      void shared.withPort(async (now) => {
+        resolve(now);
+        await site.promise;
+      });
+    });
+    expect(state).toBe("open");
+    // The site has not answered yet, and the torrent can still be paused.
+    expect(await shared.call("remove", String(await added))).toBe(await added);
+    site.resolve();
   });
 
   test("holds a free port for the check from outside, and torrents wait for it", async () => {
@@ -533,8 +557,11 @@ describe("the torrent engine", () => {
       askSite(one, `http://127.0.0.1:${stalls.port}`, 200),
     );
     const failed = Effect.runPromise(Effect.flip(stalled.check));
+    const again = Effect.runPromise(Effect.flip(stalled.check));
     const next = shared.call("getVersion");
+    // Who asks a second time gets the same answer, and does not wait twice.
     expect(await failed).toMatchObject({ _tag: "PortCheckFailed" });
+    expect(await again).toBe(await failed);
     await next;
     expect(await askSite(port, address)).toEqual({ reachable: false });
 

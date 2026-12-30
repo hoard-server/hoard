@@ -12,7 +12,7 @@ import { childEnvironment } from "../engines/aria2.ts";
 import type { GuardProxy, ProxySession } from "../engines/guardProxy.ts";
 import { TORRENT_LIMITS } from "../../domain/Torrent.ts";
 import type { TorrentPort } from "../../domain/TorrentPort.ts";
-import { openPort } from "./peerPort.ts";
+import { type ClosePort, listensOn, openPort } from "./peerPort.ts";
 
 /** Settings of the shared aria2. */
 export interface TorrentClientOptions {
@@ -51,6 +51,9 @@ const CALL_TIMEOUT_MS = 15_000;
 
 /** How long it gets to save its state before it is killed. */
 const STOP_TIMEOUT_MS = 10_000;
+
+/** How long after accepting a torrent aria2 may take to open the peers' port. */
+const LISTEN_TIMEOUT_MS = 2000;
 
 const Answer = Schema.Struct({
   result: Schema.optionalKey(Schema.Json),
@@ -99,8 +102,8 @@ export const makeTorrentClient = (
 ): TorrentClient => {
   let running: Promise<Running> | null = null;
   let closed = false;
-  /** The port was free as aria2 started, so who has it now is aria2. */
-  let foundFree = false;
+  /** When aria2 last accepted a torrent, which it opens the port for a moment later. */
+  let acceptedAt = Number.NEGATIVE_INFINITY;
   /** Settles once nobody holds the port through `withPort`. */
   let held: Promise<unknown> = Promise.resolve();
   /** What is being asked of aria2, which may start a torrent. */
@@ -156,9 +159,6 @@ export const makeTorrentClient = (
 
   const start = async (): Promise<Running> => {
     if (options.dhtFile !== null) mkdirSync(dirname(options.dhtFile), { recursive: true });
-    const close = await openPort(options.port);
-    foundFree = close !== null;
-    close?.();
     const port = freePort();
     const secret = crypto.randomUUID();
     const child = Bun.spawn(
@@ -229,8 +229,34 @@ export const makeTorrentClient = (
     return running;
   };
 
+  const listens = async (): Promise<boolean> => {
+    const now = await running?.catch(() => null);
+    return now != null && listensOn(now.child.pid, options.port);
+  };
+
+  /** What the port is; while it is free, it comes with what lets go of it. */
+  const lookAtPort = async (): Promise<{
+    readonly state: TorrentPort["state"];
+    readonly close: ClosePort | null;
+  }> => {
+    await Promise.allSettled(asking);
+    while (!(await listens())) {
+      if (running === null || Date.now() - acceptedAt > LISTEN_TIMEOUT_MS) {
+        const close = await openPort(options.port);
+        return { state: close === null ? "taken" : "free", close };
+      }
+      await Bun.sleep(50);
+    }
+    return { state: "open", close: null };
+  };
+
   return {
-    call: (method, ...parameters) => unheld(async () => ask(await ensure(), method, parameters)),
+    call: (method, ...parameters) =>
+      unheld(async () => {
+        const answer = await ask(await ensure(), method, parameters);
+        if (method.startsWith("add")) acceptedAt = Date.now();
+        return answer;
+      }),
     proxied: async () => {
       const { session } = await unheld(ensure);
       return {
@@ -241,18 +267,21 @@ export const makeTorrentClient = (
       };
     },
     withPort: (use) => {
-      const turn = held.then(async () => {
-        await Promise.allSettled(asking);
-        const close = await openPort(options.port);
+      const looked = held.then(lookAtPort);
+      const turn = looked.then(async ({ state, close }) => {
         try {
-          return await use(
-            close !== null ? "free" : foundFree && running !== null ? "open" : "taken",
-          );
+          return await use(state);
         } finally {
           close?.();
         }
       });
-      held = turn.catch(() => {});
+      // Only a port held open is in the way of a torrent.
+      held = looked
+        .then(({ close }) => (close === null ? undefined : turn))
+        .then(
+          () => {},
+          () => {},
+        );
       return turn;
     },
     close: async () => {

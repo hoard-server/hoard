@@ -72,7 +72,6 @@ export const portCard = <M>(
           busyLabel: "Checking…",
           icon: "test",
           busy: options.checking,
-          softDisabled: state === "taken",
           onClick: options.onCheck,
           attrs: { "aria-describedby": hintId },
         }),

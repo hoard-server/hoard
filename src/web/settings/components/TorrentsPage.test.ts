@@ -55,18 +55,24 @@ test("the port is checked from the internet only when asked, and each answer is 
   );
 });
 
-test("a port Hoard can't use is not checked, and the way to another one is told", () =>
-  play({ state: "taken", reachable: true }, (server, page) =>
+test("a port Hoard can't use can be checked again, and the way to another one is told", () => {
+  const now: PeerPortState = { state: "taken", reachable: true };
+  return play(now, (server, page) =>
     Effect.gen(function* () {
       yield* page.expect(Locator.text("Hoard can't use it")).toExist();
-      yield* page.expect(check).toHaveAttribute("aria-disabled", "true");
+      // The other program was stopped meanwhile.
+      now.state = "free";
+      yield* page.click(check);
+      yield* eventually(page.expect(Locator.text("Free, opens with the first torrent")).toExist());
+      yield* page.expect(status).toHaveText(/is reached from the internet/);
       yield* page.expect(Locator.text("TORRENT_PORT=52414")).toExist();
       yield* page.click(role("button", { name: "Copy command" }));
       yield* eventually(
         Effect.sync(() => expect(server.state.copied).toEqual(["docker compose up -d"])),
       );
     }),
-  ));
+  );
+});
 
 test("a check without a sign-in asks for one", () =>
   play({ state: "open", reachable: true }, (server, page) =>
