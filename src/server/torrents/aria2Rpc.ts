@@ -21,6 +21,8 @@ export interface TorrentClientOptions {
   readonly dhtFile: string | null;
   /** Seconds between questions to a tracker, for tests; aria2 follows the tracker when left out. */
   readonly trackerIntervalSeconds?: number;
+  /** How long it may take to answer, for tests. */
+  readonly callTimeoutMillis?: number;
 }
 
 /** What aria2 answers can be read as. */
@@ -105,10 +107,16 @@ export const makeTorrentClient = (
           method: `aria2.${method}`,
           params: [`token:${secret}`, ...parameters],
         }),
-        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        signal: AbortSignal.timeout(options.callTimeoutMillis ?? CALL_TIMEOUT_MS),
       });
       body = await response.text();
-    } catch {
+    } catch (error) {
+      // It hangs, and would for everybody who asks next: the next call starts another.
+      if (error instanceof Error && error.name === "TimeoutError") {
+        child.kill("SIGKILL");
+        await child.exited;
+        throw new Aria2Lost("aria2 did not answer");
+      }
       throw new Aria2Lost(child.exitCode === null ? "aria2 does not answer" : "aria2 has stopped");
     }
     const { error, result } = readAnswer(body);
@@ -120,7 +128,6 @@ export const makeTorrentClient = (
     if (options.dhtFile !== null) mkdirSync(dirname(options.dhtFile), { recursive: true });
     const port = freePort();
     const secret = crypto.randomUUID();
-    const session = proxy.open(() => {});
     const child = Bun.spawn(
       [
         options.aria2cPath,
@@ -158,6 +165,7 @@ export const makeTorrentClient = (
         detached: true,
       },
     );
+    const session = proxy.open(() => {});
     const started: Running = { child, port, secret, session };
     const until = Date.now() + START_TIMEOUT_MS;
     while (child.exitCode === null && child.signalCode === null && Date.now() < until) {
@@ -181,7 +189,9 @@ export const makeTorrentClient = (
     if (closed) return Promise.reject(new Aria2Lost("Hoard is stopping"));
     running ??= start().catch((error: Error) => {
       running = null;
-      throw error;
+      if (error instanceof Aria2Lost) throw error;
+      // Such as a program that is not there.
+      throw new Aria2Lost("aria2 could not be started for torrents");
     });
     return running;
   };

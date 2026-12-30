@@ -81,14 +81,16 @@ export const checkPublishedFile = (
 };
 
 /**
- * Deletes these files of a torrent's folder, and the folders that are empty
- * then. What somebody else put in there stays, and links are not followed.
+ * Deletes these files of a torrent's folder, and those of its folders that are
+ * empty then. What somebody else put in there stays, and links are not followed.
  */
-const deleteContents = (folder: string, contents: ReadonlySet<string>, inside = ""): void => {
+const deleteContents = (folder: string, contents: ReadonlyArray<string>, inside = ""): void => {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
-    if (entry.isDirectory()) deleteContents(path, contents, `${inside}${entry.name}/`);
-    else if (contents.has(inside + entry.name)) unlinkSync(path);
+    if (entry.isDirectory()) {
+      const within = `${inside}${entry.name}/`;
+      if (contents.some((file) => file.startsWith(within))) deleteContents(path, contents, within);
+    } else if (contents.includes(inside + entry.name)) unlinkSync(path);
   }
   if (readdirSync(folder).length === 0) rmdirSync(folder);
 };
@@ -105,7 +107,7 @@ export const deletePublishedFile = (directory: string, file: StoredFile): FileDe
   // Gone between the check and now: someone else deleted it first.
   const unlinked = unlessGone(() => {
     if (lstatSync(check.path).isDirectory()) {
-      deleteContents(check.path, new Set(file.contents ?? []));
+      deleteContents(check.path, file.contents ?? []);
     } else unlinkSync(check.path);
     return true;
   });

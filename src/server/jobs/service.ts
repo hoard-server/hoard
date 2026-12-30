@@ -672,6 +672,8 @@ export const jobCoreLayer = (
             Effect.gen(function* () {
               if (slot === undefined || slot.waiting === waiting) return;
               slot.waiting = waiting;
+              // First, as storing it may fail: the queue counts the slot, not what is stored.
+              yield* Queue.offer(wake, undefined);
               yield* save(id, waiting ? { speedBps: 0 } : {});
               yield* say(
                 id,
@@ -680,7 +682,6 @@ export const jobCoreLayer = (
                   ? "Nothing arrives; waiting for peers, and letting other downloads go first"
                   : "Peers are sending again",
               );
-              yield* Queue.offer(wake, undefined);
             }).pipe(
               Effect.catchDefect((defect) =>
                 Effect.logWarning(`Job ${id}: its wait was not stored (${defectKind(defect)})`),

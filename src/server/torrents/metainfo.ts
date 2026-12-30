@@ -39,6 +39,7 @@ const distinct = (files: ReadonlyArray<TorrentFile>): ReadonlyArray<TorrentFile>
 /** The files of a torrent of many. Filler between them, which some programs add, is left out. */
 const listedFiles = (list: ReadonlyArray<Bencode>): ReadonlyArray<TorrentFile> => {
   if (list.length > TORRENT_LIMITS.files) throw new BadTorrent("The torrent has too many files");
+  let total = 0;
   return list.flatMap((entry, at) => {
     if (!isDictionary(entry)) throw new BadTorrent("The torrent's list of files is damaged");
     const { entries } = entry;
@@ -52,6 +53,8 @@ const listedFiles = (list: ReadonlyArray<Bencode>): ReadonlyArray<TorrentFile> =
     ) {
       throw new BadTorrent("The torrent's list of files is damaged");
     }
+    total += sizeBytes;
+    if (!isSize(total)) throw new BadTorrent("The torrent's list of files is damaged");
     if (textOf(entry, "attr")?.includes("p")) return [];
     const path = parts
       .map((part: Bencode) => {
@@ -81,12 +84,18 @@ export const readTorrent = (bytes: Uint8Array): TorrentInfo => {
   const info = isDictionary(root) ? root.entries.get("info") : undefined;
   const raw = isDictionary(root) ? root.raw.get("info") : undefined;
   if (!isDictionary(info) || raw === undefined) throw new BadTorrent("This is not a torrent file");
-  if (!(info.entries.get("pieces") instanceof Uint8Array)) {
+  const pieces = info.entries.get("pieces");
+  if (!(pieces instanceof Uint8Array)) {
     throw new BadTorrent(
       info.entries.has("file tree")
         ? "This torrent is of the newer kind (v2) only, which aria2 cannot download"
         : "This is not a torrent file",
     );
+  }
+  const pieceLength = info.entries.get("piece length");
+  // A piece's hash is 20 bytes.
+  if (!isSize(pieceLength) || pieceLength === 0 || pieces.length % 20 !== 0) {
+    throw new BadTorrent("The torrent file is damaged");
   }
   const infoHash = new Bun.CryptoHasher("sha1").update(raw).digest("hex");
   const name = safePart(textOf(info, "name") ?? "");

@@ -106,6 +106,9 @@ export const fakeTorrents = (
       Effect.gen(function* () {
         const { infoHash, name, link, info } = yield* identify(source);
         yield* refuseSame(infoHash);
+        if (info === null && wanted !== null) {
+          return yield* new TorrentRefused({ reason: "The list of files is not known yet" });
+        }
         const chosen = info && (yield* reading(() => checkedChoice(info, wanted)));
         const files = info && chosenFiles(info, chosen);
         const job: Job = {

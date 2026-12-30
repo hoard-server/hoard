@@ -101,6 +101,13 @@ describe("a torrent file", () => {
       withInfo({ files: [{ length: -1, path: ["a"] }] }),
       withInfo({ files: [{ length: 1, path: [] }] }),
       withInfo({ files: [] }),
+      withInfo({ length: 1, "piece length": 0 }),
+      withInfo({ length: 1, "piece length": "x" }),
+      withInfo({ length: 1, pieces: new Uint8Array(21) }),
+      // Each is a size, but not what they are together.
+      withInfo({
+        files: ["a", "b"].map((name) => ({ length: Number.MAX_SAFE_INTEGER, path: [name] })),
+      }),
     ];
     for (const bytes of wrong) expect(() => readTorrent(bytes)).toThrow(BadTorrent);
     expect(() =>

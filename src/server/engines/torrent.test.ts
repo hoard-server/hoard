@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,9 +15,10 @@ import { Effect, Exit, Fiber, Stream } from "effect";
 
 import { HostGuard, hostGuardLayer } from "../jobs/hostGuard.ts";
 import type { EngineProgress, EngineRequest } from "../ports/DownloadEngine.ts";
-import { makeTorrentClient, type TorrentClient } from "../torrents/aria2Rpc.ts";
+import { Aria2Lost, makeTorrentClient, type TorrentClient } from "../torrents/aria2Rpc.ts";
 import { readMagnet, readTorrent } from "../torrents/metainfo.ts";
 import {
+  bencode,
   freePort,
   madeFiles,
   type MadeFile,
@@ -64,9 +65,9 @@ afterAll(async () => {
 });
 
 /** A client of the shared aria2, closed after the test. */
-const client = (): TorrentClient => {
+const client = (extra: { readonly callTimeoutMillis?: number } = {}): TorrentClient => {
   const made = makeTorrentClient(
-    { aria2cPath: ARIA2C, port: freePort(), dhtFile: null, trackerIntervalSeconds: 1 },
+    { aria2cPath: ARIA2C, port: freePort(), dhtFile: null, trackerIntervalSeconds: 1, ...extra },
     proxy,
   );
   closing.push(() => made.close());
@@ -118,6 +119,20 @@ const setup = async (
 /** Whether a file holds exactly these bytes. */
 const holds = (path: string, bytes: Uint8Array) => readFileSync(path).equals(bytes);
 const silent = () => {};
+
+/** The processes of the shared aria2s this test runs, each with its command line. */
+const sharedProcesses = () =>
+  readdirSync("/proc").flatMap((pid) => {
+    try {
+      const line = readFileSync(`/proc/${pid}/cmdline`, "utf8");
+      const mine =
+        line.includes("--conf-path=/dev/stdin") &&
+        line.includes(`--stop-with-process=${process.pid}\0`);
+      return mine ? [{ pid: Number(pid), line }] : [];
+    } catch {
+      return [];
+    }
+  });
 
 describe("the torrent engine", () => {
   test("downloads a torrent through its tracker and saves it as a folder", async () => {
@@ -260,15 +275,113 @@ describe("the torrent engine", () => {
   test("keeps its secret off the command line", async () => {
     const shared = client();
     await shared.call("getVersion");
-    const mine = readdirSync("/proc").flatMap((pid) => {
-      try {
-        const line = readFileSync(`/proc/${pid}/cmdline`, "utf8");
-        return line.split("\0").includes("--conf-path=/dev/stdin") ? [line] : [];
-      } catch {
-        return [];
-      }
-    });
+    const mine = sharedProcesses();
     expect(mine.length).toBeGreaterThan(0);
-    for (const line of mine) expect(line).not.toContain("rpc-secret");
+    for (const { line } of mine) expect(line).not.toContain("rpc-secret");
+  });
+
+  test("replaces an aria2 that hangs", async () => {
+    const shared = client({ callTimeoutMillis: 1000 });
+    await shared.call("getVersion");
+    const [hung] = sharedProcesses();
+    process.kill(hung!.pid, "SIGSTOP");
+    await expect(shared.call("getVersion")).rejects.toBeInstanceOf(Aria2Lost);
+    expect(await shared.call("getVersion")).toMatchObject({ version: expect.any(String) });
+    expect(sharedProcesses().map(({ pid }) => pid)).not.toContain(hung!.pid);
+  });
+
+  test("says so when aria2 cannot be started, and leaves no way through the proxy", async () => {
+    let open = 0;
+    const counting: GuardProxy = {
+      ...proxy,
+      open: (...given) => {
+        open += 1;
+        const session = proxy.open(...given);
+        return {
+          ...session,
+          close: () => {
+            open -= 1;
+            session.close();
+          },
+        };
+      },
+    };
+    const missing = join(root, "no-aria2c");
+    const shared = makeTorrentClient({ aria2cPath: missing, port: 1, dhtFile: null }, counting);
+    await expect(shared.call("getVersion")).rejects.toBeInstanceOf(Aria2Lost);
+    expect(open).toBe(0);
+  });
+
+  test("keeps what arrived when that cannot be noted", async () => {
+    const { directory, request } = await setup();
+    const engine = makeTorrentEngine(client());
+    // A folder is in the note's way.
+    const note = join(directory, ".hoard/finished/job-1");
+    mkdirSync(note, { recursive: true });
+    await Effect.runPromise(engine.download(request(), silent).pipe(Stream.runDrain));
+    expect(await Effect.runPromise(engine.completed(request()))).toBe(true);
+    rmSync(note, { recursive: true });
+    await Effect.runPromise(engine.publish(request(), () => ""));
+    expect(holds(join(directory, "Pack/a.bin"), FILES[0]!.bytes)).toBe(true);
+  });
+
+  test("asks no tracker or web address inside the network, also not when sent there", async () => {
+    let inside = 0;
+    const internal = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => {
+        inside += 1;
+        return new Response("inside");
+      },
+    });
+    let redirected = 0;
+    const redirecting = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => {
+        redirected += 1;
+        return Response.redirect(`http://127.0.0.1:${internal.port}/secret`);
+      },
+    });
+    closing.push(
+      () => internal.stop(true),
+      () => redirecting.stop(true),
+    );
+    const direct = `http://127.0.0.1:${internal.port}`;
+    const allowed = `http://tracker.test:${redirecting.port}`;
+    const engine = makeTorrentEngine(client());
+    const attempt = async (address: string, at: number) => {
+      const plain = Buffer.from(makeTorrent(`Pack ${at}`, FILES, `${address}/announce`));
+      // Its last key, before the end of the dictionary.
+      const metainfo = Buffer.concat([
+        plain.subarray(0, -1),
+        bencode("url-list"),
+        bencode(`${address}/seed/`),
+        Buffer.from("e"),
+      ]);
+      const request: EngineRequest = {
+        jobId: `job-${at}`,
+        url: "magnet:?xt=urn:btih:0",
+        engine: "torrent",
+        media: null,
+        directory: mkdtempSync(join(root, "t-")),
+        fileName: null,
+        referer: null,
+        userAgent: null,
+        cookies: [],
+        speedLimit: null,
+        torrent: { metainfo, chosen: null },
+      };
+      await Effect.runPromise(
+        engine
+          .download(request, silent)
+          .pipe(Stream.runDrain, Effect.timeoutOption("4 seconds"), Effect.exit),
+      );
+    };
+    await Promise.all([direct, allowed].map(attempt));
+    // Both were tried: the tracker and the web address.
+    expect(redirected).toBeGreaterThanOrEqual(2);
+    expect(inside).toBe(0);
   });
 });

@@ -241,10 +241,12 @@ describe("a torrent's folder", () => {
   test("keeps what is not the torrent's, and follows no link", () => {
     const { downloads, folder, file, outside, secret } = pack();
     writeFileSync(join(folder, "sub/notes.txt"), "mine");
+    mkdirSync(join(folder, "my own/empty"), { recursive: true });
     symlinkSync(outside, join(folder, "link"));
     const contents = [...file.contents, "link/secret.txt"];
     expect(deletePublishedFile(downloads, { ...file, contents })).toEqual({ kind: "deleted" });
-    expect(readdirSync(folder).toSorted()).toEqual(["link", "sub"]);
+    expect(readdirSync(folder).toSorted()).toEqual(["link", "my own", "sub"]);
+    expect(existsSync(join(folder, "my own/empty"))).toBe(true);
     expect(readdirSync(join(folder, "sub"))).toEqual(["notes.txt"]);
     expect(existsSync(secret)).toBe(true);
   });

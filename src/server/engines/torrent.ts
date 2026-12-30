@@ -209,8 +209,23 @@ const nameFiles = (staging: string, info: TorrentInfo, files: ReadonlyArray<Torr
 export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Service"] => {
   /** What has arrived of each job that runs. */
   const live = new Map<string, Arrived>();
+  /** Finished transfers whose note could not be written; forgotten on restart. */
+  const unnoted = new Set<string>();
 
   const stagingOf = ({ directory, jobId }: EngineRequest) => stagingDirectory(directory, jobId);
+
+  /** A failed note must not fail the transfer, which would delete the bytes. */
+  const noteComplete = (request: EngineRequest) => {
+    try {
+      markComplete(stagingOf(request));
+    } catch {
+      unnoted.add(request.jobId);
+      console.warn(`Could not note that job ${request.jobId} has downloaded`);
+    }
+  };
+
+  const hasAll = (request: EngineRequest): boolean =>
+    unnoted.has(request.jobId) || isComplete(stagingOf(request));
 
   /** What a job takes of its torrent, or why it cannot. */
   const planOf = ({ torrent }: EngineRequest) => {
@@ -254,7 +269,7 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
       while (true) {
         const status = yield* statusOf(client, gid);
         if (status.status === "complete") {
-          markComplete(stagingOf(request));
+          noteComplete(request);
           return;
         }
         if (status.status === "error") return yield* new EngineError({ reason: failureOf(status) });
@@ -316,7 +331,7 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
 
   return {
     download,
-    completed: (request) => Effect.sync(() => isComplete(stagingOf(request))),
+    completed: (request) => Effect.sync(() => hasAll(request)),
     publish: (request, folderFor) =>
       Effect.try({
         try: () => {
@@ -337,16 +352,19 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
     arrived: (request) =>
       Effect.sync(() => {
         const { info, files, metainfo } = planOf(request);
-        const staging = stagingOf(request);
-        if (isComplete(staging)) {
+        if (hasAll(request)) {
           const here = new Set(files.map(({ index }) => index));
           return info.files.map(({ index, sizeBytes }) => (here.has(index) ? sizeBytes : 0));
         }
-        const arrived = live.get(request.jobId) ?? writtenDown(staging);
+        const arrived = live.get(request.jobId) ?? writtenDown(stagingOf(request));
         return arrived === null
           ? info.files.map(() => 0)
           : bytesOf(arrived, readLayout(metainfo).files);
       }),
-    discard: (request) => Effect.sync(() => removeJobFiles(stagingOf(request))),
+    discard: (request) =>
+      Effect.sync(() => {
+        unnoted.delete(request.jobId);
+        removeJobFiles(stagingOf(request));
+      }),
   };
 };

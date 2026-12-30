@@ -226,6 +226,17 @@ describe("the queue", () => {
     expect((await get(third.id)).state).toBe("queued");
   });
 
+  test("the place goes to another job also when the wait could not be stored", async () => {
+    const { add, addFile, engine, repository } = setup({ concurrency: 1, patience: 300 });
+    const torrent = await add(PACK);
+    await eventually(() => engine.running.has(torrent.id));
+    const file = await addFile("a.bin");
+    await Bun.sleep(50);
+    repository.faults.updates = 1;
+    await eventually(() => engine.running.has(file.id));
+    expect(repository.faults.updates).toBe(0);
+  });
+
   test("a torrent that is slow but never still keeps its place", async () => {
     const { add, addFile, engine, get, arrives } = setup({ concurrency: 1, patience: 300 });
     const torrent = await add(PACK);
