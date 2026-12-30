@@ -11,7 +11,7 @@ import { runCommand } from "./cli/index.ts";
 import { readPassword } from "./cli/password.ts";
 import { checkHealth, entryOf, handleStopSignals, USAGE } from "./cli/standalone.ts";
 import { storageLayer } from "./db/index.ts";
-import { jobsLayer } from "./jobs/index.ts";
+import { jobsLayer, TORRENT_PORT } from "./jobs/index.ts";
 import { ytdlpFromToolPaths } from "./engines/ytdlp.ts";
 import { Admins } from "./ports/Admins.ts";
 import { Plugins } from "./ports/Plugins.ts";
@@ -80,6 +80,10 @@ const main = async (args: ReadonlyArray<string>): Promise<void> => {
         // Asked at every spawn, so an update or the EJS choice on the Tools page needs no
         // restart. The cache is shared by all jobs, beside the database, so it outlives images.
         ytdlp: ytdlpFromToolPaths(paths, join(dataDir, "cache", "yt-dlp")),
+        torrents: {
+          port: envConfig.torrentPort(TORRENT_PORT),
+          dhtFile: join(dataDir, "cache", "aria2", "dht.dat"),
+        },
         allowedHosts: envConfig.ALLOWED_HOSTS,
         claimPlugin: claim,
         recordPluginRun: record,

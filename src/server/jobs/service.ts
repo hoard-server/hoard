@@ -45,21 +45,40 @@ import {
   type EngineRequest,
   type Note,
   type PublishedFile,
+  type TorrentRequest,
 } from "../ports/DownloadEngine.ts";
+import { Metainfos } from "../ports/Metainfos.ts";
 import { Categories } from "../ports/Categories.ts";
 import {
   type JobPatch,
   type JobRecord,
   JobRepository,
   type ListedJob,
+  type StoredTorrent,
 } from "../ports/JobRepository.ts";
-import { Jobs } from "../ports/Jobs.ts";
+import { Jobs, type TorrentSource } from "../ports/Jobs.ts";
 import { PageLookup } from "../ports/PageLookup.ts";
 import { Settings } from "../ports/Settings.ts";
 import { type CookiesUnreadable, makeCookieCipher } from "./cookieCipher.ts";
 import { sanitizeFileName } from "./fileName.ts";
 import { HostGuard } from "./hostGuard.ts";
-import { checkPublishedFile, deletePublishedFile, movePublishedFile } from "./publishedFile.ts";
+import {
+  checkPublishedFile,
+  deletePublishedFile,
+  movePublishedFile,
+  type StoredFile,
+} from "./publishedFile.ts";
+import {
+  chosenFiles,
+  mainFileName,
+  sizeOf,
+  TORRENT_LIMITS,
+  TorrentExists,
+  TorrentRefused,
+  TorrentSilent,
+} from "../../domain/Torrent.ts";
+import { checkedChoice } from "../torrents/choice.ts";
+import { BadTorrent, magnetLink, readMagnet, readTorrent } from "../torrents/metainfo.ts";
 import { lastPlace, placesAfterMove, queueOf } from "../../domain/queue.ts";
 import { checkAddress, originHeaders, originOnly } from "./requestChecks.ts";
 import { NO_SPEED, SpeedHistory, SpeedSampler } from "./speedHistory.ts";
@@ -74,6 +93,10 @@ export interface JobCoreOptions {
   readonly storageRetryMillis?: number;
   /** How often a running download's speed is stored. */
   readonly speedStoreMillis?: number;
+  /** How long a torrent keeps its place in the queue while nothing arrives. */
+  readonly peersWaitMillis?: number;
+  /** How long a look at a magnet link waits for its list of files. */
+  readonly inspectMillis?: number;
 }
 
 /** A host that did not resolve may resolve later, so starting retries it. */
@@ -90,6 +113,11 @@ class PublishFailed extends Schema.TaggedError<PublishFailed>()("PublishFailed",
   reason: Schema.String,
 }) {}
 
+/** No more jobs can be added for now. */
+class QueueFull extends Schema.TaggedError<QueueFull>()("QueueFull", {
+  reason: Schema.String,
+}) {}
+
 /** A job whose engine is known: every job but an `auto` one that has not been looked up yet. */
 type Settled<R extends JobRecord | ListedJob> = R & { readonly engine: Engine };
 
@@ -100,9 +128,31 @@ const nameHint = ({ fileName, url }: Pick<Job, "fileName" | "url">): string | nu
 const isSettled = <R extends JobRecord | ListedJob>(record: R): record is Settled<R> =>
   record.engine !== "auto";
 
-/** A job that holds a download slot. */
+/** The state a job is in as it starts: what is not known yet has to be looked up before its transfer. */
+const startState = ({ engine, sizeBytes }: JobRecord | ListedJob): JobState => {
+  if (engine === "aria2") return "downloading";
+  // A torrent's size is known once its list of files is.
+  return engine === "torrent" && sizeBytes !== null ? "downloading" : "resolving";
+};
+
+/** Runs what reads a torrent; what is wrong with it is safe to show. */
+const readingTorrent = <A>(read: () => A): Effect.Effect<A, TorrentRefused> =>
+  Effect.suspend(() => {
+    try {
+      return Effect.succeed(read());
+    } catch (error) {
+      if (error instanceof BadTorrent) {
+        return Effect.fail(new TorrentRefused({ reason: error.message }));
+      }
+      throw error;
+    }
+  });
+
+/** A running job. */
 interface Slot {
   fiber?: Fiber.Fiber<void>;
+  /** A torrent nobody sends anything: it goes on, but its place in the queue is free. */
+  waiting: boolean;
 }
 
 /** What watchers hear: a job as it was just saved, or that it was removed. */
@@ -115,7 +165,7 @@ type Saved = Extract<Change, { readonly _tag: "Saved" }>;
 const saved = (job: Job): Change => ({ _tag: "Saved", job });
 
 /** The fields clients may see. Listed one by one so nothing else slips out. */
-const toJob = (record: JobRecord | ListedJob): Job => ({
+const publicJob = (record: JobRecord | ListedJob, waitingForPeers: boolean): Job => ({
   id: record.id,
   url: record.url,
   engine: record.engine,
@@ -131,6 +181,7 @@ const toJob = (record: JobRecord | ListedJob): Job => ({
   ...(record.pieces === null || record.state === "done" || record.state === "failed"
     ? {}
     : { pieces: record.pieces }),
+  ...(waitingForPeers && isRunning(record.state) ? { waitingForPeers } : {}),
   error: record.error,
   createdAt: record.createdAt,
   finishedAt: record.finishedAt,
@@ -199,7 +250,7 @@ export const jobCoreLayer = (
 ): Layer.Layer<
   Jobs,
   never,
-  JobRepository | DownloadEngine | HostGuard | Settings | PageLookup | Categories
+  JobRepository | DownloadEngine | HostGuard | Settings | PageLookup | Categories | Metainfos
 > =>
   Layer.effect(
     Jobs,
@@ -210,6 +261,7 @@ export const jobCoreLayer = (
       const settings = yield* Settings;
       const categories = yield* Categories;
       const lookup = yield* PageLookup;
+      const metainfos = yield* Metainfos;
       const scope = yield* Effect.scope;
       const cipher = yield* makeCookieCipher(options.secret);
       /** Serializes state changes. A running job never takes it. */
@@ -229,6 +281,9 @@ export const jobCoreLayer = (
       const downloadDir = resolve(options.downloadDir);
 
       mkdirSync(downloadDir, { recursive: true });
+
+      const toJob = (record: JobRecord | ListedJob): Job =>
+        publicJob(record, active.get(record.id)?.waiting === true);
 
       const find = (id: string): Effect.Effect<JobRecord, JobNotFound> =>
         repository.find(id).pipe(
@@ -291,7 +346,11 @@ export const jobCoreLayer = (
             sample: (progress: EngineProgress) =>
               Effect.gen(function* () {
                 const at = yield* Clock.currentTimeMillis;
-                sampler.sample(at, progress);
+                // A wait for peers is no time of downloading.
+                sampler.sample(
+                  at,
+                  active.get(id)?.waiting === true ? { ...progress, phase: "resolving" } : progress,
+                );
                 if (at - storedAt < (options.speedStoreMillis ?? 10_000)) return;
                 storedAt = at;
                 yield* storeSpeed(id, history);
@@ -329,6 +388,7 @@ export const jobCoreLayer = (
         record: Settled<JobRecord | ListedJob>,
         cookies: ReadonlyArray<Cookie>,
         speedLimit: number | null = null,
+        torrent?: TorrentRequest,
       ): EngineRequest => ({
         jobId: record.id,
         url: record.url,
@@ -341,7 +401,59 @@ export const jobCoreLayer = (
         ...originHeaders(record.origin),
         cookies,
         speedLimit,
+        ...(torrent === undefined ? {} : { torrent }),
       });
+
+      /** What is stored of a job's torrent; `null` for a job of another kind. */
+      const storedTorrent = (id: string) => Effect.map(repository.torrent(id), Option.getOrNull);
+
+      /** A torrent whose list of files is known; `null` for any other job. */
+      const knownTorrent = ({ id, engine: kind }: Pick<JobRecord, "id" | "engine">) =>
+        Effect.gen(function* () {
+          const stored = kind === "torrent" ? yield* storedTorrent(id) : null;
+          if (stored === null || stored.metainfo === null) return null;
+          const info = readTorrent(stored.metainfo);
+          return {
+            info,
+            request: { metainfo: stored.metainfo, chosen: stored.chosen },
+            files: chosenFiles(info, stored.chosen),
+          };
+        });
+
+      /** Where a finished job's file is, and what is in it when it is a torrent's folder. */
+      const storedFile = (record: JobRecord): Effect.Effect<StoredFile> =>
+        Effect.map(knownTorrent(record), (torrent) =>
+          torrent?.info.folder === true
+            ? { ...record, contents: torrent.files.map(({ path }) => path) }
+            : record,
+        );
+
+      /** The bytes of a finished download that is a torrent file. */
+      const downloadedTorrentFile = (
+        id: string,
+      ): Effect.Effect<Uint8Array, JobNotFound | InvalidJobState | TorrentRefused> =>
+        Effect.gen(function* () {
+          const record = yield* find(id);
+          if (record.state !== "done")
+            return yield* new InvalidJobState({ id, state: record.state });
+          const stored = yield* storedFile(record);
+          const unread = new TorrentRefused({ reason: "The file could not be read" });
+          const check = yield* Effect.try({
+            try: () => checkPublishedFile(downloadDir, stored),
+            catch: () => unread,
+          });
+          if (check.kind === "missing") {
+            return yield* new TorrentRefused({ reason: "The file is no longer there" });
+          }
+          if (check.kind === "refused") return yield* new TorrentRefused({ reason: check.reason });
+          const file = Bun.file(check.path);
+          if (file.size > TORRENT_LIMITS.metainfoBytes) {
+            return yield* new TorrentRefused({
+              reason: "The file is too large for a torrent file",
+            });
+          }
+          return yield* Effect.tryPromise({ try: () => file.bytes(), catch: () => unread });
+        });
 
       /**
        * The settings last read, used when storage cannot be read right now. Read
@@ -471,10 +583,176 @@ export const jobCoreLayer = (
             ),
           );
 
+      /**
+       * Runs a job's engine and stores how far it is.
+       *
+       * @param options.torrent - What a torrent job takes.
+       * @param options.sortBy - The name that says its category, when it is not the one the engine finds.
+       * @param options.onProgress - Told of each snapshot before it is stored.
+       */
+      const fetchFiles = (
+        settled: Settled<JobRecord>,
+        cookies: ReadonlyArray<Cookie>,
+        options: {
+          readonly torrent?: TorrentRequest;
+          readonly sortBy?: string | null;
+          readonly onProgress?: (progress: EngineProgress) => Effect.Effect<void>;
+        } = {},
+      ) =>
+        Effect.gen(function* () {
+          const { downloadSpeedLimit: speedLimit } = yield* currentSettings;
+          // The name its category was last told from: the engine may find a better one.
+          let sortedBy: string | null = null;
+          let phase: EnginePhase = "resolving";
+          /** Logs a new part of the work, and the name the engine found. */
+          const logProgress = (progress: EngineProgress) =>
+            Effect.gen(function* () {
+              const { fileName, phase: next } = progress;
+              if (fileName !== null && fileName !== (sortedBy ?? settled.fileName)) {
+                yield* say(settled.id, "info", `Named ${fileName}`);
+              }
+              if (next === undefined || next === phase) return;
+              phase = next;
+              const text = PHASE_ENTRY[next];
+              if (text !== null) yield* say(settled.id, "info", text);
+            });
+          /** The category, when a snapshot names the file anew. Asked afresh: one may be chosen meanwhile. */
+          const recategorized = ({ fileName }: EngineProgress) =>
+            Effect.gen(function* () {
+              if (fileName === null || fileName === sortedBy) return {};
+              return {
+                category: yield* categoryFor(
+                  yield* Effect.orDie(find(settled.id)),
+                  options.sortBy ?? fileName,
+                ),
+              };
+            });
+          const note: Note = (level, text) => runSync(say(settled.id, level, text));
+          const speed = yield* followSpeed(settled.id);
+          yield* engine
+            .download(engineRequest(settled, cookies, speedLimit, options.torrent), note)
+            .pipe(
+              Stream.tap((progress) => options.onProgress?.(progress) ?? Effect.void),
+              Stream.tap(speed.sample),
+              Stream.runForEach((progress) =>
+                // A snapshot is only for display. If storage refuses it, the bytes
+                // are safe and the next snapshot replaces it, so the download goes on.
+                recategorized(progress).pipe(
+                  Effect.flatMap((sorted) =>
+                    save(settled.id, { ...progressPatch(progress), ...sorted }),
+                  ),
+                  Effect.tap(() => logProgress(progress)),
+                  // Only once it is stored, so the next snapshot tries a refused one again.
+                  Effect.tap(() => Effect.sync(() => (sortedBy = progress.fileName ?? sortedBy))),
+                  Effect.catchDefect(() =>
+                    Effect.logWarning(`Job ${settled.id}: a progress update was not stored`),
+                  ),
+                ),
+              ),
+              Effect.ensuring(speed.end),
+              // Kept like a refused publish: paused, with its files and cookies.
+              Effect.catchTag("ResumableFailure", ({ reason }) =>
+                Effect.fail(new PublishFailed({ reason })),
+              ),
+            );
+        });
+
+      /**
+       * Watches whether anything arrives for a torrent. After a while without,
+       * its place in the queue goes to another job; when something comes again it
+       * counts again, and nothing is stopped for it.
+       */
+      const watchPeers = (id: string) =>
+        Effect.gen(function* () {
+          const slot = active.get(id);
+          const patience = options.peersWaitMillis ?? 60_000;
+          let arrivedAt = yield* Clock.currentTimeMillis;
+          let doneBytes = 0;
+          const setWaiting = (waiting: boolean) =>
+            Effect.gen(function* () {
+              if (slot === undefined || slot.waiting === waiting) return;
+              slot.waiting = waiting;
+              yield* save(id, waiting ? { speedBps: 0 } : {});
+              yield* say(
+                id,
+                "info",
+                waiting
+                  ? "Nothing arrives; waiting for peers, and letting other downloads go first"
+                  : "Peers are sending again",
+              );
+              yield* Queue.offer(wake, undefined);
+            }).pipe(
+              Effect.catchDefect((defect) =>
+                Effect.logWarning(`Job ${id}: its wait was not stored (${defectKind(defect)})`),
+              ),
+            );
+          return {
+            onProgress: (progress: EngineProgress) =>
+              Effect.gen(function* () {
+                const arrives = progress.speedBps > 0 || progress.doneBytes > doneBytes;
+                doneBytes = progress.doneBytes;
+                if (!arrives) return;
+                arrivedAt = yield* Clock.currentTimeMillis;
+                yield* setWaiting(false);
+              }),
+            watch: Effect.gen(function* () {
+              const now = yield* Clock.currentTimeMillis;
+              if (now - arrivedAt >= patience) yield* setWaiting(true);
+              yield* Effect.sleep(patience / 60);
+            }).pipe(Effect.forever),
+          };
+        });
+
+      /** Finds the list of files of a job that was added by a magnet link, and stores it. */
+      const findMetainfo = (record: Settled<JobRecord>) =>
+        Effect.gen(function* () {
+          yield* say(record.id, "info", "Asking peers for the list of files");
+          const metainfo = yield* metainfos.fetch(record.url, downloadDir).pipe(
+            // aria2 may have to start again, or still be asking for a look at the same link.
+            Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 15 }),
+            Effect.mapError(({ reason }) => new PublishFailed({ reason })),
+          );
+          const info = yield* readingTorrent(() => readTorrent(metainfo)).pipe(
+            Effect.mapError(({ reason }) => new EngineError({ reason })),
+          );
+          yield* repository.updateTorrent(record.id, { metainfo });
+          yield* say(record.id, "info", `Found the list of files: ${info.files.length}`);
+          const now = yield* Effect.orDie(find(record.id));
+          const saved = yield* save(record.id, {
+            state: "downloading",
+            fileName: info.name,
+            sizeBytes: sizeOf(info.files),
+            category: yield* categoryFor(now, mainFileName(info.files)),
+          });
+          return { ...saved, engine: record.engine } satisfies Settled<JobRecord>;
+        });
+
+      /** Transfers a torrent. Its peers are met without the rule for hosts, which is for addresses. */
+      const transferTorrent = (record: Settled<JobRecord>) =>
+        Effect.gen(function* () {
+          const peers = yield* watchPeers(record.id);
+          const work = Effect.gen(function* () {
+            const stored = yield* storedTorrent(record.id);
+            const settled =
+              stored !== null && stored.metainfo === null ? yield* findMetainfo(record) : record;
+            const torrent = yield* knownTorrent(settled);
+            if (torrent === null) return yield* new EngineError({ reason: "Its torrent is gone" });
+            yield* fetchFiles(settled, [], {
+              torrent: torrent.request,
+              sortBy: mainFileName(torrent.files),
+              onProgress: peers.onProgress,
+            });
+            return settled;
+          });
+          return yield* Effect.raceFirst(work, peers.watch);
+        });
+
       /** Transfers a job, and tells `onSettled` the engine of an `auto` one once it has one. */
       const transfer = (record: JobRecord, onSettled: (settled: Settled<JobRecord>) => void) =>
         Effect.gen(function* () {
           if (isSettled(record) && (yield* isComplete(record))) return record;
+          if (isSettled(record) && record.engine === "torrent")
+            return yield* transferTorrent(record);
           yield* checkHost(record.url).pipe(
             Effect.retry({
               schedule: Schedule.exponential(options.resolveRetryMillis ?? 1000),
@@ -489,55 +767,7 @@ export const jobCoreLayer = (
             settled = yield* settleEngine(record, cookies);
             onSettled(settled);
           }
-          const { downloadSpeedLimit: speedLimit } = yield* currentSettings;
-          // The name its category was last told from: the engine may find a better one.
-          let sortedBy: string | null = null;
-          let phase: EnginePhase = "resolving";
-          /** Logs a new part of the work, and the name the engine found. */
-          const logProgress = (progress: EngineProgress) =>
-            Effect.gen(function* () {
-              const { fileName, phase: next } = progress;
-              if (fileName !== null && fileName !== (sortedBy ?? settled.fileName)) {
-                yield* say(record.id, "info", `Named ${fileName}`);
-              }
-              if (next === undefined || next === phase) return;
-              phase = next;
-              const text = PHASE_ENTRY[next];
-              if (text !== null) yield* say(record.id, "info", text);
-            });
-          /** The category, when a snapshot names the file anew. Asked afresh: one may be chosen meanwhile. */
-          const recategorized = ({ fileName }: EngineProgress) =>
-            Effect.gen(function* () {
-              if (fileName === null || fileName === sortedBy) return {};
-              return {
-                category: yield* categoryFor(yield* Effect.orDie(find(record.id)), fileName),
-              };
-            });
-          const note: Note = (level, text) => runSync(say(record.id, level, text));
-          const speed = yield* followSpeed(record.id);
-          yield* engine.download(engineRequest(settled, cookies, speedLimit), note).pipe(
-            Stream.tap(speed.sample),
-            Stream.runForEach((progress) =>
-              // A snapshot is only for display. If storage refuses it, the bytes
-              // are safe and the next snapshot replaces it, so the download goes on.
-              recategorized(progress).pipe(
-                Effect.flatMap((sorted) =>
-                  save(record.id, { ...progressPatch(progress), ...sorted }),
-                ),
-                Effect.tap(() => logProgress(progress)),
-                // Only once it is stored, so the next snapshot tries a refused one again.
-                Effect.tap(() => Effect.sync(() => (sortedBy = progress.fileName ?? sortedBy))),
-                Effect.catchDefect(() =>
-                  Effect.logWarning(`Job ${record.id}: a progress update was not stored`),
-                ),
-              ),
-            ),
-            Effect.ensuring(speed.end),
-            // Kept like a refused publish: paused, with its files and cookies.
-            Effect.catchTag("ResumableFailure", ({ reason }) =>
-              Effect.fail(new PublishFailed({ reason })),
-            ),
-          );
+          yield* fetchFiles(settled, cookies);
           return settled;
         });
 
@@ -589,11 +819,14 @@ export const jobCoreLayer = (
           const now = yield* find(record.id);
           const all = yield* categories.list;
           const { sortIntoFolders } = yield* currentSettings;
+          const torrent = yield* knownTorrent(record);
+          const mainName = torrent === null ? null : mainFileName(torrent.files);
           const categoryOf = (fileName: string) =>
             now.categoryChosen
               ? now.category
-              : detectCategory(all, { fileName, media: record.media });
-          const file = yield* engine.publish(engineRequest(record, []), (fileName) =>
+              : detectCategory(all, { fileName: mainName ?? fileName, media: record.media });
+          const request = engineRequest(record, [], null, torrent?.request);
+          const file = yield* engine.publish(request, (fileName) =>
             sortIntoFolders
               ? (all.find(({ id }) => id === categoryOf(fileName))?.folder ?? "")
               : "",
@@ -692,10 +925,13 @@ export const jobCoreLayer = (
       /** Runs a job that is recorded as downloading, in a slot of its own. */
       const startRun = (record: JobRecord) =>
         Effect.gen(function* () {
-          const slot: Slot = {};
+          const slot: Slot = { waiting: false };
           active.set(record.id, slot);
           slot.fiber = yield* Effect.forkIn(run(record), scope);
         });
+
+      /** How many places of the queue are taken; a torrent that waits for peers takes none. */
+      const held = (): number => [...active.values()].filter(({ waiting }) => !waiting).length;
 
       /** Gives free slots to queued jobs, in the queue's order. */
       const fill = lock.withPermit(
@@ -710,14 +946,11 @@ export const jobCoreLayer = (
             stranded.delete(id);
           }
           const { simultaneousDownloads: most } = yield* currentSettings;
-          if (active.size >= most) return;
+          if (held() >= most) return;
           for (const record of queueOf(yield* repository.list)) {
-            if (active.size >= most) return;
+            if (held() >= most) return;
             if (active.has(record.id)) continue;
-            // A page, or an address of unknown kind, is looked up before its transfer
-            // starts; a file's starts at once.
-            const state = record.engine === "aria2" ? "downloading" : "resolving";
-            const started = yield* save(record.id, { state, error: null });
+            const started = yield* save(record.id, { state: startState(record), error: null });
             yield* say(record.id, "info", "Started");
             yield* startRun(started);
           }
@@ -755,9 +988,9 @@ export const jobCoreLayer = (
               yield* say(id, "info", "Started again, for changed settings or programs");
               // Started again from the beginning: a page is looked up anew.
               yield* startRun(
-                record.value.engine !== "aria2"
-                  ? yield* save(id, { state: "resolving" })
-                  : record.value,
+                record.value.engine === "aria2"
+                  ? record.value
+                  : yield* save(id, { state: startState(record.value) }),
               );
               return true;
             }).pipe(
@@ -790,8 +1023,8 @@ export const jobCoreLayer = (
        * deleted: one Hoard may not delete (a link, a folder, a name that leads
        * elsewhere) fails the removal and leaves the job as it was.
        */
-      const checkFinishedFile = (record: JobRecord) =>
-        Effect.sync(() => checkPublishedFile(downloadDir, record)).pipe(
+      const checkFinishedFile = (file: StoredFile) =>
+        Effect.sync(() => checkPublishedFile(downloadDir, file)).pipe(
           Effect.flatMap((check) =>
             check.kind === "refused"
               ? Effect.fail(new FileRefused({ reason: check.reason }))
@@ -807,8 +1040,8 @@ export const jobCoreLayer = (
        * job ever points at a name that is free again, which a later download could
        * take. A file that cannot be deleted now is kept, and the log says why.
        */
-      const deleteFinishedFile = (record: JobRecord) =>
-        Effect.sync(() => deletePublishedFile(downloadDir, record)).pipe(
+      const deleteFinishedFile = (stored: StoredFile) =>
+        Effect.sync(() => deletePublishedFile(downloadDir, stored)).pipe(
           Effect.flatMap((outcome): Effect.Effect<RemovedFile> =>
             outcome.kind === "refused"
               ? Effect.logWarning(`The file was kept: ${outcome.reason}`).pipe(Effect.as("kept"))
@@ -876,6 +1109,50 @@ export const jobCoreLayer = (
       yield* Effect.forkIn(scheduler, scope);
       yield* schedule;
 
+      const notTorrent = Effect.fail(new TorrentRefused({ reason: "This is not a torrent" }));
+
+      /** Which torrent is meant, and what is known of it already. */
+      const identifyTorrent = (source: TorrentSource) =>
+        readingTorrent(() => {
+          if ("magnet" in source) return { ...readMagnet(source.magnet), info: null };
+          const info = readTorrent(source.metainfo);
+          return { infoHash: info.infoHash, name: info.name, link: magnetLink(info), info };
+        });
+
+      /** Fails when an unfinished job downloads this torrent: two would be in each other's way. */
+      const refuseSame = (infoHash: string) =>
+        Effect.gen(function* () {
+          for (const id of yield* repository.jobsOfTorrent(infoHash)) {
+            const job = yield* repository.find(id);
+            if (Option.isSome(job) && !isFinished(job.value.state)) {
+              return yield* new TorrentExists({ id, fileName: job.value.fileName });
+            }
+          }
+        });
+
+      /** Adds a job to the end of the queue, unless `check` fails, which nothing else runs beside. */
+      const add = <E = never>(
+        record: JobRecord,
+        torrent?: StoredTorrent,
+        check: Effect.Effect<void, E> = Effect.void,
+      ) =>
+        change(
+          Effect.gen(function* () {
+            // Counted under the lock, so concurrent requests can't pass the cap.
+            const all = yield* repository.list;
+            const unfinished = all.filter((job) => !isFinished(job.state));
+            if (unfinished.length >= LIMITS.unfinishedJobs) {
+              return yield* new QueueFull({ reason: "Too many unfinished jobs" });
+            }
+            yield* check;
+            const placed = { ...record, queuePosition: lastPlace(all) };
+            yield* repository.insert(placed, torrent);
+            yield* say(record.id, "info", "Added to the queue");
+            yield* PubSub.publish(changes, saved(toJob(placed)));
+            return toJob(placed);
+          }),
+        );
+
       return {
         // The creator is a label. Nothing here looks it up, checks it or acts
         // when it is revoked or signs out: a job outlives its creator.
@@ -927,22 +1204,159 @@ export const jobCoreLayer = (
               // Its place is taken under the lock, below.
               queuePosition: 0,
             };
-            return yield* change(
-              Effect.gen(function* () {
-                // Counted under the lock, so concurrent requests can't pass the cap.
-                const all = yield* repository.list;
-                const unfinished = all.filter((job) => !isFinished(job.state));
-                if (unfinished.length >= LIMITS.unfinishedJobs) {
-                  return yield* new UrlRefused({ reason: "Too many unfinished jobs" });
-                }
-                const placed = { ...record, queuePosition: lastPlace(all) };
-                yield* repository.insert(placed);
-                yield* say(id, "info", "Added to the queue");
-                yield* PubSub.publish(changes, saved(toJob(placed)));
-                return toJob(placed);
-              }),
+            return yield* add(record).pipe(
+              Effect.catchTag("QueueFull", ({ reason }) => Effect.fail(new UrlRefused({ reason }))),
             );
           }),
+
+        inspectTorrent: (from) =>
+          Effect.gen(function* () {
+            const source =
+              "link" in from
+                ? {
+                    metainfo: yield* metainfos
+                      .download(from.link)
+                      .pipe(Effect.mapError(({ reason }) => new TorrentRefused({ reason }))),
+                  }
+                : "job" in from
+                  ? { metainfo: yield* downloadedTorrentFile(from.job) }
+                  : from;
+            const known = yield* identifyTorrent(source);
+            yield* refuseSame(known.infoHash);
+            const metainfo =
+              "metainfo" in source
+                ? source.metainfo
+                : yield* metainfos.fetch(known.link, downloadDir).pipe(
+                    Effect.mapError(({ reason }) => new TorrentRefused({ reason })),
+                    Effect.timeoutOrElse({
+                      duration: options.inspectMillis ?? 60_000,
+                      orElse: () => Effect.fail(new TorrentSilent({})),
+                    }),
+                  );
+            const info = known.info ?? (yield* readingTorrent(() => readTorrent(metainfo)));
+            return { info, metainfo: Buffer.from(metainfo).toString("base64") };
+          }),
+
+        createTorrent: ({ source, chosen: wanted, category }, { createdBy, createdByKeyId }) =>
+          Effect.gen(function* () {
+            const { info, infoHash, name, link } = yield* identifyTorrent(source);
+            if (info === null && wanted !== null) {
+              return yield* new TorrentRefused({ reason: "The list of files is not known yet" });
+            }
+            const chosen = info && (yield* readingTorrent(() => checkedChoice(info, wanted)));
+            const files = info && chosenFiles(info, chosen);
+            if (category !== undefined) yield* findCategory(category);
+            const record: JobRecord = {
+              id: crypto.randomUUID(),
+              url: link,
+              engine: "torrent",
+              media: null,
+              fileName: name,
+              state: "queued",
+              category:
+                category ??
+                detectCategory(yield* categories.list, {
+                  fileName: files === null ? name : mainFileName(files),
+                  media: null,
+                }),
+              categoryChosen: category !== undefined,
+              folder: "",
+              sizeBytes: files && sizeOf(files),
+              doneBytes: 0,
+              speedBps: 0,
+              pieces: null,
+              error: null,
+              createdAt: new Date().toISOString(),
+              finishedAt: null,
+              referer: null,
+              origin: null,
+              userAgent: null,
+              cookies: null,
+              createdBy,
+              createdByKeyId,
+              // Its place is taken under the lock, by `add`.
+              queuePosition: 0,
+            };
+            const metainfo = "metainfo" in source ? source.metainfo : null;
+            return yield* add(record, { infoHash, metainfo, chosen }, refuseSame(infoHash)).pipe(
+              Effect.catchTag("QueueFull", ({ reason }) =>
+                Effect.fail(new TorrentRefused({ reason })),
+              ),
+            );
+          }),
+
+        torrent: (id) =>
+          Effect.gen(function* () {
+            yield* find(id);
+            const stored = yield* storedTorrent(id);
+            if (stored === null) return yield* notTorrent;
+            const { metainfo, chosen } = stored;
+            return { info: metainfo && readTorrent(metainfo), chosen };
+          }),
+
+        filesArrived: (id) =>
+          Effect.gen(function* () {
+            const record = yield* find(id);
+            if (record.engine !== "torrent") return yield* notTorrent;
+            const torrent = yield* knownTorrent(record);
+            if (torrent === null) return { doneBytes: [] };
+            if (record.state === "done") {
+              const taken = new Set(torrent.files.map(({ index }) => index));
+              return {
+                doneBytes: torrent.info.files.map(({ index, sizeBytes }) =>
+                  taken.has(index) ? sizeBytes : 0,
+                ),
+              };
+            }
+            const request = engineRequest(
+              { ...record, engine: record.engine },
+              [],
+              null,
+              torrent.request,
+            );
+            return { doneBytes: yield* engine.arrived(request) };
+          }),
+
+        chooseFiles: (id, wanted) =>
+          change(
+            Effect.gen(function* () {
+              const unfinished = (state: JobState) => !isFinished(state);
+              const before = yield* findIn(id, unfinished);
+              if (before.engine !== "torrent") return yield* notTorrent;
+              const torrent = yield* knownTorrent(before);
+              if (torrent === null) {
+                return yield* new TorrentRefused({ reason: "The list of files is not known yet" });
+              }
+              const { info } = torrent;
+              const chosen = yield* readingTorrent(() => checkedChoice(info, wanted));
+              yield* stop(id);
+              // It may have finished while it was being stopped.
+              yield* flush(id);
+              const record = yield* findIn(id, unfinished);
+              const arrived = yield* isComplete(record).pipe(Effect.orElseSucceed(() => false));
+              if (!arrived) {
+                const files = chosenFiles(info, chosen);
+                const sizeBytes = sizeOf(files);
+                yield* repository.updateTorrent(id, { chosen });
+                yield* save(id, {
+                  sizeBytes,
+                  doneBytes: Math.min(record.doneBytes, sizeBytes),
+                  category: yield* categoryFor(record, mainFileName(files)),
+                });
+                yield* say(id, "info", `Takes ${files.length} of ${info.files.length} files`);
+              }
+              if (isRunning(record.state)) yield* restart(id);
+              if (arrived) {
+                return yield* new TorrentRefused({
+                  reason: "All its files have arrived already; they only need to be saved",
+                });
+              }
+              return toJob(yield* find(id));
+            }).pipe(
+              // Stopped and not started again: the scheduler queues it if it is recorded as running.
+              Effect.onError(() => Effect.sync(() => active.has(id) || stranded.add(id))),
+            ),
+          ),
 
         get: (id) => find(id).pipe(Effect.map(toJob)),
 
@@ -1032,8 +1446,9 @@ export const jobCoreLayer = (
               if (record.state !== "done" || !sortIntoFolders || folder === record.folder) {
                 return yield* choose;
               }
+              const stored = yield* storedFile(record);
               const move = yield* Effect.try({
-                try: () => movePublishedFile(downloadDir, record, folder),
+                try: () => movePublishedFile(downloadDir, stored, folder),
                 catch: () =>
                   new FileRefused({
                     reason: `Could not move the file to ${folder === "" ? "the download folder" : `the folder ${folder}`}`,
@@ -1046,7 +1461,12 @@ export const jobCoreLayer = (
                 // The job still says where the file was, so back it goes, under the name it had.
                 Effect.onError(() =>
                   Effect.try(() =>
-                    movePublishedFile(downloadDir, placed, record.folder, record.fileName),
+                    movePublishedFile(
+                      downloadDir,
+                      { ...stored, ...placed },
+                      record.folder,
+                      record.fileName,
+                    ),
                   ).pipe(
                     Effect.catch(() =>
                       Effect.logError(`Job ${id}: its file could not be moved back`),
@@ -1072,9 +1492,10 @@ export const jobCoreLayer = (
               yield* flush(id);
               const record = yield* find(id);
               const finished = record.state === "done";
+              const stored = finished && deleteFile ? yield* storedFile(record) : record;
               if (finished && deleteFile) {
                 // First: a refused file leaves the job as it was.
-                yield* checkFinishedFile(record);
+                yield* checkFinishedFile(stored);
               } else if (!isFinished(record.state) && record.state !== "paused") {
                 // Recorded as stopped before anything is deleted: if deleting fails, or
                 // Hoard stops here, the job stays and can be removed again.
@@ -1091,7 +1512,7 @@ export const jobCoreLayer = (
               const file: RemovedFile = !finished
                 ? "partial-deleted"
                 : deleteFile
-                  ? yield* deleteFinishedFile(record)
+                  ? yield* deleteFinishedFile(stored)
                   : "kept";
               return { removed: true, file } as const;
             }),

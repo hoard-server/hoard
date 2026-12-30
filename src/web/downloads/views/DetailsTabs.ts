@@ -34,6 +34,7 @@ import { statusLabel } from "./RowCells.ts";
 const ENGINE_LABEL: Readonly<Record<JobEngine, string>> = {
   aria2: "aria2, for direct links",
   ytdlp: "yt-dlp, for pages with video or sound",
+  torrent: "aria2, from the torrent's peers",
   auto: "Chosen when it starts",
 };
 

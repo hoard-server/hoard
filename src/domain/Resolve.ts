@@ -87,7 +87,7 @@ export const Resolved = Schema.Struct({
    * `aria2` when the address is a file itself (yt-dlp's generic extractor
    * found a direct link and nothing else), `ytdlp` for a page with media.
    */
-  engine: Engine,
+  engine: Engine.pick(["aria2", "ytdlp"]),
   /** The page's title; empty when it has none. */
   title: Schema.String,
   /** The channel or uploader; `null` when the site does not say. */

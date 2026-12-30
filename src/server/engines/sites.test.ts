@@ -305,6 +305,7 @@ describe("a download of an address a plugin is for", () => {
       download: (one) => (got.push(one), attempt),
       completed: unused,
       publish: unused,
+      arrived: unused,
       discard: unused,
     };
     const sites: Sites = { claims: () => media !== null, find: () => Effect.succeed(media) };

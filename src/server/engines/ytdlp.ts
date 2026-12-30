@@ -807,5 +807,5 @@ export const makeYtdlpEngine = (
       unnoted.delete(request.jobId);
     });
 
-  return { download, completed, publish, discard };
+  return { download, completed, publish, arrived: () => Effect.succeed([]), discard };
 };

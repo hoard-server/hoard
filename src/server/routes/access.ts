@@ -29,6 +29,12 @@ import type {
   PluginUnavailable,
 } from "../../domain/Plugin.ts";
 import type { LookupBusy, LookupFailed } from "../../domain/Resolve.ts";
+import {
+  SILENT_STATUS,
+  type TorrentExists,
+  type TorrentRefused,
+  type TorrentSilent,
+} from "../../domain/Torrent.ts";
 import type {
   EjsEngineUnavailable,
   ToolBusy,
@@ -72,6 +78,9 @@ export type Failure =
   | JobNotFound
   | InvalidJobState
   | FileRefused
+  | TorrentExists
+  | TorrentRefused
+  | TorrentSilent
   | CategoryNotFound
   | CategoryRefused
   | CaptureRulesRefused
@@ -111,6 +120,7 @@ const STATUS = {
   CategoryNotFound: 404,
   InvalidJobState: 409,
   FileRefused: 409,
+  TorrentExists: 409,
   CategoryRefused: 409,
   ApiKeyExists: 409,
   SetupDone: 409,
@@ -123,6 +133,8 @@ const STATUS = {
   InvalidPassword: 422,
   InvalidQuery: 422,
   LookupFailed: 422,
+  TorrentRefused: 422,
+  TorrentSilent: SILENT_STATUS,
   ToolNotUpdatable: 422,
   PluginRefused: 422,
   TooManyStreams: 429,
@@ -180,6 +192,11 @@ const describe = (failure: Failure): string => {
       return "Too many sign-ins at once; try again shortly";
     case "InvalidJobState":
       return `Not possible while the job is ${failure.state}`;
+    case "TorrentExists":
+      return `This torrent is in the list already: ${failure.fileName ?? "its name is not known yet"}`;
+    case "TorrentSilent":
+      return "Nobody has sent the list of files yet. You can add the torrent all the same: it goes on looking.";
+    case "TorrentRefused":
     case "FileRefused":
     case "CategoryRefused":
     case "CaptureRulesRefused":

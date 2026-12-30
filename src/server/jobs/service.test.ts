@@ -26,6 +26,7 @@ import {
   CREATOR,
   eventually,
   fakeEngine,
+  fakeMetainfos,
   fakeLookup,
   memoryCategories,
   memoryRepository,
@@ -99,6 +100,7 @@ const setup = (
           : { speedStoreMillis: options.speedStoreMillis }),
       }).pipe(
         Layer.provide(engine.layer),
+        Layer.provide(fakeMetainfos().layer),
         Layer.provide(pages.layer),
         Layer.provide(hostGuardLayer(["allowed.lan"], lookup)),
         Layer.provide(repository.layer),

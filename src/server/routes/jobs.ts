@@ -21,7 +21,7 @@ import { PageLookup } from "../ports/PageLookup.ts";
 import { type Access, callerId, InvalidQuery, type Who } from "./access.ts";
 
 /** What a new job records about who added it: a label, never a reference. */
-const creatorOf = (who: Who): JobCreator =>
+export const creatorOf = (who: Who): JobCreator =>
   who.kind === "key"
     ? { createdBy: who.key.name, createdByKeyId: who.key.id }
     : { createdBy: DASHBOARD, createdByKeyId: null };
@@ -93,10 +93,10 @@ const moveBody = t.Object({ before: t.Union([t.Null(), t.String({ maxLength: 64 
 const categoryBody = t.Object({ category: t.String({ maxLength: 64 }) });
 
 /** What a lookup takes: the address and what reaches its site, as for a job. */
-const resolveBody = t.Object(address);
+export const resolveBody = t.Object(address);
 
 /** The cookies' size, checked before the job or lookup is touched. */
-const cookiesFit = (cookies: CreateJob["cookies"]) =>
+export const cookiesFit = (cookies: CreateJob["cookies"]) =>
   cookieBytes(cookies) > LIMITS.cookieBytes
     ? Effect.fail(new UrlRefused({ reason: "The cookies for this URL are too large" }))
     : Effect.void;
@@ -114,7 +114,7 @@ const deleteFileOf = (value: string | undefined): Effect.Effect<boolean, Invalid
 };
 
 /** Completes when the client goes away. */
-const disconnected = (signal: AbortSignal): Effect.Effect<void> =>
+export const disconnected = (signal: AbortSignal): Effect.Effect<void> =>
   Effect.callback<void>((resume) => {
     if (signal.aborted) return resume(Effect.void);
     const done = () => resume(Effect.void);

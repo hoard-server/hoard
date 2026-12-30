@@ -1,4 +1,4 @@
-import type { Cookie, CreateJob, Engine, Media } from "../../../domain/Job.ts";
+import type { Cookie, CreateJob, AddressEngine, Media } from "../../../domain/Job.ts";
 import type { ResolveRequest } from "../../../domain/Resolve.ts";
 import type { PendingDownload, SubtitleFile } from "../../shared/Settings.ts";
 import { subtitleFileName } from "../../shared/streams.ts";
@@ -14,7 +14,7 @@ export interface Confirmed {
 /** What the user chose to take. */
 export interface PageChoice {
   /** As its lookup said: `aria2` for an address that is a file. */
-  readonly engine: Engine;
+  readonly engine: AddressEngine;
   /** Only for `ytdlp`. */
   readonly media: Media | null;
 }

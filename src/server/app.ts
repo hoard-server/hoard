@@ -13,6 +13,7 @@ import { jobRoutes } from "./routes/jobs.ts";
 import { pluginRoutes, pluginSitesRoute } from "./routes/plugins.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { toolRoutes } from "./routes/tools.ts";
+import { torrentRoutes } from "./routes/torrents.ts";
 import { VERSION } from "./version.ts";
 
 /** Settings of the app; tests shorten the timings. */
@@ -36,6 +37,7 @@ export const createApp = (
       .use(sessionRoutes(access, loginLimiter, setupKey, setupChecks))
       .use(accountRoutes(access))
       .use(jobRoutes(access))
+      .use(torrentRoutes(access))
       .use(diskRoute(access))
       .use(categoryListRoute(access))
       .use(captureReadRoute(access))

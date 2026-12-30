@@ -72,6 +72,22 @@ export const jobLog = sqliteTable(
   (table) => [index("job_log_job").on(table.jobId, table.id)],
 );
 
+/** What each torrent job downloads; deleted with it. Property names match `StoredTorrent`. */
+export const jobTorrent = sqliteTable(
+  "job_torrent",
+  {
+    jobId: text("job_id")
+      .primaryKey()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    infoHash: text("info_hash").notNull(),
+    /** The `.torrent` file; `null` until a magnet link's is found. */
+    metainfo: bytes("metainfo"),
+    /** The numbers of the files to take; `null` for all. */
+    chosen: text("chosen", { mode: "json" }).$type<ReadonlyArray<number>>(),
+  },
+  (table) => [index("job_torrent_hash").on(table.infoHash)],
+);
+
 /** How fast each job downloaded, as `JobSpeed`; deleted with it. */
 export const jobSpeed = sqliteTable("job_speed", {
   jobId: text("job_id")

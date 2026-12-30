@@ -464,7 +464,7 @@ const make = (options: Aria2Options, proxy: GuardProxy): DownloadEngine["Service
         isComplete(stagingDirectory(request.directory, request.jobId)),
     );
 
-  return { download: transfer, completed, publish, discard };
+  return { download: transfer, completed, publish, arrived: () => Effect.succeed([]), discard };
 };
 
 /**

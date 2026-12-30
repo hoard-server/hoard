@@ -14,6 +14,27 @@ import type {
   RemovedJob,
   UrlRefused,
 } from "../../domain/Job.ts";
+import type { ResolveRequest } from "../../domain/Resolve.ts";
+import type {
+  FilesArrived,
+  JobTorrent,
+  TorrentExists,
+  TorrentOffer,
+  TorrentRefused,
+  TorrentSilent,
+} from "../../domain/Torrent.ts";
+
+/** A torrent to look at or to add: its file, or a magnet link that stands for one. */
+export type TorrentSource = { readonly metainfo: Uint8Array } | { readonly magnet: string };
+
+/** A torrent to add. */
+export interface CreateTorrent {
+  readonly source: TorrentSource;
+  /** The numbers of the files to take; `null` for all, and for a magnet link's that are not known. */
+  readonly chosen: ReadonlyArray<number> | null;
+  /** A category's id, which then stays; when absent the largest file's name says. */
+  readonly category?: string;
+}
 
 /** How a job is removed. */
 export interface RemoveOptions {
@@ -33,6 +54,37 @@ export class Jobs extends Context.Service<
       input: CreateJob,
       creator: JobCreator,
     ): Effect.Effect<Job, UrlRefused | CategoryNotFound>;
+    /**
+     * What a torrent holds, without adding it. A magnet link's list of files
+     * comes from other peers, so this waits a while for it. `link` is the web
+     * address of a torrent file, which is fetched; `job` a finished download
+     * that is one, which is read from the download folder. Fails when an
+     * unfinished job downloads the torrent already.
+     */
+    inspectTorrent(
+      source: TorrentSource | { readonly link: ResolveRequest } | { readonly job: string },
+    ): Effect.Effect<
+      TorrentOffer,
+      TorrentRefused | TorrentExists | TorrentSilent | JobNotFound | InvalidJobState
+    >;
+    /** As `create`, for a torrent. Fails when an unfinished job downloads it already. */
+    createTorrent(
+      input: CreateTorrent,
+      creator: JobCreator,
+    ): Effect.Effect<Job, TorrentRefused | TorrentExists | CategoryNotFound>;
+    /** What a torrent job takes. */
+    torrent(id: string): Effect.Effect<JobTorrent, JobNotFound | TorrentRefused>;
+    /** How much has arrived of each file of a torrent job. */
+    filesArrived(id: string): Effect.Effect<FilesArrived, JobNotFound | TorrentRefused>;
+    /**
+     * Changes which files an unfinished torrent job takes; `null` for all. A
+     * running one goes on with them in its own slot. What has arrived of a file
+     * left out is not saved, but not lost either: chosen again, it is there.
+     */
+    chooseFiles(
+      id: string,
+      chosen: ReadonlyArray<number> | null,
+    ): Effect.Effect<Job, JobNotFound | InvalidJobState | TorrentRefused>;
     get(id: string): Effect.Effect<Job, JobNotFound>;
     /** What happened to the job, oldest first: the newest `LIMITS.logEntries` entries. */
     log(id: string): Effect.Effect<ReadonlyArray<JobLogEntry>, JobNotFound>;

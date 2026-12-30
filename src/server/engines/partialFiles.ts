@@ -222,12 +222,15 @@ const dropStaging = (staging: string): void => {
  * @param from - The folder inside `staging` that holds the one finished file:
  *   `staging` itself for aria2, its `out` folder for yt-dlp, whose work files
  *   stay beside it.
+ * @param folderSize - The size of what `from` holds when that is a folder, a
+ *   torrent's; without it a folder is refused.
  */
 export const publishStaged = (
   staging: string,
   directory: string,
   folderFor: (fileName: string) => string = () => "",
   from: string = staging,
+  folderSize: number | null = null,
 ): PlacedFile => {
   const entries = stagedEntries(from);
   const [entry, ...others] = entries;
@@ -243,16 +246,18 @@ export const publishStaged = (
   if (entry === undefined || others.length > 0) throw new Error("The download left no single file");
   const source = join(from, entry);
   const stats = lstatSync(source);
-  if (!stats.isFile()) throw new Error("The download is not a regular file");
+  const isFolder = folderSize !== null && stats.isDirectory();
+  if (!stats.isFile() && !isFolder) throw new Error("The download is not a regular file");
+  const sizeBytes = isFolder ? folderSize : stats.size;
 
   const name = sanitizeFileName(entry) ?? "download";
   const folder = folderFor(name);
   const fileName = moveInto(source, directory, folder, name, {
     // Noted before the move, so a crash right after it is still recognised.
-    before: (tried) => writeRecord(staging, `${stats.size}\n${tried}\n${folder}`),
+    before: (tried) => writeRecord(staging, `${sizeBytes}\n${tried}\n${folder}`),
     // The whole staging folder goes next.
     ownsSource: true,
   });
   dropStaging(staging);
-  return { fileName, folder, sizeBytes: stats.size };
+  return { fileName, folder, sizeBytes };
 };

@@ -5,7 +5,7 @@ import { Effect, Option } from "effect";
 import { JobNotFound, LIMITS } from "../../domain/Job.ts";
 import type { JobPatch, JobRecord, JobRepository } from "../ports/JobRepository.ts";
 import { bestEffort } from "./best-effort.ts";
-import { jobLog, jobs, jobSpeed } from "./schema.ts";
+import { jobLog, jobs, jobSpeed, jobTorrent } from "./schema.ts";
 
 /** A stored row without its ordering column. */
 const toRecord = ({ seq: _seq, ...record }: typeof jobs.$inferSelect): JobRecord => record;
@@ -71,10 +71,16 @@ export const makeJobRepository = (db: BunSQLiteDatabase): JobRepository["Service
   });
 
   return {
-    insert: (record) =>
-      Effect.sync(() => {
-        db.insert(jobs).values(record).run();
-      }),
+    insert: (record, torrent) =>
+      Effect.sync(() =>
+        db.transaction((tx) => {
+          tx.insert(jobs).values(record).run();
+          if (torrent === undefined) return;
+          tx.insert(jobTorrent)
+            .values({ ...torrent, jobId: record.id })
+            .run();
+        }),
+      ),
 
     find: (id) => Effect.sync(() => Option.map(Option.fromNullishOr(select(id)), toRecord)),
 
@@ -151,12 +157,35 @@ export const makeJobRepository = (db: BunSQLiteDatabase): JobRepository["Service
         return Option.fromUndefinedOr(row);
       }),
 
+    torrent: (id) =>
+      Effect.sync(() => {
+        const { jobId: _jobId, ...columns } = getTableColumns(jobTorrent);
+        const [row] = db.select(columns).from(jobTorrent).where(eq(jobTorrent.jobId, id)).all();
+        return Option.fromUndefinedOr(row);
+      }),
+
+    updateTorrent: (id, { metainfo, chosen }) =>
+      Effect.sync(() => {
+        db.update(jobTorrent).set({ metainfo, chosen }).where(eq(jobTorrent.jobId, id)).run();
+      }),
+
+    jobsOfTorrent: (infoHash) =>
+      Effect.sync(() =>
+        db
+          .select({ id: jobTorrent.jobId })
+          .from(jobTorrent)
+          .where(eq(jobTorrent.infoHash, infoHash))
+          .all()
+          .map(({ id }) => id),
+      ),
+
     remove: (id) =>
       Effect.suspend(() => {
         const [row] = db.transaction((tx) => {
           // Not left to the foreign key: SQLite enforces none unless a connection asks for it.
           tx.delete(jobLog).where(eq(jobLog.jobId, id)).run();
           tx.delete(jobSpeed).where(eq(jobSpeed.jobId, id)).run();
+          tx.delete(jobTorrent).where(eq(jobTorrent.jobId, id)).run();
           return tx.delete(jobs).where(eq(jobs.id, id)).returning({ cookies: jobs.cookies }).all();
         });
         if (!row) return Effect.succeed(false);

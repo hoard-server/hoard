@@ -15,7 +15,13 @@ import type { Job, JobState } from "../domain/Job.ts";
 import { createApp } from "./app.ts";
 import { hostGuardLayer } from "./jobs/hostGuard.ts";
 import { jobCoreLayer } from "./jobs/service.ts";
-import { eventually, fakeEngine, fakeLookup, memorySettings } from "./jobs/testKit.testing.ts";
+import {
+  eventually,
+  fakeEngine,
+  fakeMetainfos,
+  fakeLookup,
+  memorySettings,
+} from "./jobs/testKit.testing.ts";
 import { Admins } from "./ports/Admins.ts";
 import { ApiKeys } from "./ports/ApiKeys.ts";
 import { JobRepository } from "./ports/JobRepository.ts";
@@ -91,6 +97,7 @@ const world = (concurrency: number) => {
       storageRetryMillis: 5,
     }).pipe(
       Layer.provide(engine.layer),
+      Layer.provide(fakeMetainfos().layer),
       Layer.provide(memorySettings({ simultaneousDownloads: concurrency }).layer),
       Layer.provideMerge(fakeLookup().layer),
       Layer.provide(hostGuardLayer([], async () => [PUBLIC])),
