@@ -157,6 +157,15 @@ export const rowItems = (
         },
       ]
     : []),
+  ...(job.uploading === true
+    ? [
+        {
+          label: "Stop uploading",
+          icon: "pause" as const,
+          onClick: DownloadsMessage.ClickedControl({ id: job.id, action: "stop-upload" }),
+        },
+      ]
+    : []),
   ...queueItems(job.id, queue),
   ...(isDownloadedTorrentFile(job)
     ? [

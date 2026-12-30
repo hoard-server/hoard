@@ -11,7 +11,7 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import type { ApiError } from "../../../domain/ApiError.ts";
 import { Category } from "../../../domain/Category.ts";
-import { isFinished, Job } from "../../../domain/Job.ts";
+import { isFinished, isRunning, Job } from "../../../domain/Job.ts";
 import type { FilesArrived, JobTorrent, TorrentInfo } from "../../../domain/Torrent.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { Notice } from "../../../ui/Notice.ts";
@@ -27,11 +27,14 @@ import {
 import { jobName, waiting } from "../../shared/parts.ts";
 import { isSignedOut } from "../../shared/request.ts";
 import { DetailsLayout, PANEL_SIZE } from "../../shell/Preferences.ts";
+import { percentOf } from "../../../ui/Meter.ts";
+import { GetPeers } from "../queries/GetPeers.ts";
+import { GetTrackers } from "../queries/GetTrackers.ts";
 import { GetJobLog } from "../queries/GetJobLog.ts";
 import { GetJobSpeed } from "../queries/GetJobSpeed.ts";
 import { GetFilesArrived } from "../queries/GetFilesArrived.ts";
 import { GetJobTorrent } from "../queries/GetJobTorrent.ts";
-import { ChooseFiles } from "../commands.ts";
+import { ChooseFiles, RestartTorrent, SetTrackers } from "../commands.ts";
 import { JobsApi } from "../services/JobsApi.ts";
 import {
   filesTab,
@@ -40,10 +43,13 @@ import {
   noSpeed,
   progressTab,
   speedFacts,
+  speedLegend,
 } from "../views/DetailsTabs.ts";
+import { restartDialog, trackerLines, trackersTab, trackerText } from "../views/TrackersTab.ts";
 import { scrollingName } from "../views/JobName.ts";
 import { DetailsEvents, DetailsMessage, DetailsModel, type DetailsTab } from "./detailsModel.ts";
 import { SpeedChart } from "./SpeedChart.ts";
+import { Swarm } from "./Swarm.ts";
 
 export { DetailsEvents, DetailsMessage } from "./detailsModel.ts";
 
@@ -58,12 +64,20 @@ const TABS: ReadonlyArray<{ readonly tab: DetailsTab; readonly label: string }> 
   { tab: "files", label: "Files" },
   { tab: "progress", label: "Progress" },
   { tab: "speed", label: "Speed" },
+  { tab: "peers", label: "Peers" },
+  { tab: "trackers", label: "Trackers" },
   { tab: "log", label: "Log" },
 ];
 
-/** The tab shown: only a torrent has the one of files, which waits for the next torrent. */
+/** What only a torrent has. */
+const OF_TORRENTS: ReadonlySet<DetailsTab> = new Set(["files", "peers", "trackers"]);
+
+/** Whether a torrent exchanges data with others: it downloads or is uploaded. */
+const hasPeers = (job: Job): boolean => isRunning(job.state) || job.uploading === true;
+
+/** The tab shown: one only a torrent has waits for the next torrent. */
 const tabOf = ({ tab }: { readonly tab: DetailsTab }, job: Job | null): DetailsTab =>
-  tab === "files" && job?.engine !== "torrent" ? "general" : tab;
+  OF_TORRENTS.has(tab) && job?.engine !== "torrent" ? "general" : tab;
 
 /** The torrent's files with what was done to them, once their list is known. */
 const filesOf = (
@@ -176,6 +190,24 @@ export const DetailsNoDeps = Html.component({
           ? DetailsMessage.ReadChoice()
           : lostSession(result),
     },
+    peers: {
+      query: GetPeers,
+      args: ({ model, props }) =>
+        tabOf(model, props.job) === "peers" && props.job !== null && hasPeers(props.job)
+          ? { id: props.job.id }
+          : undefined,
+      dropPrevious: true,
+      onChange: lostSession,
+    },
+    trackers: {
+      query: GetTrackers,
+      args: ({ model, props }) =>
+        tabOf(model, props.job) === "trackers" && props.job !== null
+          ? { id: props.job.id }
+          : undefined,
+      dropPrevious: true,
+      onChange: lostSession,
+    },
     log: {
       query: GetJobLog,
       args: ({ model, props }) =>
@@ -193,7 +225,16 @@ export const DetailsNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({ tab: "general" as const, files: null, roomy: false, size: null, drag: null }),
+  init: () => ({
+    tab: "general" as const,
+    files: null,
+    still: false,
+    trackers: null,
+    restarting: null,
+    roomy: false,
+    size: null,
+    drag: null,
+  }),
   update: {
     ChoseTab: ($, { tab }) => $.evolve({ tab }),
     ClickedCopyLink: ($) =>
@@ -300,6 +341,62 @@ export const DetailsNoDeps = Html.component({
         : $.model,
     FailedFiles: ($, { id, reason }) =>
       $.evolve({ files: (files) => (files?.id === id ? { ...files, error: reason } : files) }),
+    ChangedMotion: ($, { still }) => $.evolve({ still }),
+    ClickedStopUpload: ($) =>
+      $.props.job === null ? $.model : $.emit(DetailsEvents.StoppedUpload({ id: $.props.job.id })),
+    ChangedTrackers: ($, { text }) => {
+      const id = $.props.job?.id;
+      return id === undefined
+        ? $.model
+        : $.evolve({ trackers: () => ({ id, text, saved: false, error: null }) });
+    },
+    ClickedUndoTrackers: ($) => $.evolve({ trackers: null }),
+    ClickedOwnTrackers: ($) => {
+      const id = $.props.job?.id;
+      if (id === undefined) return $.model;
+      return $.evolve({ trackers: () => ({ id, text: null, saved: false, error: null }) }).run(
+        SetTrackers.make({ id, trackers: null }).pipe(Command.afterRefetch("5 seconds")),
+      );
+    },
+    SubmittedTrackers: ($) => {
+      const { trackers } = $.model;
+      const known = Option.getOrNull(AsyncResult.value($.queries.trackers));
+      if (trackers === null || trackers.id !== $.props.job?.id || known === null) return $.model;
+      const lines = trackerLines(trackers.text ?? trackerText(known.trackers));
+      if (trackerText(lines) === trackerText(known.trackers)) return $.model;
+      return $.evolve({ trackers: { ...trackers, saved: false, error: null } }).run(
+        SetTrackers.make({ id: trackers.id, trackers: lines }).pipe(
+          // Else the old ones would show again for a moment.
+          Command.afterRefetch("5 seconds"),
+        ),
+      );
+    },
+    SavedTrackers: ($, { id }) => {
+      const { job } = $.props;
+      return $.evolve({
+        trackers: (trackers) =>
+          trackers?.id === id ? { id, text: null, saved: true, error: null } : trackers,
+        // One that waits, or is paused, asks them as it starts.
+        restarting: job?.id === id && hasPeers(job) ? id : null,
+      });
+    },
+    FailedTrackers: ($, { id, reason }) =>
+      $.evolve({
+        trackers: (trackers) => ({
+          id,
+          text: trackers?.id === id ? trackers.text : null,
+          saved: false,
+          error: reason,
+        }),
+      }),
+    ClickedRestart: ($) => {
+      const id = $.model.restarting;
+      return id === null
+        ? $.model
+        : $.evolve({ restarting: null }).run(RestartTorrent.make({ id }));
+    },
+    ClosedRestart: ($) => $.evolve({ restarting: null }),
+    RestartedTorrent: ($) => $.model,
   },
   subscriptions: () => [
     HtmlSubscription.onMediaQuery(ROOMY, (roomy) => DetailsMessage.ChangedRoom({ roomy })),
@@ -315,7 +412,7 @@ export const DetailsNoDeps = Html.component({
       // Chosen with Enter or a click, not by the arrow keys alone: a tab asks the server.
       .attrs({ role: "tablist", focusgroup: "tablist nomemory", "aria-label": "Details" })
       .children(
-        TABS.filter(({ tab }) => tab !== "files" || job?.engine === "torrent").map(
+        TABS.filter(({ tab }) => !OF_TORRENTS.has(tab) || job?.engine === "torrent").map(
           ({ tab, label }) =>
             h.button
               .key(tab)
@@ -332,6 +429,38 @@ export const DetailsNoDeps = Html.component({
         ),
       );
 
+    const peersTab = (shown: Job) => {
+      if (!hasPeers(shown)) {
+        return h.p
+          .key("rest")
+          .class(HINT)
+          .children(
+            shown.state === "done"
+              ? "This torrent is finished and is not uploaded, so nobody is connected."
+              : "This torrent does not run now, so nobody is connected.",
+          );
+      }
+      const known = Option.getOrNull(AsyncResult.value(h.queries.peers));
+      const problem = Option.getOrNull(
+        Option.map(AsyncResult.error(h.queries.peers), ({ reason }) =>
+          Notice(h, "danger", { className: "mb-2" }).key("problem").children(reason),
+        ),
+      );
+      if (known === null) return problem ?? waiting(h, "Loading the peers…");
+      return [
+        problem,
+        Swarm(h, {
+          key: `swarm:${shown.id}`,
+          props: {
+            peers: known,
+            share: (percentOf(shown) ?? 0) / 100,
+            still: model.still,
+          },
+          onEmit: { ChangedMotion: ({ still }) => DetailsMessage.ChangedMotion({ still }) },
+        }),
+      ];
+    };
+
     const speedTab = (shown: Job) => {
       const { speed } = h.queries;
       const known = Option.getOrNull(AsyncResult.value(speed));
@@ -341,11 +470,12 @@ export const DetailsNoDeps = Html.component({
         ),
       );
       if (known === null) return problem ?? waiting(h, "Loading the speed…");
-      return known.points.length === 0
+      return known.points.length === 0 && known.upload === undefined
         ? [problem, noSpeed(h, shown)]
         : [
             problem,
             speedFacts(h, known),
+            known.upload === undefined ? null : speedLegend(h),
             SpeedChart(h, { key: `chart:${shown.id}`, props: { speed: known } }),
           ];
     };
@@ -373,7 +503,18 @@ export const DetailsNoDeps = Html.component({
                 ? progressTab(h, shown)
                 : shownTab === "speed"
                   ? speedTab(shown)
-                  : logTab(h, h.queries.log),
+                  : shownTab === "peers"
+                    ? peersTab(shown)
+                    : shownTab === "trackers"
+                      ? trackersTab(h, {
+                          job: shown,
+                          trackers: h.queries.trackers,
+                          text: model.trackers?.id === shown.id ? model.trackers.text : null,
+                          error: model.trackers?.id === shown.id ? model.trackers.error : null,
+                          saved: model.trackers?.id === shown.id && model.trackers.saved,
+                          saving: h.isRunning(SetTrackers, { id: shown.id }),
+                        })
+                      : logTab(h, h.queries.log),
         );
 
     const nothing = h.p
@@ -391,6 +532,8 @@ export const DetailsNoDeps = Html.component({
             .class("details-name marquee")
             .attrs({ title: jobName(job), "data-moving": layout === null ? "" : undefined })
             .children(scrollingName(h, jobName(job)));
+
+    const restart = restartDialog(h, model.restarting !== null).key("restart");
 
     const copy =
       job === null
@@ -411,6 +554,7 @@ export const DetailsNoDeps = Html.component({
           .class("details-head")
           .children(name, copy, job === null ? null : tabs),
         job === null ? nothing : body(job),
+        restart,
       );
     }
 
@@ -490,6 +634,7 @@ export const DetailsNoDeps = Html.component({
               ),
           ),
         job === null ? nothing : body(job),
+        restart,
       );
   },
 });
@@ -503,6 +648,10 @@ export const Details = DetailsNoDeps.pipe(
       GetJobTorrent.layer,
       GetFilesArrived.layer,
       ChooseFiles.layer,
+      GetPeers.layer,
+      GetTrackers.layer,
+      SetTrackers.layer,
+      RestartTorrent.layer,
     ).pipe(Layer.provide(JobsApi.layer)),
   ),
 );

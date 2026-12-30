@@ -677,6 +677,7 @@ export const DownloadsNoDeps = DownloadsDef.make({
           Closed: () => DownloadsMessage.ClosedDetails(),
           ChangedLayout: ({ layout }) => DownloadsMessage.ChangedDetailsLayout({ layout }),
           CopiedLink: ({ url, name }) => DownloadsMessage.ClickedCopyLink({ url, name }),
+          StoppedUpload: ({ id }) => DownloadsMessage.ClickedControl({ id, action: "stop-upload" }),
           LostSession: () => DownloadsMessage.LostSession(),
         },
       });

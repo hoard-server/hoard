@@ -26,6 +26,9 @@ export const CursorMove = Schema.Literals(["next", "previous", "first", "last"])
 /** The changes that run at once, without a question first. */
 export const RunAction = Schema.Literals(["pause", "resume"]);
 
+/** What one row can ask for besides: to be uploaded no more. */
+export const RowAction = Schema.Literals(["pause", "resume", "stop-upload"]);
+
 /** How long a bulk action waits for its answers before the silent ones count as no answer. */
 export const BATCH_DEADLINE_MS = 30_000;
 
@@ -121,7 +124,7 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
   ClosedAddDialog: {},
   /** The add dialog added `job`. */
   AddedJob: { job: Job },
-  ClickedControl: { id: Schema.String, action: RunAction },
+  ClickedControl: { id: Schema.String, action: RowAction },
   /** Move to top, Move up or Move down, in a waiting job's menu. */
   ClickedMove: { id: Schema.String, step: Step },
   /** A waiting job's handle started to be dragged. */

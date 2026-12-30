@@ -44,19 +44,27 @@ export const none = (h: H, words: string) =>
 /** A torrent nobody sends anything: it runs, but looks like what waits. */
 const PEERS_LOOK: Look = STATE_LOOK.queued;
 
+/** A finished torrent that is sent to others. */
+const UPLOAD_LOOK: Look = { icon: "upload", tone: "text-orange-700 dark:text-orange-400" };
+const UPLOAD_HINT = "Finished. It is uploaded to others now.";
+
 /** The state as an icon and a word; `place` is a card's place in the queue, a table's has a column. */
 export const statusLabel = <M>(
   h: Html.H<M>,
-  { state, waitingForPeers = false }: Pick<Job, "state" | "waitingForPeers">,
+  {
+    state,
+    waitingForPeers = false,
+    uploading = false,
+  }: Pick<Job, "state" | "waitingForPeers" | "uploading">,
   place: number | null = null,
 ) => {
-  const look = waitingForPeers ? PEERS_LOOK : STATE_LOOK[state];
+  const look = waitingForPeers ? PEERS_LOOK : uploading ? UPLOAD_LOOK : STATE_LOOK[state];
   return h.span
     .class(`inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${look.tone}`)
-    .attr("title", waitingForPeers ? PEERS_HINT : undefined)
+    .attr("title", waitingForPeers ? PEERS_HINT : uploading ? UPLOAD_HINT : undefined)
     .children(
       icon(h, look.icon, { size: "size-4", spin: look.spin ?? false }),
-      waitingForPeers ? PEERS_LABEL : STATE_LABEL[state],
+      waitingForPeers ? PEERS_LABEL : uploading ? "Uploading" : STATE_LABEL[state],
       place === null
         ? null
         : h.span.class("queue-place font-normal tabular-nums").children(`· number ${place}`),
@@ -146,6 +154,10 @@ export const columnCell = (h: H, job: Job, key: ColumnKey, context: CellContext)
       return hasProgress(job) ? progressCell(h, job, jobName(job)) : none(h, "Not started");
     case "speed":
       return moving ? formatSpeed(job.speedBps) : none(h, "Not moving");
+    case "upload":
+      return job.uploadBps === undefined || job.uploadBps === 0
+        ? none(h, "Nothing is sent")
+        : formatSpeed(job.uploadBps);
     case "eta":
       return (
         (moving ? formatEta(job.sizeBytes, job.doneBytes, job.speedBps) : null) ??

@@ -13,12 +13,18 @@ import {
   wireMedia,
 } from "../../../domain/Job.ts";
 import type { Resolved } from "../../../domain/Resolve.ts";
-import type { FilesArrived, JobTorrent, TorrentOffer } from "../../../domain/Torrent.ts";
+import type {
+  FilesArrived,
+  JobTorrent,
+  JobTrackers,
+  Peer,
+  TorrentOffer,
+} from "../../../domain/Torrent.ts";
 import { type NewTorrent, type TorrentToInspect, torrentBody } from "../../../client/torrents.ts";
 import { type Explain, request } from "../../shared/request.ts";
 
-/** A change of state that runs at once: pause or resume. */
-export type RunAction = "pause" | "resume";
+/** A change that runs at once: pause, resume, or upload no more. */
+export type RunAction = "pause" | "resume" | "stop-upload";
 
 /** What a new download from the dashboard carries. */
 export interface NewJob {
@@ -118,6 +124,17 @@ export class JobsApi extends Context.Service<
     filesArrived(id: string): Effect.Effect<FilesArrived, ApiError>;
     /** Changes which files an unfinished torrent downloads; `null` for all. */
     chooseFiles(id: string, files: ReadonlyArray<number> | null): Effect.Effect<Job, ApiError>;
+    /** Who a torrent exchanges data with now. */
+    peers(id: string): Effect.Effect<ReadonlyArray<Peer>, ApiError>;
+    /** The trackers a torrent asks. */
+    trackers(id: string): Effect.Effect<JobTrackers, ApiError>;
+    /** Changes them; `null` for the torrent's own. */
+    setTrackers(
+      id: string,
+      trackers: ReadonlyArray<string> | null,
+    ): Effect.Effect<JobTrackers, ApiError>;
+    /** Stops a torrent that runs and starts it again from what it has. */
+    restart(id: string): Effect.Effect<Job, ApiError>;
     control(id: string, action: RunAction): Effect.Effect<Job, ApiError>;
     /** Moves a waiting job to just before another one, or to the end for `null`. */
     move(id: string, before: string | null): Effect.Effect<Job, ApiError>;
@@ -174,6 +191,14 @@ export class JobsApi extends Context.Service<
             () => client.api.jobs({ id }).files.post({ files: files && [...files] }),
             explainFiles,
           ),
+        peers: (id) => request(() => client.api.jobs({ id }).peers.get(), explainFiles),
+        trackers: (id) => request(() => client.api.jobs({ id }).trackers.get(), explainFiles),
+        setTrackers: (id, trackers) =>
+          request(
+            () => client.api.jobs({ id }).trackers.put({ trackers: trackers && [...trackers] }),
+            explainFiles,
+          ),
+        restart: (id) => request(() => client.api.jobs({ id }).restart.post(), explainFiles),
         control: (id, action) =>
           request(() => client.api.jobs({ id })[action].post(), explainControl),
         move: (id, before) =>
