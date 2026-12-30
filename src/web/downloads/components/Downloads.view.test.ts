@@ -154,15 +154,15 @@ describe("Downloads: the columns' heads", () => {
   test("an edge is dragged or moved with the arrow keys; the column before gives way", () =>
     play({ jobs: EVERY_STATE }, (_, page) =>
       Effect.gen(function* () {
-        yield* eventually(page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "136"));
+        yield* eventually(page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "164"));
         yield* page.fire(edge("Status"), "pointerdown", { button: 0, x: 100 });
         yield* page.fire(edge("Status"), "pointermove", { x: 120 });
-        yield* page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "116");
+        yield* page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "144");
         yield* page.expect(edge("Size")).toHaveAttribute("aria-valuenow", "116");
         yield* page.fire(edge("Status"), "pointerup", { button: 0, x: 120 });
-        yield* page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "116");
+        yield* page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "144");
         yield* page.keydown(edge("Status"), "ArrowLeft");
-        yield* page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "132");
+        yield* page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "160");
         yield* page.expect(edge("Size")).toHaveAttribute("aria-valuenow", "100");
         // The name keeps its room now, and the usual columns still step aside.
         yield* page.expect(role("table")).toHaveAttribute("data-sized", "");
@@ -171,7 +171,7 @@ describe("Downloads: the columns' heads", () => {
         yield* page.fire(edge("Status"), "pointerdown", { button: 0, x: 100 });
         yield* page.fire(edge("Status"), "pointermove", { x: 110 });
         yield* page.fire(edge("Status"), "pointercancel", {});
-        yield* page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "132");
+        yield* page.expect(edge("Status")).toHaveAttribute("aria-valuenow", "160");
       }),
     ));
 

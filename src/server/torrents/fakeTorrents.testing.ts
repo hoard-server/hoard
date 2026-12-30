@@ -148,7 +148,7 @@ export const fakeTorrents = (
           left -= bytes;
           return bytes;
         });
-        return { doneBytes };
+        return { doneBytes, chosen };
       }),
     chooseFiles: (id, wanted) =>
       Effect.gen(function* () {

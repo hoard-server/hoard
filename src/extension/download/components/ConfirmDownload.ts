@@ -8,7 +8,8 @@ import { HINT } from "../../../ui/tokens.ts";
 import { OpenDashboard } from "../../shared/commands.ts";
 import { loading, windowHeader } from "../../shared/parts.ts";
 import { shortName } from "../../shared/streams.ts";
-import { isDownloadable, pageTitle } from "../../shared/url.ts";
+import { isMagnet, magnetName } from "../../../domain/Torrent.ts";
+import { isSendable, pageTitle } from "../../shared/url.ts";
 import { GetHandoff } from "../queries/GetHandoff.ts";
 import { JobsApi } from "../services/JobsApi.ts";
 import { CONFIRM_TITLE } from "../titles.ts";
@@ -65,9 +66,9 @@ export const ConfirmDownloadNoDeps = Html.component({
               .class(`mt-5 ${HINT}`)
               .children("Nothing is waiting here. Right-click the link again.");
           }
-          if (!isDownloadable(pending.url)) {
+          if (!isSendable(pending.url)) {
             return Notice(h, "danger", { announce: true, className: "mt-5" }).children(
-              "Hoard can only download web addresses. This media is built by the page itself.",
+              "Hoard can only download web addresses and magnet links. This media is built by the page itself.",
             );
           }
           // A link, a page or a stream: looked up first, then its choices.
@@ -76,13 +77,18 @@ export const ConfirmDownloadNoDeps = Html.component({
               pendingId: h.props.pendingId,
               url: pending.url,
               kind: pending.kind ?? "link",
-              canBeFile: (pending.kind ?? "link") === "link" || pending.file === true,
+              canBeFile:
+                !isMagnet(pending.url) &&
+                pending.opens === undefined &&
+                ((pending.kind ?? "link") === "link" || pending.file === true),
+              opens: pending.opens !== undefined,
               ending: pending.ending ?? "mp4",
               caught: pending.caught === true,
               subtitleFiles: pending.subtitles ?? [],
               suggestedName,
-              title:
-                pending.title === undefined || pending.title === ""
+              title: isMagnet(pending.url)
+                ? (magnetName(pending.url) ?? "")
+                : pending.title === undefined || pending.title === ""
                   ? shortName(pending.url)
                   : pageTitle(pending.title, pending.pageUrl),
               again: h.props.again,

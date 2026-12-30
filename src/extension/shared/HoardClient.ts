@@ -42,35 +42,36 @@ interface EdenResponse {
 }
 
 /** How the server words a failure. */
-const ErrorBody = Schema.Struct({ detail: Schema.String });
+const ErrorBody = Schema.Struct({
+  detail: Schema.String,
+  jobId: Schema.optionalKey(Schema.String),
+});
 
 /**
  * {@link fromEden} with two facts it drops: Eden reports an unreachable server
  * as a made-up 503 without a response, which becomes status 0 here, and the
  * server's own explanation replaces the generic reason.
  *
- * @param send - Starts the call. It runs once per Effect execution.
+ * @param send - Starts the call. It runs once per Effect execution; the signal ends one that is interrupted.
  */
 export const request = <R extends EdenResponse>(
-  send: () => PromiseLike<R>,
+  send: (signal: AbortSignal) => PromiseLike<R>,
 ): Effect.Effect<NonNullable<R["data"]>, ApiError> =>
   Effect.suspend(() => {
-    let detail = Option.none<string>();
-    return fromEden(async () => {
-      const result = await send();
+    let told = Option.none<typeof ErrorBody.Type>();
+    return fromEden(async (signal) => {
+      const result = await send(signal);
       if (result.error !== null && result.response === undefined) {
         throw new Error("The server can't be reached");
       }
-      detail = Option.map(
-        Schema.decodeUnknownOption(ErrorBody)(result.error?.value),
-        (body) => body.detail,
-      );
+      told = Schema.decodeUnknownOption(ErrorBody)(result.error?.value);
       return result;
     }).pipe(
       Effect.mapError((error) =>
-        Option.match(detail, {
+        Option.match(told, {
           onNone: () => error,
-          onSome: (reason) => new ApiError({ status: error.status, reason }),
+          onSome: ({ detail, ...rest }) =>
+            new ApiError({ status: error.status, reason: detail, ...rest }),
         }),
       ),
     );

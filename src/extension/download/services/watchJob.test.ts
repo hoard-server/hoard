@@ -37,6 +37,8 @@ const api = (
   let next = 0;
   return {
     list: Effect.die("unused"),
+    inspectTorrent: () => Effect.die("unused"),
+    addTorrent: () => Effect.die("unused"),
     categories: Effect.die("unused"),
     disk: Effect.die("unused"),
     pluginSites: Effect.die("unused"),

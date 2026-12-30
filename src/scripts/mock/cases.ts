@@ -24,7 +24,7 @@ export interface MockCase {
   /**
    * The address, from the site's root. `{id}` is new each time the page is
    * loaded, so a case that counts requests starts afresh; `{until}` is a
-   * minute later than that.
+   * minute later than that. {@link MAGNET} is no address: the page puts the link there.
    */
   readonly path: string;
   /** The link's text. */
@@ -44,8 +44,13 @@ export interface MockGroup {
   readonly about: string;
   /** Needs the videos that ffmpeg makes. */
   readonly media?: true;
+  /** Needs the client that shares the torrent, which is an aria2c. */
+  readonly torrent?: true;
   readonly cases: ReadonlyArray<MockCase>;
 }
+
+/** Stands for the magnet link, which names the address the page was opened at. */
+export const MAGNET = "{magnet}";
 
 /** Sizes the site and its cases share. */
 export const SIZES = {
@@ -376,6 +381,26 @@ export const GROUPS: ReadonlyArray<MockGroup> = [
         does: "Answers a link to a .zip with a page that asks to sign in.",
         expect: "Saves the page as film.zip: it does not look inside files.",
         ending: { state: "done", file: "Compressed/film.zip", holds: SIGN_IN_PAGE },
+      },
+    ],
+  },
+  {
+    title: "Torrents",
+    about:
+      "One torrent of five files, 27 MB, shared by one client on this computer at 1 MB/s. Its tracker is this site.",
+    torrent: true,
+    cases: [
+      {
+        path: "/torrent/series.torrent",
+        name: "Torrent file",
+        does: "Sends a .torrent file.",
+        expect: "Shows its files to choose from, and downloads only those that are ticked.",
+      },
+      {
+        path: MAGNET,
+        name: "Magnet link",
+        does: "Leads to the same torrent, without a file.",
+        expect: "Asks the client for the list of files first, then shows the same choice.",
       },
     ],
   },

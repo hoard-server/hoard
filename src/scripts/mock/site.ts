@@ -6,6 +6,7 @@ import { GROUPS, KINDS, NAMES, SIGN_IN_PAGE, SIZES } from "./cases.ts";
 import { contentOf } from "./content.ts";
 import { SUBTITLES } from "./media.ts";
 import { indexPage } from "./page.ts";
+import { MockTorrent, TORRENT_PATHS } from "./torrent.ts";
 
 /** One request the site received. */
 export interface SeenRequest {
@@ -24,6 +25,8 @@ export interface MockSiteOptions {
   readonly port?: number;
   /** A folder that `makeMedia` filled; without it there are no videos. */
   readonly media?: string;
+  /** Shares the torrent with this aria2c, its files in this folder; without it nobody does. */
+  readonly share?: { readonly aria2c: string; readonly folder: string };
   /** Called after each answer, for a log. */
   readonly onRequest?: (line: string) => void;
 }
@@ -111,6 +114,7 @@ export class MockSite {
   private readonly counts = new Map<string, number>();
   /** Answers being sent now, by address. */
   private readonly sending = new Map<string, number>();
+  private readonly torrent = new MockTorrent();
   private readonly routes: ReadonlyMap<string, Route>;
 
   constructor(private readonly options: MockSiteOptions = {}) {
@@ -137,11 +141,19 @@ export class MockSite {
       ports.push((server.address() as AddressInfo).port);
     }
     this.ports = [ports[0] ?? 0, ports[1] ?? 0];
-    return `http://127.0.0.1:${this.ports[0]}`;
+    // One that listens at a single address is not at 127.0.0.1 too.
+    const own = ["0.0.0.0", "::"].includes(host) ? "127.0.0.1" : host;
+    const origin = `http://${own}:${this.ports[0]}`;
+    const { share } = this.options;
+    if (share) {
+      await this.torrent.share(share.aria2c, share.folder, origin, host !== "127.0.0.1");
+    }
+    return origin;
   }
 
   /** Stops listening and drops open connections. */
   async close(): Promise<void> {
+    await this.torrent.close();
     await Promise.all(
       this.servers.map((server) => {
         server.closeAllConnections();
@@ -291,7 +303,18 @@ export class MockSite {
           : route(request, response, url);
 
     return new Map<string, Route>([
-      ["/", (_, response) => html(response, indexPage(this.options.media !== undefined))],
+      [
+        "/",
+        (_, response, url) =>
+          html(
+            response,
+            indexPage({
+              media: this.options.media !== undefined,
+              shared: this.options.share !== undefined,
+              magnet: this.torrent.magnet(url.origin),
+            }),
+          ),
+      ],
       [
         "/inter.woff2",
         async (_, response) => {
@@ -414,6 +437,20 @@ export class MockSite {
       ],
       ["/access/form-link", (_, response) => leadTo(response, "/access/from-a-form-link.bin", 303)],
       ["/access/from-a-form-link.bin", small],
+
+      [
+        TORRENT_PATHS.file,
+        (_, response, url) => {
+          response.writeHead(200, { "content-type": "application/x-bittorrent" });
+          response.end(this.torrent.file(url.origin));
+        },
+      ],
+      [
+        TORRENT_PATHS.tracker,
+        (request, response, url) => {
+          response.end(this.torrent.announce(url, request.socket));
+        },
+      ],
 
       ["/trouble/500/file.bin", (_, response) => text(response, 500, "broken")],
       ["/trouble/503/file.bin", (_, response) => text(response, 503, "busy")],

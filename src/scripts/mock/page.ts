@@ -1,4 +1,4 @@
-import { GROUPS, type MockCase, type MockGroup } from "./cases.ts";
+import { GROUPS, MAGNET, type MockCase, type MockGroup } from "./cases.ts";
 
 /** How long an expiring link on the page works. */
 const LINK_LIFE_MS = 60_000;
@@ -9,8 +9,18 @@ export const addressOf = ({ path }: Pick<MockCase, "path">, now: number = Date.n
 
 const escaped = (text: string): string => Bun.escapeHTML(text);
 
-const row = (item: MockCase): string => {
-  const href = escaped(addressOf(item));
+/** What the site has besides its plain files. */
+export interface Extras {
+  /** ffmpeg made the videos. */
+  readonly media: boolean;
+  /** Somebody shares the torrent. */
+  readonly shared: boolean;
+  /** The torrent's magnet link. */
+  readonly magnet: string;
+}
+
+const row = (item: MockCase, magnet: string): string => {
+  const href = escaped(item.path === MAGNET ? magnet : addressOf(item));
   const name = escaped(item.name);
   return `<tr>
 <th scope="row">${
@@ -23,15 +33,23 @@ const row = (item: MockCase): string => {
 </tr>`;
 };
 
-const section = (group: MockGroup, index: number, media: boolean): string => `<section>
+/** What to run for a group that is not available; `null` for one that is. */
+const missing = (group: MockGroup, { media, shared }: Extras): string | null =>
+  group.media && !media
+    ? "ffmpeg was not found. Run src/scripts/fetch-tools.sh"
+    : group.torrent && !shared
+      ? "aria2c was not found. Run src/scripts/fetch-aria2.sh"
+      : null;
+
+const section = (group: MockGroup, index: number, extras: Extras): string => `<section>
 <h2 id="group-${index}">${escaped(group.title)}</h2>
 <p>${escaped(group.about)}</p>
 ${
-  group.media && !media
-    ? "<p><strong>Not available:</strong> ffmpeg was not found. Run src/scripts/fetch-tools.sh and start the mock site again.</p>"
+  missing(group, extras) !== null
+    ? `<p><strong>Not available:</strong> ${missing(group, extras)} and start the mock site again.</p>`
     : `<div class="table" role="region" tabindex="0" aria-labelledby="group-${index}"><table>
 <thead><tr><th scope="col">Download</th><th scope="col">What the site does</th><th scope="col">What Hoard does</th></tr></thead>
-<tbody>${group.cases.map(row).join("\n")}</tbody>
+<tbody>${group.cases.map((item) => row(item, extras.magnet)).join("\n")}</tbody>
 </table></div>`
 }
 </section>`;
@@ -78,7 +96,7 @@ thead th:first-child { inline-size: 26%; }
 }`;
 
 /** The first page: every case, with links made for this visit. */
-export const indexPage = (media: boolean): string => `<!doctype html>
+export const indexPage = (extras: Extras): string => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -90,6 +108,6 @@ export const indexPage = (media: boolean): string => `<!doctype html>
 <body>
 <h1>Mock site for Hoard</h1>
 <p>Click a link with Capture downloads on, right-click it for Download with Hoard, or paste its address in the dashboard. Reload this page for fresh links: some work once, or for a minute.</p>
-<main>${GROUPS.map((group, index) => section(group, index, media)).join("\n")}</main>
+<main>${GROUPS.map((group, index) => section(group, index, extras)).join("\n")}</main>
 </body>
 </html>`;

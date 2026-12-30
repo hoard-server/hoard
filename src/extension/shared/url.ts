@@ -1,4 +1,5 @@
 /** Pure helpers for addresses, referrers and names. No browser APIs here. */
+import { isMagnet } from "../../domain/Torrent.ts";
 
 /** Longest header-like value the server accepts. */
 export const MAX_LINE = 8192;
@@ -14,6 +15,9 @@ export const isDownloadable = (url: string): boolean => {
   const protocol = parse(url)?.protocol;
   return protocol === "http:" || protocol === "https:";
 };
+
+/** Whether an address can be sent to Hoard: a web address, or a torrent's magnet link. */
+export const isSendable = (url: string): boolean => isDownloadable(url) || isMagnet(url);
 
 /** Whether a host name means this machine. */
 export const isLoopback = (hostname: string): boolean =>
@@ -161,13 +165,15 @@ export const suggestFileName = (url: string): string => {
 
 /**
  * Chooses what a right click meant when it hit both a link and a media
- * element: the link when it points at a file, otherwise the media itself.
+ * element: the link when it points at a file or a torrent, as the magnet
+ * pictures of many sites do, otherwise the media itself.
  */
 export const pickTarget = (
   linkUrl: string | undefined,
   srcUrl: string | undefined,
 ): string | undefined => {
   if (linkUrl === undefined) return srcUrl;
+  if (isMagnet(linkUrl)) return linkUrl;
   if (srcUrl === undefined || !isDownloadable(srcUrl)) return linkUrl;
   return suggestFileName(linkUrl) === "" ? srcUrl : linkUrl;
 };

@@ -5,7 +5,8 @@ import { Locator } from "effect/ui/testing";
 
 import { Jobs } from "../../../server/ports/Jobs.ts";
 
-import { EVERY_STATE, eventually } from "../../testing.ts";
+import { SILENT_MAGNET, TEST_MAGNET } from "../../../server/torrents/fakeTorrents.testing.ts";
+import { EVERY_STATE, eventually, job } from "../../testing.ts";
 import {
   addDialog,
   address,
@@ -15,6 +16,8 @@ import {
   fileName,
   inRow,
   jobRows,
+  menuItem,
+  more,
   play,
   playApp,
   role,
@@ -225,7 +228,9 @@ describe("Downloads: adding a link", () => {
         yield* page.click(button("Continue"));
         yield* page
           .expect(
-            Locator.text("Start with https:// or http://, such as https://example.com/file.iso"),
+            Locator.text(
+              "Start with https://, http:// or magnet:, such as https://example.com/file.iso",
+            ),
           )
           .toExist();
         expect(server.requests).not.toContain("POST /api/jobs/resolve");
@@ -315,6 +320,147 @@ describe("Downloads: focus after the add dialog", () => {
         yield* page.click(button("Start download"));
         yield* eventually(page.expect(addDialog).toBeAbsent());
         yield* page.expect(fab).toBeFocused();
+      }),
+    ));
+});
+
+describe("Downloads: adding a torrent", () => {
+  const added = (server: {
+    runtime: { runPromise: <A>(e: Effect.Effect<A, never, Jobs>) => Promise<A> };
+  }) =>
+    Effect.promise(() =>
+      server.runtime.runPromise(
+        Effect.gen(function* () {
+          const jobs = yield* Jobs;
+          const [job] = yield* jobs.list;
+          return job && { job, ...(yield* Effect.orDie(jobs.torrent(job.id))) };
+        }),
+      ),
+    );
+  const files = role("dialog", { name: "Download torrent" });
+
+  for (const [what, from] of [
+    ["a magnet link", TEST_MAGNET],
+    ["the address of a torrent file", "https://files.example/series.torrent"],
+  ] as const) {
+    test(`${what} shows its files, and adds those ticked`, () =>
+      play({}, (server, page) =>
+        Effect.gen(function* () {
+          yield* page.click(addUrl);
+          yield* page.type(address, from);
+          yield* page.click(button("Continue"));
+          yield* eventually(page.expect(files).toExist());
+          yield* page.click(role("checkbox", { name: "Everything in Season 1" }));
+          yield* page.expect(category).toHaveValue("other");
+          yield* page.click(button("Download 3.0 KB"));
+          yield* eventually(page.expect(files).toBeAbsent());
+          yield* eventually(page.expect(row("A series")).toExist());
+          expect(yield* added(server)).toMatchObject({
+            job: { engine: "torrent", sizeBytes: 3000 },
+            chosen: [3, 4],
+          });
+        }),
+      ));
+  }
+
+  test("one already in the list, and one nobody answers for, are told on step 1", () =>
+    play({}, (server, page) =>
+      Effect.gen(function* () {
+        yield* page.click(addUrl);
+        yield* page.type(address, SILENT_MAGNET);
+        yield* page.click(button("Continue"));
+        yield* eventually(
+          page.expect(Locator.text("Nobody has sent the list of files yet.")).toExist(),
+        );
+        yield* page.click(button("Take every file"));
+        yield* eventually(page.expect(row("Forgotten")).toExist());
+        expect(yield* added(server)).toMatchObject({ info: null, chosen: null });
+        yield* page.click(addUrl);
+        yield* page.type(address, SILENT_MAGNET);
+        yield* page.click(button("Continue"));
+        yield* eventually(
+          page.expect(Locator.text("This torrent is in the list already: Forgotten.")).toExist(),
+        );
+      }),
+    ));
+
+  test("a torrent file that was downloaded asks to be opened, and Open shows its files", () =>
+    play(
+      {
+        jobs: [
+          // From before the page was opened, and one the extension asks about.
+          job({ id: "old", fileName: "old.torrent", state: "done" }),
+        ],
+      },
+      (server, page) =>
+        Effect.gen(function* () {
+          const question = Locator.text("Open this torrent?");
+          const download = (name: string) =>
+            Effect.gen(function* () {
+              yield* page.click(addUrl);
+              yield* page.type(address, `https://files.example/at-once/get?file=${name.length}`);
+              yield* page.click(button("Continue"));
+              yield* eventually(page.expect(role("dialog", { name: "Download file" })).toExist());
+              yield* page.type(fileName, name);
+              yield* page.click(button("Start download"));
+              yield* eventually(page.expect(row(name)).toExist());
+            });
+          yield* eventually(page.expect(row("old.torrent")).toExist());
+          yield* page.expect(question).toBeAbsent();
+
+          yield* download("first.torrent");
+          yield* eventually(page.expect(question).toExist());
+          yield* page.click(button("Not now"));
+          yield* page.expect(question).toBeAbsent();
+
+          yield* download("second.torrent");
+          yield* eventually(page.expect(question).toExist());
+          yield* page.click(button("Open"));
+          yield* eventually(page.expect(files).toExist());
+          yield* page.expect(question).toBeAbsent();
+          yield* page.click(role("checkbox", { name: "Everything in Season 1" }));
+          yield* page.click(button("Download 3.0 KB"));
+          yield* eventually(page.expect(row("A series")).toExist());
+          expect(yield* added(server)).toMatchObject({ chosen: [3, 4] });
+
+          // The next address is asked for as ever.
+          yield* page.click(addUrl);
+          yield* page.expect(role("dialog", { name: "Add a download" })).toExist();
+        }),
+    ));
+
+  test("the menu of a downloaded torrent file opens it too, and a failure is told", () =>
+    play({ jobs: [job({ id: "old", fileName: "old.torrent", state: "done" })] }, (server, page) =>
+      Effect.gen(function* () {
+        yield* eventually(page.expect(row("old.torrent")).toExist());
+        const openIt = Effect.gen(function* () {
+          yield* page.click(more("old.torrent"));
+          yield* page.click(menuItem("old.torrent", "Open torrent…"));
+        });
+        server.state.refuse.set("/api/torrents/inspect", {
+          error: "TorrentExists",
+          detail: "This torrent is in the list already: A series",
+        });
+        yield* openIt;
+        yield* eventually(
+          page.expect(Locator.text("This torrent is in the list already: A series")).toExist(),
+        );
+        yield* page.expect(files).toBeAbsent();
+        server.state.refuse.clear();
+        yield* openIt;
+        yield* eventually(page.expect(files).toExist());
+      }),
+    ));
+
+  test("a torrent file that can't be used is still offered as a file", () =>
+    play({}, (server, page) =>
+      Effect.gen(function* () {
+        server.state.fail.set("/api/torrents/inspect", 500);
+        yield* page.click(addUrl);
+        yield* page.type(address, "https://files.example/x.torrent");
+        yield* page.click(button("Continue"));
+        yield* eventually(page.expect(role("dialog", { name: "Download file" })).toExist());
+        yield* page.expect(Locator.text("You can still save the file itself.")).toExist();
       }),
     ));
 });

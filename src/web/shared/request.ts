@@ -52,18 +52,18 @@ export const plainWords = (refusal: Refusal): string => {
  * and `Retry-After`. The {@link ApiError}'s `reason` is in plain words, from
  * `explain` first, so a view shows it as it is.
  *
- * @param send - Starts the call. It runs once per Effect execution.
+ * @param send - Starts the call. It runs once per Effect execution; the signal ends one that is interrupted.
  * @param explain - Words for the refusals this call expects.
  */
 export const request = <R extends EdenResponse>(
-  send: () => PromiseLike<R>,
+  send: (signal: AbortSignal) => PromiseLike<R>,
   explain: Explain = () => null,
 ): Effect.Effect<NonNullable<R["data"]>, ApiError> =>
   Effect.suspend(() => {
     let body = Option.none<typeof ErrorBody.Type>();
     let retryAfterSeconds: number | null = null;
-    return fromEden(async () => {
-      const result = await send();
+    return fromEden(async (signal) => {
+      const result = await send(signal);
       body = Schema.decodeUnknownOption(ErrorBody)(result.error?.value);
       const retry = Number(result.response?.headers.get("retry-after") ?? Number.NaN);
       retryAfterSeconds = Number.isFinite(retry) ? retry : null;

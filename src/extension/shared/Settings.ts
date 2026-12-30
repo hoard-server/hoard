@@ -107,6 +107,8 @@ export const PendingDownload = Schema.Struct({
   ending: Schema.optionalKey(Schema.String),
   /** Taken over from Chrome, which can have it back. */
   caught: Schema.optionalKey(Schema.Boolean),
+  /** The server's job that downloaded the link, a torrent file, which is to be opened. */
+  opens: Schema.optionalKey(Schema.String),
 });
 
 /** Decoded form of {@link PendingDownload}. */

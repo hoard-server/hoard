@@ -164,6 +164,8 @@ export const startSeeder = async (options: {
   readonly announce: string;
   readonly single?: boolean;
   readonly uploadLimit?: number;
+  /** Other computers may connect to it too; else only this one. */
+  readonly open?: boolean;
 }) => {
   const { folder, name, files } = options;
   for (const { path, bytes } of files) {
@@ -178,6 +180,7 @@ export const startSeeder = async (options: {
       "--no-conf=true",
       `--dir=${folder}`,
       `--listen-port=${freePort()}`,
+      ...(options.open === true ? [] : ["--interface=127.0.0.1"]),
       "--enable-dht=false",
       "--disable-ipv6=true",
       "--check-integrity=true",

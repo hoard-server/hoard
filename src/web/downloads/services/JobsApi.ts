@@ -13,6 +13,8 @@ import {
   wireMedia,
 } from "../../../domain/Job.ts";
 import type { Resolved } from "../../../domain/Resolve.ts";
+import type { FilesArrived, JobTorrent, TorrentOffer } from "../../../domain/Torrent.ts";
+import { type NewTorrent, type TorrentToInspect, torrentBody } from "../../../client/torrents.ts";
 import { type Explain, request } from "../../shared/request.ts";
 
 /** A change of state that runs at once: pause or resume. */
@@ -43,13 +45,31 @@ const explainCreate: Explain = ({ status, error, detail }) => {
   return null;
 };
 
+/** Words from the server as a sentence. */
+const withStop = (words: string): string => (/[.!?]$/.test(words) ? words : `${words}.`);
+
 /** What a refused lookup means: the server's words for a refused address or page. */
 const explainResolve: Explain = ({ status, error, detail }) => {
   if (error === "UrlRefused" && detail !== null)
     return explainCreate({ status, error, detail, retryAfterSeconds: null });
-  if (error === "LookupFailed" && detail !== null) return `${detail}.`.replace(/\.\.$/, ".");
+  if (error === "LookupFailed" && detail !== null) return withStop(detail);
   if (status === 429) return "Hoard is looking other addresses up. Try again in a moment.";
   return null;
+};
+
+/** What a refused torrent means: the server's words. */
+const explainTorrent: Explain = ({ status, error, detail, retryAfterSeconds }) => {
+  if (error === "UrlRefused") return explainCreate({ status, error, detail, retryAfterSeconds });
+  if (error?.startsWith("Torrent") === true && detail !== null) return withStop(detail);
+  if (status === 413) return "This torrent file is too large to send.";
+  return null;
+};
+
+/** What a refused change of a torrent's files means. */
+const explainFiles: Explain = (refusal) => {
+  if (refusal.status === 409) return "This download has ended, so its files can't be changed.";
+  if (refusal.status === 404) return "That download is gone from the server.";
+  return explainTorrent(refusal);
 };
 
 /** What a refused pause, resume or move means. */
@@ -89,6 +109,15 @@ export class JobsApi extends Context.Service<
     create(input: NewJob): Effect.Effect<Job, ApiError>;
     /** Looks an address up: a page with what can be taken from it, or a file with its size. */
     resolve(url: string): Effect.Effect<Resolved, ApiError>;
+    /** What a torrent holds. For a magnet link this may take a minute, and interrupting ends it. */
+    inspectTorrent(torrent: TorrentToInspect): Effect.Effect<TorrentOffer, ApiError>;
+    addTorrent(torrent: NewTorrent): Effect.Effect<Job, ApiError>;
+    /** What a torrent holds, and which of its files are downloaded. */
+    torrent(id: string): Effect.Effect<JobTorrent, ApiError>;
+    /** How much of each of its files has arrived. */
+    filesArrived(id: string): Effect.Effect<FilesArrived, ApiError>;
+    /** Changes which files an unfinished torrent downloads; `null` for all. */
+    chooseFiles(id: string, files: ReadonlyArray<number> | null): Effect.Effect<Job, ApiError>;
     control(id: string, action: RunAction): Effect.Effect<Job, ApiError>;
     /** Moves a waiting job to just before another one, or to the end for `null`. */
     move(id: string, before: string | null): Effect.Effect<Job, ApiError>;
@@ -130,6 +159,20 @@ export class JobsApi extends Context.Service<
           request(
             () => client.api.jobs.resolve.post({ url: url.trim(), cookies: [] }),
             explainResolve,
+          ),
+        inspectTorrent: (torrent) =>
+          request(
+            (signal) => client.api.torrents.inspect.post(torrent, { fetch: { signal } }),
+            explainTorrent,
+          ),
+        addTorrent: (torrent) =>
+          request(() => client.api.torrents.post(torrentBody(torrent)), explainTorrent),
+        torrent: (id) => request(() => client.api.jobs({ id }).torrent.get(), explainFiles),
+        filesArrived: (id) => request(() => client.api.jobs({ id }).files.get(), explainFiles),
+        chooseFiles: (id, files) =>
+          request(
+            () => client.api.jobs({ id }).files.post({ files: files && [...files] }),
+            explainFiles,
           ),
         control: (id, action) =>
           request(() => client.api.jobs({ id })[action].post(), explainControl),

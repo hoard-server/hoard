@@ -27,8 +27,8 @@ do it before you expose the port. The key has 192 random bits and that strength 
 its protection: a wrong key is refused at once, and there is deliberately no
 back-off on it, so nobody without the key can ever delay the person who has it.
 
-An optional `.env` beside `compose.yaml` changes the port (`HOARD_PORT`) and the
-hosts that may be private (`ALLOWED_HOSTS`). Start from the example, uncomment
+An optional `.env` beside `compose.yaml` changes the port (`HOARD_PORT`), the port
+for torrents (`TORRENT_PORT`) and the hosts that may be private (`ALLOWED_HOSTS`). Start from the example, uncomment
 what you need, and run `docker compose up -d` again:
 
 ```sh
@@ -149,6 +149,30 @@ docker compose up -d
 ```
 
 `HOARD_DATA` does the same for the database, `secret.key` and `setup-key`.
+
+### Torrents
+
+Other people's torrent programs connect to Hoard on port 52413, TCP and UDP. `compose.yaml` publishes
+both. To be reached from the internet, forward both on your router to the machine Hoard runs on, and
+allow them in its firewall if it has one. Without that, torrents still download from the peers Hoard
+can reach itself, only from fewer of them.
+
+To use another port, set `TORRENT_PORT` in `.env` and run `docker compose up -d` again. Hoard tells
+peers this number, so it must be the same on the router, on the host and in the container; the compose
+file keeps the last two alike. If your `compose.yaml` is from an earlier version, fetch it again or add
+these lines to it, each under the heading of that name:
+
+```yaml
+environment:
+  TORRENT_PORT: "${TORRENT_PORT:-52413}"
+ports:
+  - "${TORRENT_PORT:-52413}:${TORRENT_PORT:-52413}/tcp"
+  - "${TORRENT_PORT:-52413}:${TORRENT_PORT:-52413}/udp"
+```
+
+This port is for peers only. Do not send it through the reverse proxy of the dashboard. Peers see
+your internet address, and they are not held to the rule against private addresses: see
+[Torrents](../README.md#torrents) in the main README.
 
 ### Existing installs
 
@@ -336,7 +360,11 @@ proxy_set_header X-Forwarded-Host $http_host;
 proxy_set_header X-Forwarded-Proto $scheme;
 proxy_buffering off;
 proxy_read_timeout 1h;
+client_max_body_size 8m;
 ```
+
+The last line is for torrents: a `.torrent` file is sent in one request, of up to 8 MiB, and nginx
+refuses more than 1 MiB unless told otherwise, with 413. Other proxies may have a limit of their own.
 
 Use `$http_host`, not `$host`: `$host` drops the port, so on a non-default port
 (such as `:8443`) the browser's `Origin` no longer matches and every sign-in and

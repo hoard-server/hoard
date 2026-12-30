@@ -207,6 +207,139 @@
   }
 
   /*
+   * The files of a torrent: a scrolling list of rows with a box, a picture, a
+   * name and a size. A folder's row is a button that folds it, with its box laid
+   * over the gap the button leaves for it, as one control can't hold another.
+   */
+  .file-list {
+    --file-row: 2.25rem;
+    max-block-size: 22rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-block: 0.25rem;
+
+    @media (pointer: coarse) {
+      --file-row: 2.75rem;
+    }
+  }
+
+  .file-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem;
+    min-block-size: var(--file-row);
+    padding: 0.25rem 0.75rem 0.25rem 2.25rem;
+
+    &:hover {
+      background: light-dark(rgb(15 23 42 / 0.04), rgb(255 255 255 / 0.05));
+    }
+  }
+
+  .file-inside > .file-row {
+    padding-inline-start: 3.625rem;
+  }
+
+  .file-folder {
+    position: relative;
+
+    & > .file-row {
+      grid-template-columns: 1rem auto minmax(0, 1fr) auto;
+      padding-inline-start: 0.75rem;
+      /* The box's place, between the chevron and the picture. */
+      & > :nth-child(2) {
+        margin-inline-start: 1.5rem;
+      }
+    }
+
+    & > .file-folder-box {
+      position: absolute;
+      inset-block-start: calc((var(--file-row) - 1rem) / 2);
+      inset-inline-start: 2.25rem;
+      z-index: 1;
+    }
+  }
+
+  /*
+   * With progress: columns where there is room for them, else a second line
+   * under the name. The last columns have fixed widths, so files and folders,
+   * which begin at different places, line up.
+   */
+  .file-list[data-progress] {
+    container: file-list / inline-size;
+
+    & .file-row {
+      /* The name keeps its place; how far it is goes under it. */
+      grid-template-rows: calc(var(--file-row) - 0.5rem) auto;
+      row-gap: 0;
+    }
+  }
+
+  .file-heads {
+    display: none;
+  }
+
+  .file-progress {
+    grid-row: 2;
+    grid-column: 2 / -1;
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr) 2.25rem 3.5rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding-block-end: 0.25rem;
+    white-space: nowrap;
+  }
+
+  .file-folder .file-progress {
+    grid-column-start: 3;
+  }
+
+  @container file-list (width >= 44rem) {
+    .file-heads,
+    .file-list .file-row,
+    .file-folder > .file-row {
+      --progress-columns: 5.75rem 5rem 2.25rem 4.5rem 4rem;
+    }
+
+    .file-list .file-row {
+      grid-template-columns: auto auto minmax(0, 1fr) var(--progress-columns);
+    }
+
+    .file-list .file-folder > .file-row {
+      grid-template-columns: 1rem auto minmax(0, 1fr) var(--progress-columns);
+    }
+
+    .file-progress {
+      display: contents;
+    }
+
+    .file-heads {
+      display: grid;
+      position: sticky;
+      z-index: 2;
+      inset-block-start: 0;
+      background: var(--surface);
+      grid-template-columns: minmax(0, 1fr) var(--progress-columns);
+      gap: 0.625rem;
+      padding: 0.25rem 0.75rem 0.25rem 4.875rem;
+
+      & > :nth-child(3) {
+        grid-column: span 2;
+      }
+    }
+  }
+
+  .file-chevron {
+    [aria-expanded="true"] > & {
+      rotate: 90deg;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: rotate 0.15s ease-out;
+    }
+  }
+
+  /*
    * A list to pick from, opened by a button like a select's: under it, as wide,
    * or above it where there is no room. Without anchor positioning it keeps the
    * browser's own place, the middle of the window.

@@ -10,7 +10,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { findFfmpeg } from "../e2e/harness.ts";
+import { findAria2, findFfmpeg } from "../e2e/harness.ts";
 import { makeMedia } from "./media.ts";
 import { MockSite } from "./site.ts";
 
@@ -40,15 +40,26 @@ if (ffmpeg) {
   console.log("No ffmpeg found, so there are no videos. Run src/scripts/fetch-tools.sh for it.");
 }
 
-if (stopping.signal.aborted) process.exit();
-stopping.signal.addEventListener("abort", () => process.exit());
+/** The aria2c that shares the torrent; without one there is only its file. */
+const aria2c = (() => {
+  try {
+    return findAria2();
+  } catch {
+    console.log("No aria2c found, so nobody shares the torrent. Run src/scripts/fetch-aria2.sh.");
+    return null;
+  }
+})();
 
+if (stopping.signal.aborted) process.exit();
 const site = new MockSite({
   host: values.host,
   port,
   onRequest: (line) => console.log(line),
   ...(ffmpeg ? { media: folder } : {}),
+  ...(aria2c ? { share: { aria2c, folder: join(folder, "torrent") } } : {}),
 });
+// The client that shares the torrent is a program of its own, which has to stop too.
+stopping.signal.addEventListener("abort", () => void site.close().finally(() => process.exit()));
 await site.start();
 
 const everywhere = values.host === "0.0.0.0";

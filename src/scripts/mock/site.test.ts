@@ -4,10 +4,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { GROUPS, SIZES } from "./cases.ts";
+import { GROUPS, MAGNET, SIZES } from "./cases.ts";
 import { contentOf } from "./content.ts";
 import { addressOf, indexPage } from "./page.ts";
 import { MockSite, otherOriginOf } from "./site.ts";
+import { MockTorrent, TORRENT_FILES } from "./torrent.ts";
+import { readMagnet, readTorrent } from "../../server/torrents/metainfo.ts";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 
@@ -50,6 +52,7 @@ describe("the site", () => {
     // Only the head is read: some of the files are large, or slow.
     const lost = await Promise.all(
       GROUPS.flatMap(({ cases }) => cases).map(async (item) => {
+        if (item.path === MAGNET) return [];
         const answer = await fetch(`${base}${addressOf(item)}`, {
           method: item.form ? "POST" : "GET",
           redirect: "manual",
@@ -119,8 +122,54 @@ describe("the site", () => {
   });
 
   test("its page says when there are no videos", () => {
-    expect(indexPage(false)).toContain("ffmpeg was not found");
-    expect(indexPage(true)).not.toContain("ffmpeg was not found");
+    const page = (media: boolean, shared: boolean) => indexPage({ media, shared, magnet: "" });
+    expect(page(false, true)).toContain("ffmpeg was not found");
+    expect(page(true, false)).toContain("aria2c was not found");
+    expect(page(true, true)).not.toContain("was not found");
+  });
+
+  test("its torrent file and its magnet link are of the same torrent", async () => {
+    const info = readTorrent(await (await get("/torrent/series.torrent")).bytes());
+    expect(info.files.map(({ path }) => path)).toEqual(TORRENT_FILES.map(({ path }) => path));
+    const magnet = new MockTorrent().magnet(base);
+    expect(readMagnet(magnet).infoHash).toBe(info.infoHash);
+    expect(magnet).toContain(encodeURIComponent(`${base}/torrent/announce`));
+    const page = indexPage({ media: true, shared: true, magnet });
+    expect(page).toContain(`href="${magnet.replaceAll("&", "&amp;")}"`);
+  });
+
+  test("its tracker tells each of the others, at the address it was asked at", async () => {
+    const ask = async (port: number, event = "") =>
+      Buffer.from(
+        await (await get(`/torrent/announce?port=${port}&event=${event}`)).bytes(),
+      ).toString("latin1");
+    expect(await ask(6881)).toEndWith("5:peers6:\x7f\x00\x00\x01\x1a\xe1e");
+    expect(await ask(6882)).toContain("5:peers12:");
+    expect(await ask(6881, "stopped")).toContain("5:peers6:");
+  });
+
+  test("its tracker names one on its own computer by the address another reached it at", () => {
+    const torrent = new MockTorrent();
+    const ask = (port: number, remoteAddress: string, localAddress: string) =>
+      Buffer.from(
+        torrent.announce(new URL(`http://mock.lan/torrent/announce?port=${port}`), {
+          remoteAddress,
+          localAddress,
+        }),
+      ).toString("latin1");
+    ask(6881, "127.0.0.1", "127.0.0.1");
+    // 192.168.1.10, not the other's own 127.0.0.1.
+    expect(ask(6882, "::ffff:192.168.1.20", "::ffff:192.168.1.10")).toContain(
+      "\xc0\xa8\x01\x0a\x1a\xe1",
+    );
+  });
+
+  test("tells its address when it listens at one only", async () => {
+    const other = new MockSite({ host: "localhost" });
+    const address = await other.start();
+    expect(address).toStartWith("http://localhost:");
+    expect((await fetch(address)).status).toBe(200);
+    await other.close();
   });
 });
 

@@ -8,6 +8,7 @@ import type { Job, JobState } from "../../../domain/Job.ts";
 import { LookupBusy } from "../../../domain/Resolve.ts";
 import { Jobs } from "../../../server/ports/Jobs.ts";
 import { fakePlugins, fakeTools, memoryStorage, testRuntime } from "../../../server/testing.ts";
+import { fakeTorrents } from "../../../server/torrents/fakeTorrents.testing.ts";
 import { PENDING, SAVED, testBrowser, type Setup } from "../../testing.ts";
 import { DownloadWindow, windowProps } from "./DownloadWindow.ts";
 import { fakeLookup, TEST_FILE } from "../../../server/jobs/testKit.testing.ts";
@@ -44,21 +45,19 @@ const oneJob = (state: JobState, more: Partial<Job> = {}) => {
     queuePosition: 1,
     ...more,
   };
+  /** With the torrents added since. */
+  const jobs = new Map([[job.id, job]]);
   const unused = Effect.die("unused");
   return ManagedRuntime.make(
     Layer.mergeAll(
       Layer.succeed(Jobs, {
-        inspectTorrent: () => Effect.die("unused"),
-        createTorrent: () => Effect.die("unused"),
-        torrent: () => Effect.die("unused"),
-        filesArrived: () => Effect.die("unused"),
-        chooseFiles: () => Effect.die("unused"),
+        ...fakeTorrents(jobs),
         diskSpace: Effect.die("unused"),
         create: () => unused,
-        get: () => Effect.succeed(job),
+        get: (id) => Effect.succeed(jobs.get(id) ?? job),
         log: () => Effect.succeed([]),
         speed: () => unused,
-        list: Effect.succeed([job]),
+        list: Effect.sync(() => [...jobs.values()]),
         pause: () => unused,
         resume: () => unused,
         remove: () => unused,
@@ -66,7 +65,7 @@ const oneJob = (state: JobState, more: Partial<Job> = {}) => {
         move: () => unused,
         setCategory: () => unused,
         settingsChanged: Effect.void,
-        watch: () => Stream.make(job),
+        watch: (id) => Stream.make(jobs.get(id) ?? job),
       }),
       memoryStorage,
       fakeTools(),
@@ -457,3 +456,25 @@ describe("DownloadWindow", () => {
     );
   });
 });
+
+test("a downloaded torrent file is opened in the same window, and its files are chosen there", () =>
+  play({ runtime: oneJob("done", { fileName: "series.torrent" }), pending: {} }, ({ state }) =>
+    Effect.gen(function* () {
+      const window = yield* HtmlPlay.make(DownloadWindow, {
+        pendingId: null,
+        jobId: "j1",
+        notice: null,
+      });
+      yield* window.expect(Locator.text("Open this torrent?")).toExist();
+      yield* window.click(role("button", { name: "Open" }));
+      yield* window.expect(Locator.attr("data-chosen")).toHaveText("4 of 4 files · 703 KB");
+      expect(state.fitted).toEqual(["choose"]);
+      // It is the same address as the finished one, which is no reason to warn.
+      yield* window.expect(Locator.attr("data-same")).toBeAbsent();
+      yield* window.click(role("checkbox", { name: "Episode 2.mkv" }));
+      yield* window.click(role("button", { name: "Download 403 KB" }));
+      yield* window.expect(status).toHaveText("Queued");
+      yield* window.expect(Locator.text("Open this torrent?")).toBeAbsent();
+      expect(state.pending.size).toBe(0);
+    }),
+  ));

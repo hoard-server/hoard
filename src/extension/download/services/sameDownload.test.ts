@@ -66,3 +66,13 @@ test("one under way comes before those that ended, and else the newest", () => {
   expect(sameDownload(ended, url)?.id).toBe("new");
   expect(sameDownload([...ended, job("now", url, "paused", 2)], url)?.id).toBe("now");
 });
+
+test("a torrent is known by its hash, however its link is written", () => {
+  const hash = "c9e15763f722f23e98a29decdfae341b98d53056";
+  const list = [job("a", `magnet:?xt=urn:btih:${hash}&dn=Pack`)];
+  expect(sameDownload(list, `magnet:?dn=Other&xt=urn:btih:${hash.toUpperCase()}`)?.id).toBe("a");
+  expect(sameDownload(list, `magnet:?xt=urn:btih:${"0".repeat(40)}&dn=Pack`)).toBeNull();
+  // Some sites write the same hash in base32.
+  const base32 = "magnet:?xt=urn:btih:ZHQVOY7XELZD5GFCTXWN7LRUDOMNKMCW";
+  expect(sameDownload(list, base32)?.id).toBe("a");
+});

@@ -8,6 +8,7 @@ import { Option, Schema } from "effect";
 import type { ApiKeyInfo } from "../../domain/ApiKey.ts";
 import type { Category } from "../../domain/Category.ts";
 import { DASHBOARD, isFinished, isRunning, type Job, type JobState } from "../../domain/Job.ts";
+import { isDownloadedTorrentFile } from "../../domain/Torrent.ts";
 import { CATEGORY_LOOK } from "../../ui/categoryLook.ts";
 import type { IconName } from "../../ui/icons.ts";
 import { formatBytes } from "../shared/format.ts";
@@ -124,11 +125,36 @@ export const countByView = (
   return { all: jobs.length, unfinished: jobs.length - finished, finished };
 };
 
+/** The downloaded torrent files in a list, which can be opened. */
+export const torrentFiles = (jobs: ReadonlyArray<Job>): ReadonlyArray<Job> =>
+  jobs.filter(isDownloadedTorrentFile);
+
+/**
+ * The torrent file to ask about: one added here that finished since the list
+ * was first shown. The extension asks about its own.
+ */
+export const torrentToAsk = (
+  jobs: ReadonlyArray<Job>,
+  settled: ReadonlyArray<string> | null,
+): Job | null =>
+  settled === null
+    ? null
+    : (torrentFiles(jobs).find(
+        ({ id, createdBy }) => createdBy === DASHBOARD && !settled.includes(id),
+      ) ?? null);
+
 /** What the status bar counts: what runs, waits and rests. */
 export const countRunning = (
-  jobs: ReadonlyArray<Pick<Job, "state">>,
-): { readonly downloading: number; readonly queued: number; readonly paused: number } => ({
-  downloading: jobs.filter((job) => isRunning(job.state)).length,
+  jobs: ReadonlyArray<Pick<Job, "state" | "waitingForPeers">>,
+): {
+  readonly downloading: number;
+  /** Torrents that run, but wait for peers: they are not among those that download. */
+  readonly peerless: number;
+  readonly queued: number;
+  readonly paused: number;
+} => ({
+  downloading: jobs.filter((job) => isRunning(job.state) && job.waitingForPeers !== true).length,
+  peerless: jobs.filter((job) => job.waitingForPeers === true).length,
   queued: jobs.filter((job) => job.state === "queued").length,
   paused: jobs.filter((job) => job.state === "paused").length,
 });
@@ -183,15 +209,20 @@ export const matchesSearch = (job: Job, query: string): boolean => {
 export const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
 
+/** How many torrents wait for peers, to put after a count; nothing for none. */
+export const peerlessWords = (peerless: number): string =>
+  peerless === 0 ? "" : ` · ${peerless} waiting for peers`;
+
 /** The line under a view's title: `24 items · 8.5 GiB total · 2 downloading`. */
 export const summarize = (jobs: ReadonlyArray<Job>): string => {
   const total = jobs.reduce((sum, job) => sum + (job.sizeBytes ?? 0), 0);
-  const running = jobs.filter((job) => isRunning(job.state)).length;
-  return [
+  const { downloading, peerless } = countRunning(jobs);
+  const parts = [
     plural(jobs.length, "item"),
     ...(total > 0 ? [`${formatBytes(total)} total`] : []),
-    ...(running > 0 ? [`${running} downloading`] : []),
-  ].join(" · ");
+    ...(downloading > 0 ? [`${downloading} downloading`] : []),
+  ];
+  return parts.join(" · ") + peerlessWords(peerless);
 };
 
 /** The speed of every running job together, in bytes per second. */

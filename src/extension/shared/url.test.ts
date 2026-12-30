@@ -113,6 +113,8 @@ describe("pickTarget", () => {
     expect(pickTarget("https://a.example/post/1", "data:image/png;base64,AA")).toBe(
       "https://a.example/post/1",
     );
+    // Many sites link a torrent with a picture of a magnet.
+    expect(pickTarget("magnet:?xt=urn:btih:abc", thumb)).toBe("magnet:?xt=urn:btih:abc");
     expect(pickTarget(undefined, thumb)).toBe(thumb);
     expect(pickTarget(file, undefined)).toBe(file);
     expect(pickTarget(undefined, undefined)).toBeUndefined();

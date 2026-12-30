@@ -34,6 +34,9 @@ describe("window titles", () => {
     expect(progressTitle(following(job("done"), null))).toBe("Hoard: Downloaded");
     expect(progressTitle(following(job("failed"), null))).toBe("Hoard: Download failed");
     expect(progressTitle(following(job("paused"), null))).toBe("Hoard: Paused");
+    expect(progressTitle(following({ ...job("downloading"), waitingForPeers: true }, null))).toBe(
+      "Hoard: Waiting for peers",
+    );
     expect(progressTitle(Removed.make({ job: null }))).toBe("Hoard: Removed");
     expect(progressTitle(Removed.make({ job: job("downloading") }))).toBe("Hoard: Removed");
     expect(progressTitle(null, true)).toBe("Hoard: Lost track of the download");

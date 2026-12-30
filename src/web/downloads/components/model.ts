@@ -9,6 +9,7 @@ import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { Job, RemovedFile } from "../../../domain/Job.ts";
+import { TorrentOffer } from "../../../domain/Torrent.ts";
 import { DEFAULT_DETAILS, DetailsLayout } from "../../shell/Preferences.ts";
 import { DEFAULT_LIST, ListLayout } from "../listLayout.ts";
 import { SortDirection, SortKey } from "../sort.ts";
@@ -236,6 +237,14 @@ export const DownloadsMessage = UiSchema.TaggedEnum({
   OpenedContextMenu: {},
   /** The address names a download to show, and the list is there. */
   FollowedLink: { id: Schema.String },
+  /** The list is there for the first time: the torrent files in it finished before, so none is asked about. */
+  ListedTorrentFiles: {},
+  /** Open, on the question about a downloaded torrent file or in its menu. */
+  ClickedOpenTorrent: { id: Schema.String },
+  /** Not now, on that question. */
+  DeclinedTorrent: { id: Schema.String },
+  FoundTorrentFile: { id: Schema.String, source: Schema.String, offer: TorrentOffer },
+  FailedOpenTorrent: { status: Schema.Finite, reason: Schema.String },
   LostSession: {},
   Ticked: { now: Schema.Finite },
 });
@@ -257,6 +266,15 @@ export const DownloadsEvents = UiSchema.TaggedEnum({
 export const Model = Schema.Struct({
   /** The add dialog is open. */
   addOpen: Schema.Boolean,
+  /** A downloaded torrent file the add dialog opens with; `null` when it asks for an address. */
+  offered: Schema.NullOr(
+    Schema.Struct({ id: Schema.String, source: Schema.String, offer: TorrentOffer }),
+  ),
+  /**
+   * Ids of the downloaded torrent files not to ask about: those from before, and
+   * those answered. `null` until the list has loaded.
+   */
+  settledTorrents: Schema.NullOr(Schema.Array(Schema.String)),
   /** Ids of the ticked rows. Rows outside the current view are kept but not acted on. */
   selected: Schema.Array(Schema.String),
   /** The row the arrow keys start from, and the one a range starts at. */
@@ -328,6 +346,8 @@ export type H = Html.H<DownloadsMessage>;
 /** The page as it opens: nothing ticked, open or in flight. */
 export const INITIAL: Model = {
   addOpen: false,
+  offered: null,
+  settledTorrents: null,
   selected: [],
   cursor: null,
   anchor: null,
@@ -365,6 +385,7 @@ export const INITIAL: Model = {
 export const restoreDownloads = (model: Model): Model => ({
   ...model,
   addOpen: false,
+  offered: null,
   confirming: null,
   categorizing: null,
   detailsOf: null,
