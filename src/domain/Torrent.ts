@@ -128,3 +128,14 @@ export const mainFileName = (files: ReadonlyArray<TorrentFile>): string | null =
   }
   return main?.path.split("/").at(-1) ?? null;
 };
+
+const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+
+/** A torrent's hash in hexadecimal, from either of the ways links write it; `null` for neither. */
+export const hexHash = (written: string): string | null => {
+  const hash = written.toLowerCase();
+  if (/^[0-9a-f]{40}$/.test(hash)) return hash;
+  if (!/^[a-z2-7]{32}$/.test(hash)) return null;
+  const bits = [...hash].map((c) => BASE32.indexOf(c).toString(2).padStart(5, "0")).join("");
+  return (bits.match(/.{4}/g) ?? []).map((four) => Number.parseInt(four, 2).toString(16)).join("");
+};

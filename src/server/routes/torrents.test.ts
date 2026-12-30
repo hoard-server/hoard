@@ -79,7 +79,11 @@ describe("the torrent routes", () => {
     });
     expect(await send("/torrents", { magnet })).toEqual({
       status: 409,
-      body: { error: "TorrentExists", detail: "This torrent is in the list already: Pack" },
+      body: {
+        error: "TorrentExists",
+        detail: "This torrent is in the list already: Pack",
+        jobId: id,
+      },
     });
   });
 

@@ -1,6 +1,6 @@
 /** Whether a link is in the server's list already. */
 import { isFinished, type Job } from "../../../domain/Job.ts";
-import { isMagnet } from "../../../domain/Torrent.ts";
+import { hexHash, isMagnet } from "../../../domain/Torrent.ts";
 
 /** Embedded players that name a list or a channel elsewhere in the address, not a video. */
 const NOT_A_VIDEO: ReadonlyArray<string> = ["videoseries", "live_stream"];
@@ -26,7 +26,7 @@ const keyOf = (address: string): string => {
   if (id !== null) return `youtube ${id}`;
   const hash = isMagnet(address) ? /[?&]xt=urn:btih:([^&]+)/i.exec(address)?.[1] : undefined;
   // Every site writes a link to the same torrent in its own way.
-  if (hash !== undefined) return `torrent ${hash.toLowerCase()}`;
+  if (hash !== undefined) return `torrent ${hexHash(hash) ?? hash.toLowerCase()}`;
   const url = URL.parse(address);
   if (url === null) return "";
   if (!/^#[/!]/.test(url.hash)) url.hash = "";

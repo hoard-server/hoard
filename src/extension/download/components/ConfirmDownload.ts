@@ -78,6 +78,7 @@ export const ConfirmDownloadNoDeps = Html.component({
               url: pending.url,
               kind: pending.kind ?? "link",
               canBeFile:
+                !isMagnet(pending.url) &&
                 pending.opens === undefined &&
                 ((pending.kind ?? "link") === "link" || pending.file === true),
               opens: pending.opens !== undefined,

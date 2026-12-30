@@ -1,5 +1,10 @@
 /** What a `.torrent` file and a magnet link say. */
-import { TORRENT_LIMITS, type TorrentFile, type TorrentInfo } from "../../domain/Torrent.ts";
+import {
+  hexHash,
+  TORRENT_LIMITS,
+  type TorrentFile,
+  type TorrentInfo,
+} from "../../domain/Torrent.ts";
 import { sanitizeFileName } from "../jobs/fileName.ts";
 import { type Bencode, type BencodeDictionary, isDictionary, readBencode } from "./bencode.ts";
 
@@ -165,17 +170,6 @@ export interface Magnet {
   /** The link with only what finds the torrent, for aria2 and to keep. */
   readonly link: string;
 }
-
-const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
-
-/** The hash in hexadecimal, from either of the ways links write it. */
-const hexHash = (written: string): string | null => {
-  const hash = written.toLowerCase();
-  if (/^[0-9a-f]{40}$/.test(hash)) return hash;
-  if (!/^[a-z2-7]{32}$/.test(hash)) return null;
-  const bits = [...hash].map((c) => BASE32.indexOf(c).toString(2).padStart(5, "0")).join("");
-  return (bits.match(/.{4}/g) ?? []).map((four) => Number.parseInt(four, 2).toString(16)).join("");
-};
 
 /** Trackers kept of a magnet link; more only slow the search down. */
 const MAX_TRACKERS = 50;

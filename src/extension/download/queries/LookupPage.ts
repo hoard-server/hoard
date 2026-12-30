@@ -26,6 +26,8 @@ export const Lookup = UiSchema.TaggedEnum({
   FoundTorrent: { offer: TorrentOffer },
   /** Nobody sent the list of files a magnet link stands for. */
   Silent: {},
+  /** An unfinished job downloads this torrent already. `reason` says so. */
+  Running: { jobId: Schema.String, reason: Schema.String },
   /** `reason` is the server's, or the browser's, and safe to show. */
   Failed: { reason: Schema.String },
 });
@@ -106,7 +108,9 @@ export class LookupPage extends Query.StreamService<LookupPage>()("extension/Loo
                 ? Lookup.InLine()
                 : error._tag === "ApiError" && error.status === SILENT_STATUS
                   ? Lookup.Silent()
-                  : Lookup.Failed({ reason: error.reason }),
+                  : error._tag === "ApiError" && error.jobId !== undefined
+                    ? Lookup.Running({ jobId: error.jobId, reason: error.reason })
+                    : Lookup.Failed({ reason: error.reason }),
             ),
           ),
         );

@@ -87,7 +87,8 @@ const whileThere = (signal: AbortSignal) =>
  * it runs; 409 `InvalidJobState` once it is finished.
  *
  * Each answers 422 `TorrentRefused` with the reason for what cannot be used, and
- * the first two 409 `TorrentExists` when an unfinished job downloads it already.
+ * the first two 409 `TorrentExists` when an unfinished job downloads it already,
+ * with that job's id as `jobId`.
  */
 export const torrentRoutes = (access: Access) =>
   access

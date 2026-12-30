@@ -194,7 +194,7 @@ export const fileList = <M>(h: Html.H<M>, options: FileListOptions<M>) => {
   const { info, picks, disabled, locked, onPick } = options;
   const { folders, ticked, hidden } = rowsOf(info, picks);
   const taken = takenFiles(info, picks);
-  const progress = options.progress && progressByRow(info, options.progress);
+  const progress = options.progress && progressByRow(info, options.progress, picks.find);
   const every = h.id("every-file");
   const searching = picks.find.trim() !== "";
   return h.fieldset
@@ -289,10 +289,11 @@ export const fileList = <M>(h: Html.H<M>, options: FileListOptions<M>) => {
     );
 };
 
-/** Where it is saved; nothing when this page can't know whether categories have folders. */
+/** Where it is saved; nothing while this page can't know whether that is in a category's folder. */
 const savedAs = <M>(h: Html.H<M>, { info, category, sortsIntoFolders }: TorrentFormOptions<M>) => {
   if (sortsIntoFolders === null) return null;
-  const chosen = category?.categories.find(({ id }) => id === category.chosen)?.folder ?? "";
+  const chosen = category?.categories.find(({ id }) => id === category.chosen)?.folder;
+  if (sortsIntoFolders && chosen === undefined) return null;
   const path = sortsIntoFolders && chosen !== "" ? `${chosen}/${info.name}` : info.name;
   return h.p
     .class("text-xs break-words text-slate-600 dark:text-slate-400")

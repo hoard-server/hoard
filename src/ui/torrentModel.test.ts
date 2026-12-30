@@ -111,3 +111,13 @@ test("each file and folder says how far it is, and a skipped one says only that"
     percent: 50,
   });
 });
+
+test("a folder's progress counts only the files the search finds, as its size does", () => {
+  const info = torrent({ "S/a.mkv": 300, "S/a.srt": 100, "S/b.srt": 100 });
+  const progress = { state: "downloading", kept: NO_PICKS, doneBytes: [0, 100, 50] } as const;
+  const { files, folders } = progressByRow(info, progress, "srt");
+  expect(folders.get("S")).toEqual({ status: "Downloading", doneBytes: 150, percent: 75 });
+  expect(rowsOf(info, { ...NO_PICKS, find: "srt" }).folders[0]?.sizeBytes).toBe(200);
+  // Each keeps its own bytes, though the first is not shown.
+  expect([...files.values()].map(({ doneBytes }) => doneBytes)).toEqual([100, 50]);
+});

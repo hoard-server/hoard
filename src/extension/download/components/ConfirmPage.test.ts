@@ -959,4 +959,40 @@ describe("ConfirmPage: a torrent", () => {
         expect(yield* added(runtime)).toMatchObject({ info: null, chosen: null });
       }),
     ));
+
+  test("a link to a torrent that is under way shows that download, as its address can't tell", () => {
+    const url = "https://files.example.com/series.torrent";
+    return play({ pending: { p1: link(url) } }, ({ state, runtime }) =>
+      Effect.gen(function* () {
+        const { id } = yield* Effect.promise(() =>
+          runtime.runPromise(
+            Jobs.use((jobs) =>
+              jobs.createTorrent(
+                { source: { magnet: TEST_MAGNET }, chosen: null },
+                { createdBy: null, createdByKeyId: null },
+              ),
+            ),
+          ),
+        );
+        const window = yield* open;
+        yield* window.expect(status).toHaveText("Queued");
+        // Once more is not possible: it says so, and leads to the one there is.
+        yield* window.click(role("button", { name: "Download again anyway" }));
+        yield* window.expect(role("alert")).toHaveText(/This torrent is in the list already/);
+        yield* window.expect(role("button", { name: "Download as a file" })).toBeAbsent();
+        yield* window.click(role("button", { name: "Show it" }));
+        expect(state.tabs).toEqual([`http://localhost/?download=${id}`]);
+      }),
+    );
+  });
+
+  test("a magnet link that fails is not offered as a file", () =>
+    play({ pending: { p1: link("magnet:?xt=urn:btih:nonsense") } }, () =>
+      Effect.gen(function* () {
+        const window = yield* open;
+        yield* window.expect(role("alert")).toExist();
+        yield* window.expect(role("button", { name: "Try again" })).toExist();
+        yield* window.expect(role("button", { name: "Download as a file" })).toBeAbsent();
+      }),
+    ));
 });

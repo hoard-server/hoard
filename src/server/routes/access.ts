@@ -67,6 +67,8 @@ export type ApiRuntime = ManagedRuntime.ManagedRuntime<Services, never>;
 export interface ErrorBody {
   readonly error: string;
   readonly detail: string;
+  /** The job in the way of a `TorrentExists`, so a client can show it. */
+  readonly jobId?: string;
 }
 
 /** Every failure a route answers with a status. */
@@ -412,7 +414,11 @@ export const makeAccess = (
       return {
         ok: false,
         code: STATUS[error._tag],
-        body: { error: error._tag, detail: describe(error) },
+        body: {
+          error: error._tag,
+          detail: describe(error),
+          ...(error._tag === "TorrentExists" ? { jobId: error.id } : {}),
+        },
       };
     }
     // Defects may hold internals; the client only learns that it failed.

@@ -208,6 +208,46 @@ describe("Add dialog: a torrent", () => {
       }),
     ));
 
+  test("where it is saved is not told while its category's folder is not known", () =>
+    story(
+      Effect.gen(function* () {
+        for (const [sortsIntoFolders, told] of [
+          [true, null],
+          [false, "Saved as the folder A series"],
+        ] as const) {
+          const props = { ...PROPS, categories: null, sortsIntoFolders };
+          const s = yield* HtmlScene.make(AddFormNoDeps, props);
+          s.keepPending("disk");
+          s.change(Locator.inside(dropped, Locator.tag("input")), { files: [file] });
+          s.resolve(ReadTorrentFile, AddFormMessage.FoundTorrent({ source: file.name, offer }));
+          const saved = s.expect(Locator.attr("data-saved-as"));
+          if (told === null) saved.toBeAbsent();
+          else saved.toHaveText(told);
+        }
+      }),
+    ));
+
+  test("a downloaded torrent that is opened ends what was being looked up before", () =>
+    story(
+      Effect.gen(function* () {
+        const offered = { id: "j1", source: "series.torrent", offer };
+        const s = yield* Story.make(AddFormNoDeps, { ...PROPS, offered });
+        s.keepPending("disk");
+        s.send(AddFormMessage.ChangedField({ name: "url", value: "https://files.example/a.bin" }))
+          .send(AddFormMessage.SubmittedAddress())
+          .keepPending(LookUpAddress);
+        s.send(AddFormMessage.OpenedOffer());
+        expect(s.interrupted.map(({ name }) => name)).toEqual(["downloads/LookUpAddress"]);
+        expect(s.model.torrent?.source).toBe("series.torrent");
+
+        const other = yield* Story.make(AddFormNoDeps, { ...PROPS, offered });
+        other.keepPending("disk");
+        other.send(AddFormMessage.ChoseFiles({ files: [file] })).keepPending(ReadTorrentFile);
+        other.send(AddFormMessage.OpenedOffer());
+        expect(other.interrupted.map(({ name }) => name)).toEqual(["downloads/ReadTorrentFile"]);
+      }),
+    ));
+
   test("a file dropped on the dialog is read on step 1 only", () =>
     story(
       Effect.gen(function* () {

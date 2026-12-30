@@ -416,7 +416,10 @@ export const AddFormNoDeps = Html.component({
             picks: () => NO_PICKS,
             category: () => null,
             notice: () => AddNotice.Idle(),
-          });
+          })
+            // An answer to what was asked before would take this torrent's place.
+            .run(Command.interrupt(LookUpAddress))
+            .run(Command.interrupt(ReadTorrentFile));
     },
     // Dropped at another moment, a file is only kept from replacing the page.
     ChoseFiles: ($, { files: [file] }) =>

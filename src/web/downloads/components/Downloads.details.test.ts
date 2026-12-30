@@ -23,7 +23,9 @@ import {
   type Server,
 } from "../testing.ts";
 import { mediaWords, sizeWords } from "../views/DetailsTabs.ts";
+import { ChooseFiles } from "../commands.ts";
 import { DetailsNoDeps, ROOMY } from "./Details.ts";
+import { DetailsMessage } from "./detailsModel.ts";
 import { panelLayout } from "./model.ts";
 
 const panel = role("region", { name: "Download details" });
@@ -433,20 +435,72 @@ describe("Downloads: a torrent's files", () => {
         }),
     ));
 
+  test("the list of files is asked for again after the server failed to answer", () =>
+    play({ prepare: async (server) => void (await add(series)(server)) }, (server, page) =>
+      Effect.gen(function* () {
+        const [first] = yield* Effect.promise(() =>
+          server.runtime.runPromise(Jobs.use((jobs) => jobs.list)),
+        );
+        const path = `/api/jobs/${first!.id}/torrent`;
+        server.state.fail.set(path, 500);
+        yield* open(page, "A series");
+        yield* eventually(page.expect(says("The server hit an unexpected error")).toExist());
+        server.state.fail.delete(path);
+        yield* eventually(page.expect(says("4 of 4 files")).toExist());
+      }),
+    ));
+
+  const info = readTorrent(TEST_TORRENT);
+  const scene = (state: "downloading" | "done") =>
+    HtmlScene.make(DetailsNoDeps, {
+      job: job({ id: "series", engine: "torrent", state }),
+      gone: false,
+      category: null,
+      categories: null,
+      source: null,
+      layout: null,
+    });
+
+  test("once applied, the ticks follow the server again, and the search stays", () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* scene("downloading");
+          s.click(role("tab", { name: "Files" }));
+          s.loaded("torrent", { info, chosen: null });
+          s.loaded("arrived", { doneBytes: [0, 0, 0, 0] });
+          s.type(role("searchbox", { name: "Find a file" }), "episode 1");
+          const episode = role("checkbox", { name: "Episode 1.mkv" });
+          s.click(episode);
+          s.click(button("Apply"));
+          s.resolve(ChooseFiles, DetailsMessage.AppliedFiles({ id: "series" }));
+          s.loaded("torrent", { info, chosen: [2, 3, 4] });
+          s.loaded("arrived", { doneBytes: [0, 0, 0, 0] });
+          const chosen = Locator.attr("data-chosen");
+          s.expect(chosen).toHaveText(/^3 of 4 files/);
+          // Another tab of the browser took it back.
+          s.loaded("torrent", { info, chosen: null });
+          s.expect(chosen).toHaveText(/^4 of 4 files/);
+          s.expect(Locator.text("Not applied yet", { exact: false })).toBeAbsent();
+          s.expect(role("searchbox", { name: "Find a file" })).toHaveValue("episode 1");
+
+          // Finished before it was applied: what was downloaded shows, not the tick.
+          s.click(episode);
+          s.expect(chosen).toHaveText(/^3 of 4 files/);
+          s.props((props) => ({ ...props, job: { ...props.job!, state: "done" } }));
+          s.expect(chosen).toHaveText(/^4 of 4 files/);
+          s.expect(role("searchbox", { name: "Find a file" })).toHaveValue("episode 1");
+        }),
+      ),
+    ));
+
   test("a finished torrent shows its files, and they can't be changed", () =>
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* HtmlScene.make(DetailsNoDeps, {
-            job: job({ id: "series", engine: "torrent", state: "done" }),
-            gone: false,
-            category: null,
-            categories: null,
-            source: null,
-            layout: null,
-          });
+          const s = yield* scene("done");
           s.click(role("tab", { name: "Files" }));
-          s.loaded("torrent", { info: readTorrent(TEST_TORRENT), chosen: [1] });
+          s.loaded("torrent", { info, chosen: [1] });
           s.expect(Locator.text("Ticked files were downloaded")).toExist();
           s.expect(Locator.attr("data-chosen")).toHaveText("1 of 4 files · 400 KB");
           s.expect(role("checkbox", { name: "Episode 1.mkv" })).toHaveAttribute("disabled", "");

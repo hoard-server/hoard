@@ -17,10 +17,10 @@ export class GetJobTorrent extends Query.Service<GetJobTorrent>()("downloads/Get
   error: ApiError,
   staleTime: "1 second",
   refetchInterval: (result) =>
-    Option.exists(AsyncResult.value(result), ({ info }) => info === null) &&
-    Option.isNone(AsyncResult.error(result))
-      ? "3 seconds"
-      : undefined,
+    Option.exists(AsyncResult.value(result), ({ info }) => info !== null) ||
+    Option.exists(AsyncResult.error(result), ({ status }) => status === 401 || status === 404)
+      ? undefined
+      : "3 seconds",
 }) {
   /** Runs the query through {@link JobsApi}. */
   static readonly layer = this.toLayer(

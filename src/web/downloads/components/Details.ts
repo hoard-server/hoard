@@ -16,7 +16,14 @@ import type { JobTorrent, TorrentInfo } from "../../../domain/Torrent.ts";
 import { button } from "../../../ui/IconButton.ts";
 import { Notice } from "../../../ui/Notice.ts";
 import { FOCUS, HINT } from "../../../ui/tokens.ts";
-import { applyPick, type Picks, picksOf, sentFiles, takenFiles } from "../../../ui/torrentModel.ts";
+import {
+  applyPick,
+  changedFiles,
+  type Picks,
+  picksOf,
+  sentFiles,
+  takenFiles,
+} from "../../../ui/torrentModel.ts";
 import { jobName, waiting } from "../../shared/parts.ts";
 import { isSignedOut } from "../../shared/request.ts";
 import { DetailsLayout, PANEL_SIZE } from "../../shell/Preferences.ts";
@@ -72,7 +79,13 @@ const filesOf = (
   const known = Option.getOrNull(AsyncResult.value(torrent));
   if (job === null || known === null || known.info === null) return null;
   const kept = picksOf(known.info, known.chosen);
-  return { id: job.id, info: known.info, kept, picks: files?.id === job.id ? files.picks : kept };
+  if (files?.id !== job.id) return { id: job.id, info: known.info, kept, picks: kept };
+  // What was ticked and not applied by the time it finished is not what was downloaded.
+  const picks =
+    files.changed && !isFinished(job.state)
+      ? files.picks
+      : { ...files.picks, skipped: kept.skipped };
+  return { id: job.id, info: known.info, kept, picks };
 };
 
 /** The panel, whose size is measured once the page has laid it out. */
@@ -241,26 +254,31 @@ export const DetailsNoDeps = Html.component({
       const now = filesOf($.props.job, $.model.files, $.queries.torrent);
       if (now === null) return $.model;
       const picks = applyPick(now.picks, now.info, pick);
-      return $.evolve({ files: () => ({ id: now.id, picks, error: null }) });
+      const { added, dropped } = changedFiles(now.kept, picks);
+      const changed = added + dropped > 0;
+      return $.evolve({ files: () => ({ id: now.id, picks, changed, error: null }) });
     },
     ClickedUndoFiles: ($) => {
       const now = filesOf($.props.job, $.model.files, $.queries.torrent);
       if (now === null) return $.model;
-      const picks = { ...now.picks, skipped: now.kept.skipped };
-      return $.evolve({ files: () => ({ id: now.id, picks, error: null }) });
+      return $.evolve({
+        files: () => ({ id: now.id, picks: now.picks, changed: false, error: null }),
+      });
     },
     ClickedApplyFiles: ($) => {
       const now = filesOf($.props.job, $.model.files, $.queries.torrent);
       if (now === null || takenFiles(now.info, now.picks).length === 0) return $.model;
       const { id, info, picks } = now;
-      return $.evolve({ files: () => ({ id, picks, error: null }) }).run(
+      return $.evolve({ files: () => ({ id, picks, changed: true, error: null }) }).run(
         ChooseFiles.make({ id, files: sentFiles(info, picks) }).pipe(
           // Else the old choice would show again for a moment.
           Command.afterRefetch("5 seconds"),
         ),
       );
     },
-    AppliedFiles: ($) => $.model,
+    // The search and the folds stay; the ticks are the server's again.
+    AppliedFiles: ($, { id }) =>
+      $.evolve({ files: (files) => (files?.id === id ? { ...files, changed: false } : files) }),
     FailedFiles: ($, { id, reason }) =>
       $.evolve({ files: (files) => (files?.id === id ? { ...files, error: reason } : files) }),
   },

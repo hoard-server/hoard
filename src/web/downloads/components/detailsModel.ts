@@ -55,11 +55,13 @@ export const DetailsEvents = UiSchema.TaggedEnum({
 export const DetailsModel = Schema.Struct({
   tab: DetailsTab,
   roomy: Schema.Boolean,
-  /** What was done to the files of the torrent `id`, not applied yet; `null` for nothing. */
+  /** What was done to the list of files of the torrent `id`; `null` for nothing. */
   files: Schema.NullOr(
     Schema.Struct({
       id: Schema.String,
       picks: Picks,
+      /** Ticks were changed and not applied: until then the server's choice shows. */
+      changed: Schema.Boolean,
       /** Why it could not be applied. */
       error: Schema.NullOr(Schema.String),
     }),

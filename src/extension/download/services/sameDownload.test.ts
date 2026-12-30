@@ -72,4 +72,7 @@ test("a torrent is known by its hash, however its link is written", () => {
   const list = [job("a", `magnet:?xt=urn:btih:${hash}&dn=Pack`)];
   expect(sameDownload(list, `magnet:?dn=Other&xt=urn:btih:${hash.toUpperCase()}`)?.id).toBe("a");
   expect(sameDownload(list, `magnet:?xt=urn:btih:${"0".repeat(40)}&dn=Pack`)).toBeNull();
+  // Some sites write the same hash in base32.
+  const base32 = "magnet:?xt=urn:btih:ZHQVOY7XELZD5GFCTXWN7LRUDOMNKMCW";
+  expect(sameDownload(list, base32)?.id).toBe("a");
 });

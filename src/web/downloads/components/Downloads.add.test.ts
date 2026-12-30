@@ -353,7 +353,7 @@ describe("Downloads: adding a torrent", () => {
           yield* page.click(role("checkbox", { name: "Everything in Season 1" }));
           yield* page.expect(category).toHaveValue("other");
           yield* page.click(button("Download 3.0 KB"));
-          yield* eventually(page.expect(addDialog).toBeAbsent());
+          yield* eventually(page.expect(files).toBeAbsent());
           yield* eventually(page.expect(row("A series")).toExist());
           expect(yield* added(server)).toMatchObject({
             job: { engine: "torrent", sizeBytes: 3000 },

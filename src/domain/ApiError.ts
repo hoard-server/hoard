@@ -9,5 +9,7 @@ export class ApiError extends Schema.TaggedError<ApiError, { readonly brand: uni
   {
     status: Schema.Finite,
     reason: Schema.String,
+    /** The job in the way, when the server names one. */
+    jobId: Schema.optionalKey(Schema.String),
   },
 ) {}

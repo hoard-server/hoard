@@ -160,11 +160,14 @@ can reach itself, only from fewer of them.
 To use another port, set `TORRENT_PORT` in `.env` and run `docker compose up -d` again. Hoard tells
 peers this number, so it must be the same on the router, on the host and in the container; the compose
 file keeps the last two alike. If your `compose.yaml` is from an earlier version, fetch it again or add
-these two lines under `ports`:
+these lines to it, each under the heading of that name:
 
 ```yaml
-- "52413:52413/tcp"
-- "52413:52413/udp"
+environment:
+  TORRENT_PORT: "${TORRENT_PORT:-52413}"
+ports:
+  - "${TORRENT_PORT:-52413}:${TORRENT_PORT:-52413}/tcp"
+  - "${TORRENT_PORT:-52413}:${TORRENT_PORT:-52413}/udp"
 ```
 
 This port is for peers only. Do not send it through the reverse proxy of the dashboard. Peers see

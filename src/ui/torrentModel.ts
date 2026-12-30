@@ -211,10 +211,11 @@ const progressOf = (state: JobState, doneBytes: number, sizeBytes: number): File
 
 const SKIPPED: FileProgress = { status: "Skipped", doneBytes: 0, percent: 0 };
 
-/** Each file's progress by its number, and each folder's by its name. */
+/** Each file's progress by its number, and each folder's by its name, of the files the search finds. */
 export const progressByRow = (
-  { files }: TorrentInfo,
+  info: TorrentInfo,
   { state, kept, doneBytes }: FilesProgress,
+  find = "",
 ): {
   readonly files: ReadonlyMap<number, FileProgress>;
   readonly folders: ReadonlyMap<string, FileProgress>;
@@ -222,7 +223,9 @@ export const progressByRow = (
   const skipped = new Set(kept.skipped);
   const byFile = new Map<number, FileProgress>();
   const sums = new Map<string, { done: number; size: number; taken: number }>();
-  files.forEach((file, at) => {
+  const shown = new Set(found(info, find));
+  info.files.forEach((file, at) => {
+    if (!shown.has(file)) return;
     const done = doneBytes[at] ?? 0;
     const taken = !skipped.has(file.index);
     byFile.set(file.index, taken ? progressOf(state, done, file.sizeBytes) : SKIPPED);

@@ -614,6 +614,11 @@ export const ConfirmPageNoDeps = Html.component({
       // A link taken as a file needs no answer: one waiting in line stops asking.
       args: ({ props, model }) =>
         model.asFile || model.tookAll ? undefined : { id: props.pendingId },
+      // Only what a link to a torrent file holds tells that it is under way.
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) && result.value._tag === "Running"
+          ? ConfirmPageMessage.FoundRunning({ jobId: result.value.jobId })
+          : undefined,
     },
     same: {
       query: FindSame,
@@ -795,7 +800,7 @@ export const ConfirmPageNoDeps = Html.component({
                 )
             : null,
         );
-    const failed = (reason: string) =>
+    const failed = (reason: string, jobId?: string) =>
       h.div.class("mt-5 space-y-3").children(
         Notice(h, "danger", { announce: true }).children(reason),
         model.error === null ? null : Notice(h, "danger", { announce: true }).children(model.error),
@@ -808,7 +813,13 @@ export const ConfirmPageNoDeps = Html.component({
             busy: h.isRunning(RetryLookup),
             onClick: ConfirmPageMessage.ClickedRetry(),
           }),
-          asFile,
+          jobId === undefined
+            ? asFile
+            : button(h, {
+                kind: "text",
+                label: "Show it",
+                onClick: ConfirmPageMessage.ClickedShowSame({ jobId }),
+              }),
           giveBack(h, props.caught, givingBack),
           button(h, {
             kind: "text",
@@ -870,6 +881,7 @@ export const ConfirmPageNoDeps = Html.component({
                   Asking: () => wait(false),
                   InLine: () => wait(true),
                   Failed: ({ reason }) => failed(reason),
+                  Running: ({ jobId, reason }) => failed(reason, jobId),
                   Silent: () => unlisted(liveRegion(h, "status").children(silentNotice(h))),
                   FoundTorrent: ({ offer }) =>
                     torrentStep(h, model, props, offer, categories, freeBytes, sending, givingBack),
