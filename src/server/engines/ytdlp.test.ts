@@ -666,7 +666,8 @@ const durationOf = (path: string): number =>
 
 describe.skipIf(!REAL)("yt-dlp downloads", () => {
   test("a video file: looked up, downloaded, saved under its title, sent with referer and user agent", async () => {
-    const { downloadDir, jobs, staging } = setup();
+    // Slow enough to be seen downloading, also on a busy computer.
+    const { downloadDir, jobs, staging } = setup(Bun.file(join(media, "clip.mp4")).size);
     const { job, states } = await download(jobs, address("/clip.mp4"), {
       referer: "http://a.test/watch?v=1",
       userAgent: "Mozilla/5.0 (test; rv:1)",
