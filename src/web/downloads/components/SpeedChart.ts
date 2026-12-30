@@ -67,10 +67,8 @@ const linesOf = (speed: JobSpeed) => {
 };
 
 /** What a line shows `ms` after the start; nothing once it has ended. */
-const valueAt = ({ points, activeMs }: Line, ms: number): number | undefined =>
-  ms > activeMs || activeMs === 0
-    ? undefined
-    : points[Math.round((ms / activeMs) * (points.length - 1))];
+const valueAt = ({ points, activeMs, stepMs }: Line, ms: number): number | undefined =>
+  ms > activeMs ? undefined : points[Math.max(0, Math.ceil(ms / stepMs) - 1)];
 
 /** The graph of a download with at least one point. */
 export const SpeedChart = Html.component({
@@ -131,9 +129,10 @@ export const SpeedChart = Html.component({
       (model.x === null ? null : indexAt(model.x, model.left, model.width, count)) ?? model.chosen;
     const read = Math.min(at ?? count - 1, count - 1);
     const place = placeOf(read, count);
-    const moment = formatDuration(Math.min((read + 1) * base.stepMs, base.activeMs) / 1000);
+    const elapsed = Math.min((read + 1) * base.stepMs, base.activeMs);
+    const moment = formatDuration(elapsed / 1000);
     const values = lines.flatMap(({ way, line }) => {
-      const value = line === base ? base.points[read] : valueAt(line, place * total);
+      const value = line === base ? base.points[read] : valueAt(line, elapsed);
       return value === undefined ? [] : [{ way, value }];
     });
     const words = values.map(({ way, value }) =>

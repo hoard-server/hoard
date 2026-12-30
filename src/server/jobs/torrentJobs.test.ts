@@ -439,6 +439,8 @@ describe("uploading", () => {
     const { uploads, get, id } = await finished();
     await Bun.sleep(50);
     expect(uploads.started).toEqual([]);
+    // Something may be kept from a try to save it when the settings still asked for uploading.
+    expect(uploads.dropped).toEqual([id]);
     expect(await get(id)).not.toHaveProperty("uploading");
   });
 
@@ -476,6 +478,8 @@ describe("uploading", () => {
     expect(uploads.started).toHaveLength(6);
     const log = await jobs.run((service) => service.log(id));
     expect(JSON.stringify(log)).toContain("it is uploaded again after a restart");
+    await jobs.run((service) => service.restartTorrent(id));
+    await eventually(() => uploads.running.has(id));
   });
 
   test("counts on after a restart and after aria2 stopped", async () => {
@@ -513,6 +517,9 @@ describe("uploading", () => {
     expect(stopped).not.toHaveProperty("uploading");
     expect(one.uploads.running.has(one.id)).toBe(false);
     expect(one.uploads.dropped).toEqual([one.id]);
+    // Asked again, it deletes what the first time may have left.
+    await one.jobs.run((service) => service.stopUpload(one.id));
+    expect(one.uploads.dropped).toEqual([one.id, one.id]);
     await one.jobs.dispose();
     one.start();
     await Bun.sleep(50);
@@ -577,21 +584,33 @@ describe("uploading", () => {
     await eventually(() => uploads.dropped.includes(id));
   });
 
-  test("counts what is sent while it still downloads", async () => {
-    const { add, engine, get } = setup({ ratio: 2 });
+  test("counts once what is sent while it still downloads, whatever aria2 goes on from", async () => {
+    const { add, engine, get, jobs } = setup({ ratio: 2 });
     const { id } = await add(PACK);
-    await eventually(() => engine.running.has(id));
-    engine.progress(id, {
-      phase: "downloading",
-      fileName: "Pack",
-      sizeBytes: 10_050,
-      doneBytes: 4000,
-      speedBps: 10,
-      sentBytes: 300,
-      uploadBps: 30,
-    });
-    await Bun.sleep(50);
-    expect(await get(id)).toMatchObject({ uploadedBytes: 300, uploadBps: 30 });
+    const sends = async (sentBytes: number) => {
+      await eventually(() => engine.running.has(id));
+      engine.progress(id, {
+        phase: "downloading",
+        fileName: "Pack",
+        sizeBytes: 10_050,
+        doneBytes: 4000,
+        speedBps: 10,
+        sentBytes,
+        uploadBps: 30,
+      });
+      await Bun.sleep(50);
+      return (await get(id)).uploadedBytes;
+    };
+    expect(await sends(300)).toBe(300);
+    expect(await get(id)).toMatchObject({ uploadBps: 30 });
+    await jobs.run((service) => service.pause(id));
+    await jobs.run((service) => service.resume(id));
+    // Its count of all runs, with what was sent after the last look.
+    expect(await sends(350)).toBe(350);
+    expect(await sends(400)).toBe(400);
+    // aria2 was started anew from an older note.
+    expect(await sends(100)).toBe(400);
+    expect(await sends(150)).toBe(450);
   });
 });
 

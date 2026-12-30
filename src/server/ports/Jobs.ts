@@ -98,7 +98,7 @@ export class Jobs extends Context.Service<
     ): Effect.Effect<JobTrackers, JobNotFound | TorrentRefused>;
     /**
      * Stops what a torrent job runs, a download or an upload, and starts it
-     * again from what it has; one that runs nothing stays as it is.
+     * again from what it has; one that neither downloads nor uploads stays as it is.
      */
     restartTorrent(id: string): Effect.Effect<Job, JobNotFound | TorrentRefused>;
     /** Ends the upload of a finished torrent for good; one that is not uploaded stays as it is. */

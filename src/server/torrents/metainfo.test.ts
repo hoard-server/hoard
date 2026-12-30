@@ -183,7 +183,10 @@ describe("trackers", () => {
     expect(() => checkedTrackers(["tracker.test"])).toThrow(
       "Not a tracker's address: tracker.test",
     );
-    expect(() => checkedTrackers(["http://a b"])).toThrow(BadTorrent);
+    for (const wrong of ["http://a b", "http://:80/x", "udp://t.test:99999", "https://t.test:x/"]) {
+      expect(() => checkedTrackers([wrong])).toThrow(BadTorrent);
+    }
+    expect(checkedTrackers(["udp://t.test:1337", "udp://[2001:db8::1]:80/x"])).toHaveLength(2);
     expect(() => checkedTrackers(Array.from({ length: 51 }, (_, i) => `udp://t${i}:1`))).toThrow(
       "at most 50",
     );

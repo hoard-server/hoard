@@ -105,7 +105,9 @@ export type JobTrackers = typeof JobTrackers.Type;
 export const isTracker = (address: string): boolean =>
   address.length <= TORRENT_LIMITS.trackerLength &&
   /^(?:https?|udp):\/\/[^\s\u0000-\u001f/]+/i.test(address) &&
-  !/[\s\u0000-\u001f]/.test(address);
+  !/[\s\u0000-\u001f]/.test(address) &&
+  // A host, and a port there can be.
+  URL.canParse(address);
 
 /** An unfinished job downloads this torrent already. */
 export class TorrentExists extends Schema.TaggedError<TorrentExists>()("TorrentExists", {

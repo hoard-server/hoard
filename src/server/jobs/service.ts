@@ -805,7 +805,8 @@ export const jobCoreLayer = (
         Effect.gen(function* () {
           const peers = yield* watchPeers(record.id);
           let { uploadedBytes } = record;
-          let sentBefore = 0;
+          let written = uploadedBytes;
+          let sentBefore: number | null = null;
           const uploadSpeed = yield* uploadSpeeds.follow(record.id);
           const work = Effect.gen(function* () {
             const stored = yield* storedTorrent(record.id);
@@ -822,11 +823,16 @@ export const jobCoreLayer = (
                   if (slot !== undefined) slot.uploadBps = progress.uploadBps ?? 0;
                   yield* uploadSpeed.sample(progress.uploadBps ?? 0);
                   const { sentBytes = 0 } = progress;
-                  if (sentBytes !== sentBefore) {
-                    // It begins at 0 again when aria2 was started anew.
-                    uploadedBytes += sentBytes > sentBefore ? sentBytes - sentBefore : sentBytes;
-                    sentBefore = sentBytes;
+                  // aria2 goes on from what it wrote down of the runs before. That is counted
+                  // already, but for what was sent after the last look; it may also be less.
+                  uploadedBytes +=
+                    sentBefore === null || sentBytes < sentBefore
+                      ? Math.max(0, sentBytes - uploadedBytes)
+                      : sentBytes - sentBefore;
+                  sentBefore = sentBytes;
+                  if (uploadedBytes !== written) {
                     yield* save(record.id, { uploadedBytes }).pipe(
+                      Effect.tap(() => Effect.sync(() => void (written = uploadedBytes))),
                       Effect.catchDefect(() =>
                         Effect.logWarning(`Job ${record.id}: what it uploaded was not stored`),
                       ),
@@ -931,6 +937,8 @@ export const jobCoreLayer = (
               ? (all.find(({ id }) => id === categoryOf(fileName))?.folder ?? "")
               : "",
           );
+          // Kept by a try before, when the settings asked for uploading.
+          if (torrent !== null && !keep) yield* uploads.drop(request);
           return { ...file, category: categoryOf(file.fileName), uploading: keep };
         }).pipe(Effect.catchCause(unpublishable));
 
@@ -1648,7 +1656,8 @@ export const jobCoreLayer = (
               const record = yield* find(id);
               if (record.engine !== "torrent") return yield* notTorrent;
               if (active.has(id)) yield* restart(id);
-              else if (uploading.isRunning(id)) {
+              // Also one that was given up because aria2 stopped each time.
+              else if (record.uploading) {
                 yield* uploading.halt(id);
                 // As it is now: it has counted on until it stopped.
                 yield* uploading.start(yield* find(id));
@@ -1661,7 +1670,13 @@ export const jobCoreLayer = (
           change(
             Effect.gen(function* () {
               const record = yield* find(id);
-              if (!record.uploading) return toJob(record);
+              if (!record.uploading) {
+                // Asked again, as what was kept could not be deleted.
+                if (record.state === "done") {
+                  yield* uploads.drop({ directory: downloadDir, jobId: id });
+                }
+                return toJob(record);
+              }
               yield* uploading.stop(record, { directory: downloadDir, jobId: id });
               yield* say(id, "info", "Uploading stopped");
               return toJob(yield* find(id));

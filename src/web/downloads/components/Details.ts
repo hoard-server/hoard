@@ -162,6 +162,8 @@ export const DetailsNoDeps = Html.component({
     categories: Schema.NullOr(Schema.Array(Category)),
     /** Who added it, such as `from dashboard`; `null` when that is not known. */
     source: Schema.NullOr(Schema.String),
+    /** Why the last thing asked of a download failed, for a dialog that hides the list's banner. */
+    actionError: Schema.NullOr(Schema.String),
     /** How the panel is laid out; `null` inside a dialog, which has its own frame. */
     layout: Schema.NullOr(DetailsLayout),
   }),
@@ -486,7 +488,7 @@ export const DetailsNoDeps = Html.component({
         .attrs({ role: "tabpanel", tabindex: "0", "aria-labelledby": tabId(shownTab) })
         .children(
           shownTab === "general"
-            ? generalTab(h, shown, category, source)
+            ? generalTab(h, shown, category, source, h.props.actionError)
             : shownTab === "files"
               ? filesTab(h, {
                   job: shown,

@@ -95,10 +95,14 @@ export const makeUploadKeeper = (core: UploadCore) => {
   const speeds = new Map<string, number>();
 
   /** Forgets what was kept. The mark goes first: without it nothing starts again. */
-  const end = (record: JobRecord, request: Pick<EngineRequest, "directory" | "jobId">) =>
+  const end = (
+    record: JobRecord,
+    request: Pick<EngineRequest, "directory" | "jobId">,
+    patch: JobPatch = {},
+  ) =>
     Effect.gen(function* () {
       speeds.delete(record.id);
-      yield* save(record.id, { uploading: false });
+      yield* save(record.id, { ...patch, uploading: false });
       yield* uploads.drop(request);
     });
 
@@ -107,12 +111,16 @@ export const makeUploadKeeper = (core: UploadCore) => {
       const { id, sizeBytes } = record;
       const request = yield* core.requestOf(record);
       if (request === null) return yield* Effect.asVoid(save(id, { uploading: false }));
-      let uploadedBytes = record.uploadedBytes;
+      let { uploadedBytes } = record;
+      let stored = uploadedBytes;
       const enough = Effect.map(core.settings, ({ uploadRatio }) =>
         isEnough(uploadedBytes, sizeBytes, uploadRatio),
       );
       const finish = (level: LogLevel, text: string) =>
-        end(record, request).pipe(Effect.andThen(say(id, level, text)), Effect.uninterruptible);
+        end(record, request, { uploadedBytes }).pipe(
+          Effect.andThen(say(id, level, text)),
+          Effect.uninterruptible,
+        );
 
       let lost = 0;
       while (!(yield* enough)) {
@@ -129,9 +137,10 @@ export const makeUploadKeeper = (core: UploadCore) => {
               const before = speeds.get(id);
               speeds.set(id, progress.speedBps);
               yield* speed.sample(progress.speedBps);
-              if (more > 0 || before !== progress.speedBps) {
+              if (uploadedBytes !== stored || before !== progress.speedBps) {
                 // Counted here all the same, so the next one that is stored makes up for it.
                 yield* save(id, { uploadedBytes }).pipe(
+                  Effect.tap(() => Effect.sync(() => void (stored = uploadedBytes))),
                   Effect.catchDefect(() =>
                     Effect.logWarning(`Job ${id}: what it uploaded was not stored`),
                   ),

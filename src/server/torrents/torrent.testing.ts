@@ -144,10 +144,18 @@ export const startTracker = () => {
 
 /** A port nobody listens on right now. */
 export const freePort = (): number => {
-  const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => {} } });
-  const { port } = probe;
-  probe.stop(true);
-  return port;
+  // Below 32768, where systems take the ports of outgoing connections from: one
+  // of those could have it by the time aria2 opens it.
+  for (let tries = 0; tries < 100; tries += 1) {
+    const port = 20_000 + Math.floor(Math.random() * 12_000);
+    try {
+      Bun.listen({ hostname: "0.0.0.0", port, socket: { data: () => {} } }).stop(true);
+      return port;
+    } catch {
+      // Taken: another one.
+    }
+  }
+  throw new Error("No free port found");
 };
 
 /**

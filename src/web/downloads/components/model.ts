@@ -304,6 +304,8 @@ export const Model = Schema.Struct({
   /** A pending bulk action was dropped from view (Back or forward): its outcome is unknown here. */
   trackingEnded: Schema.Boolean,
   actionError: Schema.NullOr(Schema.String),
+  /** The download it is about; `null` when it is about none in particular. */
+  actionErrorId: Schema.NullOr(Schema.String),
   /** Said once by the page's live region: a copy, a sort. */
   announcement: Schema.String,
   /** The menu that is open: a row's by its job id, or a bar's ({@link BAR_MENUS}). */
@@ -365,6 +367,7 @@ export const INITIAL: Model = {
   reportOpen: false,
   trackingEnded: false,
   actionError: null,
+  actionErrorId: null,
   announcement: "",
   menuFor: null,
   pointerMenu: { x: 0, y: 0, count: 0 },

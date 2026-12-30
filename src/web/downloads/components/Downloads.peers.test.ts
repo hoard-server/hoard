@@ -28,6 +28,7 @@ const scene = (fields: Partial<Job> = {}) =>
     category: null,
     categories: null,
     source: null,
+    actionError: null,
     layout: null,
   });
 type Scene = Effect.Success<ReturnType<typeof scene>>;
@@ -272,6 +273,58 @@ describe("the upload of a finished torrent", () => {
           expect(server.requests).toContain("POST /api/jobs/up/stop-upload");
         }),
     ));
+
+  test("that cannot be stopped says so inside a phone's details", () => {
+    const jobs = [
+      job({ id: "up", engine: "torrent", fileName: "Pack", ...uploading }),
+      job({ id: "other", fileName: "other.pdf", state: "done" }),
+    ];
+    return play({ jobs, phone: true }, (server, page) =>
+      Effect.gen(function* () {
+        yield* eventually(page.expect(more("Pack")).toExist());
+        yield* page.click(more("Pack"));
+        yield* page.click(menuItem("Pack", "Details…"));
+        const dialog = role("dialog", { name: "Download details" });
+        yield* eventually(page.expect(dialog).toExist());
+        server.state.fail.set("/api/jobs/up/stop-upload", 500);
+        yield* page.click(Locator.inside(dialog, button("Stop uploading")));
+        yield* eventually(page.expect(Locator.inside(dialog, role("alert"))).toExist());
+        yield* page.click(Locator.inside(dialog, button("Done")));
+        yield* page.click(more("other.pdf"));
+        yield* page.click(menuItem("other.pdf", "Details…"));
+        yield* page.expect(dialog).toExist();
+        yield* page.expect(Locator.inside(dialog, role("alert"))).toBeAbsent();
+      }),
+    );
+  });
+
+  test("shares the time it is read at with a much shorter download", () => {
+    const speed = {
+      stepMs: 1000,
+      points: [4096],
+      peakBps: 4096,
+      averageBps: 4096,
+      activeMs: 1000,
+      upload: {
+        stepMs: 4000,
+        points: [1024, 2048],
+        peakBps: 2048,
+        averageBps: 1536,
+        activeMs: 8000,
+      },
+    };
+    return Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(SpeedChart, { speed });
+          const graph = role("slider");
+          s.keydown(graph, "Home");
+          // The download was over by then.
+          s.expect(graph).toHaveAttribute("aria-valuetext", /^1\.0 KiB\/s up after 4s$/);
+        }),
+      ),
+    );
+  });
 
   test("is told in words only once something was sent", () => {
     expect(uploadedWords({ sizeBytes: 100 })).toBeNull();

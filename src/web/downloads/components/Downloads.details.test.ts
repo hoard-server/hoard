@@ -477,6 +477,7 @@ describe("Downloads: a torrent's files", () => {
       category: null,
       categories: null,
       source: null,
+      actionError: null,
       layout: null,
     });
 

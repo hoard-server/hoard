@@ -135,7 +135,13 @@ const fact = (h: H, name: string, value: string | null) =>
         );
 
 /** Everything known of the download but its blocks, its speed and its log. */
-export const generalTab = (h: H, job: Job, category: string | null, source: string | null) => {
+export const generalTab = (
+  h: H,
+  job: Job,
+  category: string | null,
+  source: string | null,
+  actionError: string | null,
+) => {
   const added = formatDateTime(job.createdAt);
   return [
     h.div
@@ -153,6 +159,11 @@ export const generalTab = (h: H, job: Job, category: string | null, source: stri
             })
           : null,
       ),
+    actionError === null
+      ? null
+      : Notice(h, "danger", { announce: true, className: "mt-3" })
+          .key("action-error")
+          .children(actionError),
     job.waitingForPeers === true
       ? h.p.key("peers").class(`mt-1 ${HINT}`).children(PEERS_HINT)
       : null,
