@@ -12,6 +12,7 @@ import { jobCoreLayer } from "../jobs/service.ts";
 import { eventually, fakeEngine, fakeLookup, fakeMetainfos } from "../jobs/testKit.testing.ts";
 import { call, fakePeerPort, fakePlugins, fakeTools, memoryStorage, TEST_KEY } from "../testing.ts";
 import { magnetLink, readTorrent } from "../torrents/metainfo.ts";
+import { TEST_PEERS } from "../torrents/fakeTorrents.testing.ts";
 import { madeFiles, makeTorrent } from "../torrents/torrent.testing.ts";
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -44,10 +45,10 @@ const world = (options: { readonly inspectMillis?: number } = {}) => {
   );
   cleanups.push(() => runtime.dispose());
   const app = createApp(runtime);
-  const send = async (path: string, body?: object) => {
+  const send = async (path: string, body?: object, method = "POST") => {
     const response = await call(app, `/api${path}`, {
       key: TEST_KEY,
-      ...(body === undefined ? {} : { method: "POST", body }),
+      ...(body === undefined ? {} : { method, body }),
     });
     return { status: response.status, body: await response.json() };
   };
@@ -171,6 +172,32 @@ describe("the torrent routes", () => {
     expect((await answer).status).toBe(422);
   });
 
+  test("tell who a torrent exchanges data with, and change its trackers", async () => {
+    const { engine, send } = world();
+    const { id } = (await send("/torrents", { metainfo })).body as Job;
+    await eventually(() => engine.running.has(id));
+    expect(await send(`/jobs/${id}/peers`)).toEqual({ status: 200, body: [] });
+    engine.uploads.peers.set(id, TEST_PEERS);
+    expect(await send(`/jobs/${id}/peers`)).toEqual({ status: 200, body: [...TEST_PEERS] });
+
+    const own = { trackers: ["http://tracker.test/announce"], changed: false };
+    expect(await send(`/jobs/${id}/trackers`)).toEqual({ status: 200, body: own });
+    const trackers = ["udp://new.test:80"];
+    expect(await send(`/jobs/${id}/trackers`, { trackers }, "PUT")).toEqual({
+      status: 200,
+      body: { trackers, changed: true },
+    });
+    expect((await send(`/jobs/${id}/trackers`, { trackers: ["x"] }, "PUT")).status).toBe(422);
+    expect(await send(`/jobs/${id}/restart`, {})).toMatchObject({ status: 200, body: { id } });
+    await eventually(() => engine.started.length === 2);
+    expect(engine.started[1]?.torrent?.trackers).toEqual(trackers);
+    expect(await send(`/jobs/${id}/trackers`, { trackers: null }, "PUT")).toEqual({
+      status: 200,
+      body: own,
+    });
+    expect((await send("/jobs/gone/peers")).status).toBe(404);
+  });
+
   test("say why they refuse", async () => {
     const { send } = world();
     for (const body of [
@@ -193,9 +220,18 @@ describe("the torrent routes", () => {
 
   test("need a caller", async () => {
     const { app } = world();
-    for (const path of ["/api/torrents", "/api/torrents/inspect", "/api/jobs/x/files"]) {
+    for (const path of [
+      "/api/torrents",
+      "/api/torrents/inspect",
+      "/api/jobs/x/files",
+      "/api/jobs/x/restart",
+    ]) {
       expect((await call(app, path, { method: "POST", body: {} })).status).toBe(401);
     }
-    expect((await call(app, "/api/jobs/x/torrent")).status).toBe(401);
+    for (const part of ["torrent", "peers", "trackers"]) {
+      expect((await call(app, `/api/jobs/x/${part}`)).status).toBe(401);
+    }
+    const put = { method: "PUT", body: { trackers: null } };
+    expect((await call(app, "/api/jobs/x/trackers", put)).status).toBe(401);
   });
 });

@@ -37,6 +37,7 @@ import {
   removeJobFiles,
   stagingDirectory,
 } from "./partialFiles.ts";
+import { arriving, keepForUpload } from "./torrentFiles.ts";
 import { type Arrived, bytesOf, mapOf, readBitfield, readControl } from "./pieceMap.ts";
 
 /** How often a running torrent is asked how far it is. */
@@ -65,15 +66,15 @@ const Status = Schema.Struct({
   numPieces: Schema.optionalKey(Schema.FiniteFromString),
   bitfield: Schema.optionalKey(Schema.String),
   errorCode: Schema.optionalKey(Schema.String),
+  uploadLength: Schema.optionalKey(Schema.FiniteFromString),
+  uploadSpeed: Schema.optionalKey(Schema.FiniteFromString),
 });
 type Status = typeof Status.Type;
 
 const readStatus = Schema.decodeUnknownSync(Status);
-const readGid = Schema.decodeUnknownSync(Schema.String);
+/** The number aria2 gives a download. */
+export const readGid = Schema.decodeUnknownSync(Schema.String);
 const STATUS_KEYS = Object.keys(Status.fields);
-
-/** Where aria2 puts a torrent's files, each named by its number: no name in a torrent reaches it. */
-const arriving = (staging: string): string => join(staging, "files");
 
 /** Where the finished files get their names, before they move to the download folder. */
 const named = (staging: string): string => join(staging, "named");
@@ -101,7 +102,7 @@ const drop = async (client: TorrentClient, gid: string): Promise<void> => {
 };
 
 /** Runs `use` on what `add` started; however it ends, aria2 lets go of it. */
-const withDownload = <A, E>(
+export const withDownload = <A, E>(
   client: TorrentClient,
   add: () => Promise<string>,
   use: (gid: string) => Effect.Effect<A, E>,
@@ -110,13 +111,39 @@ const withDownload = <A, E>(
     Effect.promise(() => drop(client, gid)),
   );
 
+/** Runs `use` while it is known which of aria2's downloads is the job's, so its peers can be asked for. */
+export const running = <A, E>(
+  client: TorrentClient,
+  jobId: string,
+  gid: string,
+  use: Effect.Effect<A, E>,
+): Effect.Effect<A, E> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => client.runs.set(jobId, gid)),
+    () => use,
+    () =>
+      Effect.sync(() => {
+        // Not the number of a run that began since.
+        if (client.runs.get(jobId) === gid) client.runs.delete(jobId);
+      }),
+  );
+
+/** The trackers a person set, in place of the torrent's own. */
+export const trackerOptions = (
+  torrent: EngineRequest["torrent"],
+): Readonly<Record<string, string>> =>
+  torrent?.trackers === undefined
+    ? {}
+    : { "bt-exclude-tracker": "*", "bt-tracker": torrent.trackers.join(",") };
+
 /** aria2's own two errors; anything else is a mistake of Hoard's. */
 const known = (error: unknown): Aria2Lost | Aria2Refused => {
   if (error instanceof Aria2Lost || error instanceof Aria2Refused) return error;
   throw error;
 };
 
-const statusOf = (client: TorrentClient, gid: string) =>
+/** How far a download is. */
+export const statusOf = (client: TorrentClient, gid: string) =>
   Effect.tryPromise({
     try: async () => readStatus(await client.call("tellStatus", gid, STATUS_KEYS)),
     catch: (error) =>
@@ -124,7 +151,8 @@ const statusOf = (client: TorrentClient, gid: string) =>
       known(error) instanceof Aria2Refused ? new Aria2Lost("aria2 has stopped") : known(error),
   });
 
-const failureOf = ({ errorCode }: Status): string =>
+/** Why a download failed, in words. */
+export const failureOf = ({ errorCode }: Status): string =>
   REASONS[errorCode ?? ""] ?? `aria2 failed with status ${errorCode ?? "unknown"}`;
 
 /**
@@ -252,6 +280,7 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
       // Stops as soon as the chosen files are here.
       "seed-time": "0",
       continue: "true",
+      ...trackerOptions(request.torrent),
       "allow-overwrite": "true",
       ...(request.speedLimit === null ? {} : { "max-download-limit": `${request.speedLimit}` }),
     };
@@ -292,6 +321,8 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
           doneBytes: Math.min(sizeBytes, Math.floor(share * sizeBytes)),
           speedBps: status.downloadSpeed,
           pieces: arrived && mapOf(arrived),
+          sentBytes: status.uploadLength ?? 0,
+          uploadBps: status.uploadSpeed ?? 0,
         });
         yield* Effect.sleep(POLL);
       }
@@ -310,7 +341,7 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
             const ended = yield* withDownload(
               client,
               () => add(request),
-              (gid) => follow(request, gid, show),
+              (gid) => running(client, request.jobId, gid, follow(request, gid, show)),
             ).pipe(
               Effect.as(null),
               Effect.catchIf(
@@ -342,7 +373,10 @@ export const makeTorrentEngine = (client: TorrentClient): DownloadEngine["Servic
           const staging = stagingOf(request);
           const { info, files } = planOf(request);
           // Not when it was published before: then its files are not here any more.
-          if (!isPublished(staging, named(staging))) nameFiles(staging, info, files);
+          if (!isPublished(staging, named(staging))) {
+            if (request.torrent?.keep === true) keepForUpload(staging);
+            nameFiles(staging, info, files);
+          }
           return publishStaged(
             staging,
             request.directory,

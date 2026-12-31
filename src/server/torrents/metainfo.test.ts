@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { BadTorrent, readMagnet, readLayout, readTorrent } from "./metainfo.ts";
+import {
+  BadTorrent,
+  checkedTrackers,
+  magnetTrackers,
+  readLayout,
+  readMagnet,
+  readTorrent,
+  readTrackers,
+} from "./metainfo.ts";
 import { bencode, madeFiles, makeTorrent, type PlainDictionary } from "./torrent.testing.ts";
 
 const ANNOUNCE = "http://tracker.test/announce";
@@ -144,6 +152,44 @@ describe("a torrent file", () => {
     expect(() =>
       readTorrent(bencode({ info: { name: "a", "meta version": 2, "file tree": {} } })),
     ).toThrow(/v2/);
+  });
+});
+
+describe("trackers", () => {
+  test("of a torrent file are read from both places, each once, those Hoard can ask", () => {
+    const info = { length: 1, name: "a", "piece length": 1, pieces: new Uint8Array(20) };
+    const file = bencode({
+      announce: ANNOUNCE,
+      "announce-list": [
+        [ANNOUNCE, "udp://b.test:80"],
+        ["wss://c.test/", "file:///etc/passwd"],
+      ],
+      info,
+    });
+    expect(readTrackers(file)).toEqual([ANNOUNCE, "udp://b.test:80"]);
+    expect(readTrackers(bencode({ info }))).toEqual([]);
+  });
+
+  test("of a magnet link are read back", () => {
+    const { link } = readMagnet(`magnet:?xt=urn:btih:${HASH}&tr=udp%3A%2F%2Fb.test%3A80%2Fa%26b`);
+    expect(magnetTrackers(link)).toEqual(["udp://b.test:80/a&b"]);
+  });
+
+  test("that are typed lose empty lines and doubles, and cannot become two", () => {
+    expect(checkedTrackers([` ${ANNOUNCE} `, "", ANNOUNCE, "http://a.test/?x=1,2"])).toEqual([
+      ANNOUNCE,
+      "http://a.test/?x=1%2C2",
+    ]);
+    expect(() => checkedTrackers(["tracker.test"])).toThrow(
+      "Not a tracker's address: tracker.test",
+    );
+    for (const wrong of ["http://a b", "http://:80/x", "udp://t.test:99999", "https://t.test:x/"]) {
+      expect(() => checkedTrackers([wrong])).toThrow(BadTorrent);
+    }
+    expect(checkedTrackers(["udp://t.test:1337", "udp://[2001:db8::1]:80/x"])).toHaveLength(2);
+    expect(() => checkedTrackers(Array.from({ length: 51 }, (_, i) => `udp://t${i}:1`))).toThrow(
+      "at most 50",
+    );
   });
 });
 

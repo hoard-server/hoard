@@ -1,7 +1,13 @@
 import { Effect } from "effect";
 import { t } from "elysia";
 
-import { type AppliedSettings, SIMULTANEOUS, SPEED_LIMIT } from "../../domain/Settings.ts";
+import {
+  type AppliedSettings,
+  MOST_PEERS,
+  SIMULTANEOUS,
+  SPEED_LIMIT,
+  UPLOAD_RATIO,
+} from "../../domain/Settings.ts";
 import { Jobs } from "../ports/Jobs.ts";
 import { Settings } from "../ports/Settings.ts";
 import type { Access } from "./access.ts";
@@ -15,6 +21,13 @@ const settingsBody = t.Object({
     t.Integer({ minimum: SIMULTANEOUS.min, maximum: SIMULTANEOUS.max }),
   ),
   sortIntoFolders: t.Optional(t.Boolean()),
+  uploadRatio: t.Optional(
+    t.Union([t.Null(), t.Number({ minimum: UPLOAD_RATIO.min, maximum: UPLOAD_RATIO.max })]),
+  ),
+  uploadSpeedLimit: t.Optional(
+    t.Union([t.Null(), t.Integer({ minimum: SPEED_LIMIT.min, maximum: SPEED_LIMIT.max })]),
+  ),
+  mostPeers: t.Optional(t.Integer({ minimum: MOST_PEERS.min, maximum: MOST_PEERS.max })),
 });
 
 /**

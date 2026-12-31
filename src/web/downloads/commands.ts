@@ -9,15 +9,16 @@ import type { ApiError } from "../../domain/ApiError.ts";
 import type { Job } from "../../domain/Job.ts";
 import { placesAfterMove, queueOf } from "../../domain/queue.ts";
 import { DetailsMessage } from "./components/detailsModel.ts";
-import { type Batch, DownloadsMessage, RunAction } from "./components/model.ts";
+import { type Batch, DownloadsMessage, RowAction } from "./components/model.ts";
 import { GetFilesArrived } from "./queries/GetFilesArrived.ts";
+import { GetTrackers } from "./queries/GetTrackers.ts";
 import { GetJobTorrent } from "./queries/GetJobTorrent.ts";
 import { ListJobs } from "./queries/ListJobs.ts";
 import { JobsApi } from "./services/JobsApi.ts";
 
 /** Pauses or resumes a job. The list refetches after it. */
 export class ControlJob extends Command.Service<ControlJob>()("downloads/ControlJob", {
-  args: { id: Schema.String, action: RunAction, batch: Schema.NullOr(Schema.Finite) },
+  args: { id: Schema.String, action: RowAction, batch: Schema.NullOr(Schema.Finite) },
   group: ["id"],
   success: DownloadsMessage,
   invalidates: () => [ListJobs],
@@ -235,6 +236,50 @@ export class RefreshJobs extends Command.Service<RefreshJobs>()("downloads/Refre
 }) {
   /** Nothing to run: the invalidation is the work. */
   static readonly layer = this.toLayer(() => Effect.void);
+}
+
+/** Changes the trackers a torrent asks. */
+export class SetTrackers extends Command.Service<SetTrackers>()("downloads/SetTrackers", {
+  args: { id: Schema.String, trackers: Schema.NullOr(Schema.Array(Schema.String)) },
+  group: ["id"],
+  success: DetailsMessage,
+  invalidates: ({ id }) => [GetTrackers.entry({ id })],
+}) {
+  /** Runs through {@link JobsApi}. */
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* JobsApi;
+      return ({ id, trackers }) =>
+        api.setTrackers(id, trackers).pipe(
+          Effect.match({
+            onSuccess: () => DetailsMessage.SavedTrackers({ id }),
+            onFailure: ({ reason }) => DetailsMessage.FailedTrackers({ id, reason }),
+          }),
+        );
+    }),
+  );
+}
+
+/** Restarts a torrent, so it asks its new trackers. */
+export class RestartTorrent extends Command.Service<RestartTorrent>()("downloads/RestartTorrent", {
+  args: { id: Schema.String },
+  group: ["id"],
+  success: DetailsMessage,
+  invalidates: () => [ListJobs],
+}) {
+  /** Runs through {@link JobsApi}. */
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* JobsApi;
+      return ({ id }) =>
+        api.restart(id).pipe(
+          Effect.match({
+            onSuccess: () => DetailsMessage.RestartedTorrent(),
+            onFailure: ({ reason }) => DetailsMessage.FailedRestart({ id, reason }),
+          }),
+        );
+    }),
+  );
 }
 
 /** How long a card is held before it counts as a long press. */

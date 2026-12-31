@@ -8,6 +8,7 @@ import {
   chosenFiles,
   type JobTorrent,
   mainFileName,
+  type Peer,
   sizeOf,
   TorrentExists,
   TorrentRefused,
@@ -15,7 +16,14 @@ import {
 } from "../../domain/Torrent.ts";
 import type { Jobs, TorrentSource } from "../ports/Jobs.ts";
 import { checkedChoice } from "./choice.ts";
-import { BadTorrent, magnetLink, readMagnet, readTorrent } from "./metainfo.ts";
+import {
+  BadTorrent,
+  checkedTrackers,
+  magnetLink,
+  readMagnet,
+  readTorrent,
+  readTrackers,
+} from "./metainfo.ts";
 import { madeFiles, makeTorrent } from "./torrent.testing.ts";
 
 /** A torrent of two episodes, a subtitle in a folder and a text file. */
@@ -29,6 +37,24 @@ export const TEST_TORRENT = makeTorrent(
   }),
   "http://tracker.test/announce",
 );
+
+/** Who a running torrent exchanges data with. */
+export const TEST_PEERS: ReadonlyArray<Peer> = [
+  {
+    address: "203.0.113.7:6881",
+    program: "qBittorrent 5.1.0",
+    share: 1,
+    receiveBps: 2_000_000,
+    sendBps: 0,
+  },
+  {
+    address: "203.0.113.8:51413",
+    program: null,
+    share: 0.25,
+    receiveBps: 0,
+    sendBps: 300_000,
+  },
+];
 
 /** Its magnet link: the only one somebody answers. */
 export const TEST_MAGNET = magnetLink(readTorrent(TEST_TORRENT));
@@ -59,9 +85,23 @@ export const fakeTorrents = (
   jobs: Map<string, Job>,
 ): Pick<
   Jobs["Service"],
-  "inspectTorrent" | "createTorrent" | "torrent" | "filesArrived" | "chooseFiles"
+  | "inspectTorrent"
+  | "createTorrent"
+  | "torrent"
+  | "filesArrived"
+  | "chooseFiles"
+  | "stopUpload"
+  | "peers"
+  | "trackers"
+  | "setTrackers"
+  | "restartTorrent"
 > => {
   const kept = new Map<string, JobTorrent & { readonly infoHash: string }>();
+  const trackers = new Map<string, ReadonlyArray<string>>();
+  const trackersOf = (id: string) => ({
+    trackers: trackers.get(id) ?? readTrackers(TEST_TORRENT),
+    changed: trackers.has(id),
+  });
   const refuseSame = (infoHash: string) => {
     for (const [id, torrent] of kept) {
       const job = jobs.get(id);
@@ -138,6 +178,28 @@ export const fakeTorrents = (
         return job;
       }),
     torrent: (id) => Effect.map(find(id), ({ torrent: { info, chosen } }) => ({ info, chosen })),
+    peers: (id) =>
+      Effect.map(find(id), ({ job }) =>
+        job.state === "downloading" || job.uploading === true ? TEST_PEERS : [],
+      ),
+    trackers: (id) => Effect.map(find(id), () => trackersOf(id)),
+    setTrackers: (id, wanted) =>
+      Effect.gen(function* () {
+        yield* find(id);
+        const set = wanted && (yield* reading(() => checkedTrackers(wanted)));
+        if (set === null) trackers.delete(id);
+        else trackers.set(id, set);
+        return trackersOf(id);
+      }),
+    restartTorrent: (id) => Effect.map(find(id), ({ job }) => job),
+    stopUpload: (id) =>
+      Effect.gen(function* () {
+        const job = jobs.get(id);
+        if (job === undefined) return yield* new JobNotFound({ id });
+        const { uploading: _uploading, uploadBps: _uploadBps, ...stopped } = job;
+        jobs.set(id, stopped);
+        return stopped;
+      }),
     // What the job has, one chosen file after the other.
     filesArrived: (id) =>
       Effect.map(find(id), ({ job, torrent: { info, chosen } }) => {

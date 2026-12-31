@@ -33,6 +33,9 @@ const settingsOf = (row: typeof settings.$inferSelect | undefined): ServerSettin
         downloadSpeedLimit: row.downloadSpeedLimit,
         simultaneousDownloads: row.simultaneousDownloads,
         sortIntoFolders: row.sortIntoFolders,
+        uploadRatio: row.uploadRatio,
+        uploadSpeedLimit: row.uploadSpeedLimit,
+        mostPeers: row.mostPeers,
       })
     : DEFAULT_SETTINGS;
 

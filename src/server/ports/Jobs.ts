@@ -18,6 +18,8 @@ import type { ResolveRequest } from "../../domain/Resolve.ts";
 import type {
   FilesArrived,
   JobTorrent,
+  JobTrackers,
+  Peer,
   TorrentExists,
   TorrentOffer,
   TorrentRefused,
@@ -85,6 +87,22 @@ export class Jobs extends Context.Service<
       id: string,
       chosen: ReadonlyArray<number> | null,
     ): Effect.Effect<Job, JobNotFound | InvalidJobState | TorrentRefused>;
+    /** Who a torrent job exchanges data with now; nobody while it does not run. */
+    peers(id: string): Effect.Effect<ReadonlyArray<Peer>, JobNotFound | TorrentRefused>;
+    /** The trackers a torrent job asks. */
+    trackers(id: string): Effect.Effect<JobTrackers, JobNotFound | TorrentRefused>;
+    /** Sets them, `null` for the torrent's own. What runs asks them once it is started again. */
+    setTrackers(
+      id: string,
+      trackers: ReadonlyArray<string> | null,
+    ): Effect.Effect<JobTrackers, JobNotFound | TorrentRefused>;
+    /**
+     * Stops what a torrent job runs, a download or an upload, and starts it
+     * again from what it has; one that neither downloads nor uploads stays as it is.
+     */
+    restartTorrent(id: string): Effect.Effect<Job, JobNotFound | TorrentRefused>;
+    /** Ends the upload of a finished torrent for good; one that is not uploaded stays as it is. */
+    stopUpload(id: string): Effect.Effect<Job, JobNotFound>;
     get(id: string): Effect.Effect<Job, JobNotFound>;
     /** What happened to the job, oldest first: the newest `LIMITS.logEntries` entries. */
     log(id: string): Effect.Effect<ReadonlyArray<JobLogEntry>, JobNotFound>;

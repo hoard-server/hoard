@@ -342,7 +342,7 @@ export const DownloadsNoDeps = DownloadsDef.make({
       status === 401
         ? $.emit(DownloadsEvents.LostSession())
         : batch === null
-          ? $.evolve({ actionError: reason })
+          ? $.evolve({ actionError: reason, actionErrorId: id })
           : $.set(
               withResult($.model, batch, {
                 id,
@@ -590,7 +590,9 @@ export const DownloadsNoDeps = DownloadsDef.make({
         settledTorrents: (settled) => [...(settled ?? []), offered.id],
       }),
     FailedOpenTorrent: ($, { status, reason }) =>
-      status === 401 ? $.emit(DownloadsEvents.LostSession()) : $.evolve({ actionError: reason }),
+      status === 401
+        ? $.emit(DownloadsEvents.LostSession())
+        : $.evolve({ actionError: reason, actionErrorId: null }),
     LostSession: ($) => $.emit(DownloadsEvents.LostSession()),
     Ticked: ($, { now }) => $.evolve({ now }),
   },
@@ -671,12 +673,14 @@ export const DownloadsNoDeps = DownloadsDef.make({
           category: categories?.find((one) => one.id === job?.category)?.name ?? null,
           categories,
           source: job === undefined ? null : sourceLabel(job, keys),
+          actionError: layout === null && model.actionErrorId === id ? model.actionError : null,
           layout,
         },
         onEmit: {
           Closed: () => DownloadsMessage.ClosedDetails(),
           ChangedLayout: ({ layout }) => DownloadsMessage.ChangedDetailsLayout({ layout }),
           CopiedLink: ({ url, name }) => DownloadsMessage.ClickedCopyLink({ url, name }),
+          StoppedUpload: ({ id }) => DownloadsMessage.ClickedControl({ id, action: "stop-upload" }),
           LostSession: () => DownloadsMessage.LostSession(),
         },
       });

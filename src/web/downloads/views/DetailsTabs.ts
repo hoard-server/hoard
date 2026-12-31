@@ -63,6 +63,19 @@ export const sizeWords = (job: Pick<Job, "state" | "sizeBytes" | "doneBytes">): 
   return percent === null ? amount : `${amount} (${percent}%)`;
 };
 
+/** What was sent to others, and how that compares to the torrent's size; `null` for nothing. */
+export const uploadedWords = ({
+  uploadedBytes = 0,
+  sizeBytes,
+  uploading,
+}: Pick<Job, "uploadedBytes" | "sizeBytes" | "uploading">): string | null => {
+  if (uploadedBytes === 0 && uploading !== true) return null;
+  const amount = formatBytes(uploadedBytes);
+  return sizeBytes === null || sizeBytes === 0
+    ? amount
+    : `${amount} (ratio ${(uploadedBytes / sizeBytes).toFixed(2)})`;
+};
+
 /** Each level's colour, and the word that goes with it, so it is not told by colour alone. */
 const LEVEL: Readonly<Record<LogLevel, { readonly word: string | null; readonly tone: string }>> = {
   info: { word: null, tone: "" },
@@ -122,10 +135,35 @@ const fact = (h: H, name: string, value: string | null) =>
         );
 
 /** Everything known of the download but its blocks, its speed and its log. */
-export const generalTab = (h: H, job: Job, category: string | null, source: string | null) => {
+export const generalTab = (
+  h: H,
+  job: Job,
+  category: string | null,
+  source: string | null,
+  actionError: string | null,
+) => {
   const added = formatDateTime(job.createdAt);
   return [
-    h.p.key("state").children(statusLabel(h, job)),
+    h.div
+      .key("state")
+      .class("flex flex-wrap items-center gap-x-4 gap-y-2")
+      .children(
+        statusLabel(h, job),
+        job.uploading === true
+          ? button(h, {
+              kind: "icon-text",
+              key: "stop-upload",
+              label: "Stop uploading",
+              icon: "pause",
+              onClick: DetailsMessage.ClickedStopUpload(),
+            })
+          : null,
+      ),
+    actionError === null
+      ? null
+      : Notice(h, "danger", { announce: true, className: "mt-3" })
+          .key("action-error")
+          .children(actionError),
     job.waitingForPeers === true
       ? h.p.key("peers").class(`mt-1 ${HINT}`).children(PEERS_HINT)
       : null,
@@ -140,6 +178,14 @@ export const generalTab = (h: H, job: Job, category: string | null, source: stri
       .children(
         fact(h, "Size", sizeWords(job)),
         fact(h, "Speed", job.state === "downloading" ? formatSpeed(job.speedBps) : null),
+        fact(h, "Uploaded", uploadedWords(job)),
+        fact(
+          h,
+          "Upload speed",
+          job.uploading === true || (job.uploadBps ?? 0) > 0
+            ? formatSpeed(job.uploadBps ?? 0)
+            : null,
+        ),
         fact(h, "Category", category),
         fact(
           h,
@@ -338,6 +384,22 @@ export const speedFacts = (h: H, speed: JobSpeed) =>
       fact(h, "Average speed", formatSpeed(speed.averageBps)),
       fact(h, "Highest speed", formatSpeed(speed.peakBps)),
       fact(h, "Download time", formatDuration(speed.activeMs / 1000)),
+      ...(speed.upload === undefined
+        ? []
+        : [
+            fact(h, "Average upload", formatSpeed(speed.upload.averageBps)),
+            fact(h, "Highest upload", formatSpeed(speed.upload.peakBps)),
+          ]),
+    );
+
+/** Which line is which, once there are two. */
+export const speedLegend = (h: H) =>
+  h.div
+    .key("legend")
+    .class("swarm-legend mb-3")
+    .children(
+      h.span.key("download").attr("data-means", "have").children("Download"),
+      h.span.key("upload").attr("data-means", "send").children("Upload"),
     );
 
 /** Why there is no graph. */

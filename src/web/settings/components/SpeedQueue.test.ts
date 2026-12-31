@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, type Layer, type Scope } from "effect";
+import { DEFAULT_SETTINGS } from "../../../domain/Settings.ts";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
@@ -219,6 +220,7 @@ describe("Speed limit: a limit changed elsewhere", () => {
   /** The settings query answering with `bytes`, as each refetch does. */
   const loaded = (bytes: number | null) => (s: Story.Steps<typeof SpeedQueueNoDeps>) =>
     s.loaded("settings", {
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: bytes,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
@@ -283,6 +285,7 @@ describe("Speed limit: a limit changed elsewhere", () => {
       .send(
         SettingsMessage.SucceededSaveSettings({
           settings: {
+            ...DEFAULT_SETTINGS,
             downloadSpeedLimit: 1024 ** 2,
             simultaneousDownloads: 3,
             sortIntoFolders: true,
@@ -312,6 +315,7 @@ describe("Speed limit: a limit changed elsewhere", () => {
       .send(
         SettingsMessage.SucceededSaveSettings({
           settings: {
+            ...DEFAULT_SETTINGS,
             downloadSpeedLimit: 1024 ** 2,
             simultaneousDownloads: 3,
             sortIntoFolders: true,
@@ -385,6 +389,7 @@ describe("Speed & queue: downloads at once", () => {
     const chose = (count: number) => SettingsMessage.ChoseAtOnce({ count });
     const s = Story.start(SpeedQueueNoDeps, { showSpeed: true })
       .loaded("settings", {
+        ...DEFAULT_SETTINGS,
         downloadSpeedLimit: null,
         simultaneousDownloads: 3,
         sortIntoFolders: true,

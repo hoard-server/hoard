@@ -11,6 +11,7 @@ import { GetTorrentPort } from "../queries/GetTorrentPort.ts";
 import { TorrentPortApi } from "../services/TorrentPortApi.ts";
 import { otherPortCard, portCard } from "../views/PortCards.ts";
 import { SettingsEvents } from "./model.ts";
+import { UploadForm } from "./UploadForm.ts";
 import { PortResult, TorrentsMessage, TorrentsModel } from "./torrentsModel.ts";
 
 /** Has a site on the internet connect to the port. */
@@ -76,28 +77,37 @@ export const TorrentsPageNoDeps = Html.component({
         openNavigation: TorrentsMessage.ClickedOpenNavigation(),
         back: "settings",
         title: "Torrents",
-        summary: "How other people's torrent programs reach Hoard.",
+        summary: "What is sent to others, and how their torrent programs reach Hoard.",
       }),
       h.div
         .class("list-scroller")
         .attrs({ role: "region", "aria-label": "Torrents", tabindex: "0" })
         .children(
           h.div.class("settings-grid settings-columns").children(
-            problem === null
-              ? null
-              : Notice(h, "danger", { announce: true }).key("problem").children(problem.reason),
-            known === null
-              ? problem === null
-                ? waiting(h, "Trying the port…")
-                : null
-              : [
-                  portCard(h, known, {
-                    checking: h.isRunning(CheckPort),
-                    result: model.result,
-                    onCheck: TorrentsMessage.ClickedCheck(),
-                  }),
-                  otherPortCard(h, known.port),
-                ],
+            UploadForm(h, {
+              key: "upload",
+              onEmit: { LostSession: () => TorrentsMessage.LostSession() },
+            }),
+            h.div
+              .key("ports")
+              .class("space-y-4")
+              .children(
+                problem === null
+                  ? null
+                  : Notice(h, "danger", { announce: true }).key("problem").children(problem.reason),
+                known === null
+                  ? problem === null
+                    ? waiting(h, "Trying the port…")
+                    : null
+                  : [
+                      portCard(h, known, {
+                        checking: h.isRunning(CheckPort),
+                        result: model.result,
+                        onCheck: TorrentsMessage.ClickedCheck(),
+                      }),
+                      otherPortCard(h, known.port),
+                    ],
+              ),
           ),
         ),
     );

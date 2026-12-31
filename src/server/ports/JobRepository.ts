@@ -3,9 +3,16 @@ import { Context, type Effect, type Option } from "effect";
 import type { Job, JobLogEntry, JobNotFound, JobSpeed } from "../../domain/Job.ts";
 
 /** A job as stored: the public fields plus what the engine needs. */
-export interface JobRecord extends Omit<Job, "pieces" | "waitingForPeers"> {
+export interface JobRecord extends Omit<
+  Job,
+  "pieces" | "waitingForPeers" | "uploadedBytes" | "uploading" | "uploadBps"
+> {
   /** As `Job.pieces`, kept until the next snapshot; `null` when not known. */
   readonly pieces: string | null;
+  /** Bytes a torrent has sent to others, over all its runs. */
+  readonly uploadedBytes: number;
+  /** A finished torrent that is still uploaded. */
+  readonly uploading: boolean;
   readonly referer: string | null;
   /** The `Origin` header to send; `null` for none. */
   readonly origin: string | null;
@@ -37,6 +44,10 @@ export interface StoredTorrent {
   readonly metainfo: Uint8Array | null;
   /** The numbers of the files to take; `null` for all. */
   readonly chosen: ReadonlyArray<number> | null;
+  /** The trackers a person set, in place of the torrent's own; `null` for those. */
+  readonly trackers: ReadonlyArray<string> | null;
+  /** How fast it was uploaded; `null` until it was. */
+  readonly uploadSpeed: JobSpeed | null;
 }
 
 /** Persistent job storage. Storage failures are defects. */

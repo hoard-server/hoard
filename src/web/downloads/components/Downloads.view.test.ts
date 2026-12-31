@@ -65,7 +65,7 @@ describe("Downloads: the View panel", () => {
         yield* eventually(page.expect(jobRows).toHaveCount(5));
         yield* page.click(view);
         yield* page.click(button("Move Status earlier"));
-        yield* page.expect(said("Status, column 2 of 12.")).toExist();
+        yield* page.expect(said("Status, column 2 of 13.")).toExist();
         yield* page.click(button("Move Status earlier"));
         expect(heads(page).slice(0, 2)).toEqual(["Status", "Size"]);
         yield* page.expect(button("Move Status earlier")).toHaveAttribute("aria-disabled", "true");

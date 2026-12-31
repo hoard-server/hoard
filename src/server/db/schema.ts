@@ -1,10 +1,18 @@
 import { sql } from "drizzle-orm";
-import { check, customType, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  check,
+  customType,
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
 
 // Types only: drizzle-kit loads this file on its own.
 import type { CaptureRules } from "../../domain/Capture.ts";
 import type { CategoryIcon } from "../../domain/Category.ts";
-import type { JobEngine, JobState, LogLevel, Media } from "../../domain/Job.ts";
+import type { JobEngine, JobState, JobSpeed, LogLevel, Media } from "../../domain/Job.ts";
 import type { EjsEngine } from "../../domain/Tools.ts";
 
 /** A blob read back as a plain `Uint8Array`, not a Node `Buffer`. */
@@ -55,6 +63,10 @@ export const jobs = sqliteTable("jobs", {
   createdByKeyId: integer("created_by_key_id"),
   /** Where the job stands in the queue: the lowest starts first. Kept once it has started. */
   queuePosition: integer("queue_position").notNull().default(0),
+  /** As `Job.uploadedBytes`. */
+  uploadedBytes: integer("uploaded_bytes").notNull().default(0),
+  /** As `Job.uploading`. */
+  uploading: integer("uploading", { mode: "boolean" }).notNull().default(false),
 });
 
 /** What happened to each job, for a person to read; deleted with it. */
@@ -84,6 +96,10 @@ export const jobTorrent = sqliteTable(
     metainfo: bytes("metainfo"),
     /** The numbers of the files to take; `null` for all. */
     chosen: text("chosen", { mode: "json" }).$type<ReadonlyArray<number>>(),
+    /** The trackers a person set; `null` for the torrent's own. */
+    trackers: text("trackers", { mode: "json" }).$type<ReadonlyArray<string>>(),
+    /** How fast it was uploaded, as `JobSpeed`; `null` until it was. */
+    uploadSpeed: text("upload_speed", { mode: "json" }).$type<JobSpeed>(),
   },
   (table) => [index("job_torrent_hash").on(table.infoHash)],
 );
@@ -157,6 +173,11 @@ export const settings = sqliteTable(
     simultaneousDownloads: integer("simultaneous_downloads").notNull().default(3),
     /** Finished files go to their category's folder. */
     sortIntoFolders: integer("sort_into_folders", { mode: "boolean" }).notNull().default(true),
+    /** How many times its size a finished torrent is uploaded; `null` for not at all. */
+    uploadRatio: real("upload_ratio"),
+    /** Bytes per second all torrents together may send; `null` for no limit. */
+    uploadSpeedLimit: integer("upload_speed_limit"),
+    mostPeers: integer("most_peers").notNull().default(55),
     /**
      * The runtime yt-dlp runs YouTube's challenge code in: `quickjs` or `deno`.
      * Checked against `EjsEngine` as it is read.

@@ -1,6 +1,6 @@
 /**
  * How fast a download went, over the time it was downloading: one line with a
- * soft area under it. The pointer, or the arrow keys once it has the focus,
+ * soft area under it, and a second one for what a torrent sent to others. The pointer, or the arrow keys once it has the focus,
  * moves a line along it that reads out one moment.
  */
 import { Option, Schema } from "effect";
@@ -44,6 +44,32 @@ const stepOf = (key: string, count: number): number | undefined =>
     End: count,
   })[key];
 
+/** What one line of the graph shows. */
+type Line = Pick<JobSpeed, "stepMs" | "points" | "activeMs">;
+
+const WAY_WORD = { download: "down", upload: "up" } as const;
+
+/**
+ * The lines, each with at least one point, over one time: a torrent may be
+ * uploaded for much longer than it was downloaded, or the other way round.
+ */
+const linesOf = (speed: JobSpeed) => {
+  const lines: ReadonlyArray<{ readonly way: keyof typeof WAY_WORD; readonly line: Line }> = [
+    { way: "download" as const, line: speed as Line },
+    ...(speed.upload === undefined ? [] : [{ way: "upload" as const, line: speed.upload }]),
+  ].filter(({ line }) => line.points.length > 0);
+  /** The longest: its points are what the pointer and the keys go along. */
+  const base = lines.reduce<Line>(
+    (longest, { line }) => (line.activeMs > longest.activeMs ? line : longest),
+    lines[0]?.line ?? speed,
+  );
+  return { lines, base, total: base.activeMs };
+};
+
+/** What a line shows `ms` after the start; nothing once it has ended. */
+const valueAt = ({ points, activeMs, stepMs }: Line, ms: number): number | undefined =>
+  ms > activeMs ? undefined : points[Math.max(0, Math.ceil(ms / stepMs) - 1)];
+
 /** The graph of a download with at least one point. */
 export const SpeedChart = Html.component({
   name: "SpeedChart",
@@ -72,9 +98,9 @@ export const SpeedChart = Html.component({
     MeasuredPlot: ($, { left, width }) => $.evolve({ left, width }),
     MovedOnPlot: ($, { x }) => $.evolve({ x }),
     LeftPlot: ($) => $.evolve({ x: null, chosen: null }),
-    FocusedPlot: ($) => $.evolve({ chosen: $.props.speed.points.length - 1 }),
+    FocusedPlot: ($) => $.evolve({ chosen: linesOf($.props.speed).base.points.length - 1 }),
     SteppedOnPlot: ($, { by }) => {
-      const last = $.props.speed.points.length - 1;
+      const last = linesOf($.props.speed).base.points.length - 1;
       // A pointer resting on the plot gives way to the keys, until it moves again.
       return $.evolve({
         x: null,
@@ -83,23 +109,35 @@ export const SpeedChart = Html.component({
     },
   },
   view: (h, model) => {
-    const { points, stepMs, activeMs } = h.props.speed;
-    const count = points.length;
-    const end = scaleEnd(Math.max(...points));
+    const { speed } = h.props;
+    const { base, total, lines } = linesOf(speed);
+    const count = base.points.length;
+    const end = scaleEnd(Math.max(...lines.flatMap(({ line }) => line.points)));
     const top = (value: number) => 1 - value / end;
-    const line = smoothPath(
-      // One point alone is drawn as a level line.
-      (count === 1 ? [...points, ...points] : points).map((value, index, all) => ({
-        x: Number((placeOf(index, all.length) * BOX.width).toFixed(2)),
-        y: Number((top(value) * BOX.height).toFixed(2)),
-      })),
-    );
+    const drawn = lines.map(({ way, line: { points, activeMs } }) => {
+      const share = total === 0 ? 1 : activeMs / total;
+      const path = smoothPath(
+        // One point alone is drawn as a level line.
+        (points.length === 1 ? [...points, ...points] : points).map((value, index, all) => ({
+          x: Number(((index / (all.length - 1)) * share * BOX.width).toFixed(2)),
+          y: Number((top(value) * BOX.height).toFixed(2)),
+        })),
+      );
+      return { way, path, until: Number((share * BOX.width).toFixed(2)) };
+    });
     const at =
       (model.x === null ? null : indexAt(model.x, model.left, model.width, count)) ?? model.chosen;
     const read = Math.min(at ?? count - 1, count - 1);
-    const value = points[read] ?? 0;
-    const moment = formatDuration(Math.min((read + 1) * stepMs, activeMs) / 1000);
     const place = placeOf(read, count);
+    const elapsed = Math.min((read + 1) * base.stepMs, base.activeMs);
+    const moment = formatDuration(elapsed / 1000);
+    const values = lines.flatMap(({ way, line }) => {
+      const value = line === base ? base.points[read] : valueAt(line, elapsed);
+      return value === undefined ? [] : [{ way, value }];
+    });
+    const words = values.map(({ way, value }) =>
+      lines.length === 1 ? formatSpeed(value) : `${formatSpeed(value)} ${WAY_WORD[way]}`,
+    );
 
     return h.div.class("speed-chart").children(
       h.div
@@ -114,11 +152,12 @@ export const SpeedChart = Html.component({
         .attrs({
           role: "slider",
           tabindex: "0",
-          "aria-label": "Speed over the download",
+          "aria-label":
+            lines.length === 1 ? "Speed over the download" : "Download and upload speed over time",
           "aria-valuemin": "0",
           "aria-valuemax": `${count - 1}`,
           "aria-valuenow": `${read}`,
-          "aria-valuetext": `${formatSpeed(value)} after ${moment}`,
+          "aria-valuetext": `${words.join(", ")} after ${moment}`,
         })
         .on("pointerenter", ({ x }) => SpeedChartMessage.EnteredPlot({ x }))
         .on("pointermove", ({ x }) => SpeedChartMessage.MovedOnPlot({ x }))
@@ -144,10 +183,17 @@ export const SpeedChart = Html.component({
               "aria-hidden": "true",
             })
             .children(
-              h.path
-                .class("sparkline-area")
-                .attrs({ d: `${line} L${BOX.width},${BOX.height} L0,${BOX.height} Z` }),
-              h.path.class("sparkline-line").attrs({ d: line }),
+              drawn.map(({ way, path, until }) =>
+                h.g
+                  .key(way)
+                  .class(way === "upload" ? "speed-upload" : "")
+                  .children(
+                    h.path
+                      .class("sparkline-area")
+                      .attrs({ d: `${path} L${until},${BOX.height} L0,${BOX.height} Z` }),
+                    h.path.class("sparkline-line").attrs({ d: path }),
+                  ),
+              ),
             ),
           at === null
             ? null
@@ -155,12 +201,19 @@ export const SpeedChart = Html.component({
                 .key("moment")
                 .class("speed-moment")
                 .attrs({ "aria-hidden": "true", "data-end": place > 0.5 ? "" : undefined })
-                .style({ "--at": `${place * 100}%`, "--top": `${top(value) * 100}%` })
+                .style({ "--at": `${place * 100}%` })
                 .children(
+                  values.map(({ way, value }) =>
+                    h.span
+                      .key(way)
+                      .class("speed-dot")
+                      .attr("data-way", way)
+                      .style({ "--top": `${top(value) * 100}%` }),
+                  ),
                   h.span
                     .class("speed-tip")
                     .children(
-                      h.span.class("font-semibold").children(formatSpeed(value)),
+                      h.span.class("font-semibold").children(words.join(" · ")),
                       h.span
                         .class("text-slate-500 dark:text-slate-400")
                         .children(`after ${moment}`),
@@ -170,7 +223,7 @@ export const SpeedChart = Html.component({
       h.div
         .class("speed-axis-x")
         .attr("aria-hidden", "true")
-        .children(h.span.children("Start"), h.span.children(formatDuration(activeMs / 1000))),
+        .children(h.span.children("Start"), h.span.children(formatDuration(total / 1000))),
     );
   },
 });

@@ -8,6 +8,10 @@ export interface TorrentRequest {
   readonly metainfo: Uint8Array;
   /** The numbers of the files to take, at least one; `null` for all. */
   readonly chosen: ReadonlyArray<number> | null;
+  /** The trackers a person set, in place of its own; its own when left out. */
+  readonly trackers?: ReadonlyArray<string>;
+  /** Its files are to be uploaded once it is done; read only by `publish`. */
+  readonly keep?: boolean;
 }
 
 /** What an engine needs to fetch one file. */
@@ -50,6 +54,9 @@ export interface EngineProgress {
   readonly speedBps: number;
   /** As `Job.pieces`; absent when the engine does not know. */
   readonly pieces?: string | null;
+  /** Bytes a torrent sent to others since this run began. */
+  readonly sentBytes?: number;
+  readonly uploadBps?: number;
 }
 
 /** A finished download, in its place. */

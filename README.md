@@ -306,8 +306,16 @@ the wait.
   download says **Waiting for peers** and gives its place in the queue to another. It goes on looking,
   and counts again as soon as something arrives, so for a while more downloads than set may run.
 - While a torrent downloads, it also sends the parts it has to other peers. It stops when its files
-  are complete: Hoard does not go on sharing. The speed limit applies to the download, not to what is
-  sent.
+  are complete, unless **Settings → Torrents** says to go on until a ratio is reached: at 1 it has
+  sent as much as it holds. It is finished all the same, says **Uploading**, and takes no place in the
+  queue; **Stop uploading** in its menu ends it. The upload speed has a limit of its own there, as has
+  the number of peers. A torrent that was already stopped is not started again.
+- What is still uploaded has a second name for the same file in the hidden `.hoard` folder of the
+  download folder (a hard link), so it takes no space twice. A file you delete by hand frees its space
+  only once the upload ends. On a disk without hard links, a torrent stops when it is finished.
+- **Peers** in the details shows who Hoard exchanges data with, as a picture and a list, and
+  **Speed** draws the upload as a second line. **Trackers** lists the servers that name the peers, and
+  takes others; a torrent that runs asks them once it is started again.
 - When a finished download is itself a `.torrent` file, Hoard asks whether to open it. **Open
   torrent…** in its menu does the same later.
 - A torrent that is still in the list unfinished is not added a second time.
@@ -461,7 +469,7 @@ stream while that key's download still completes intact, removing jobs with and
 without their files, a speed limit set through the settings API that reaches
 aria2 and slows the download (and turning it off and applying it), a download taken over
 from Chrome, HLS and DASH streams found on a page and saved with their subtitles, a torrent with only
-some of its files, the button on a video, a finished
+some of its files, a torrent that a second Hoard gets from the first one that finished it, the button on a video, a finished
 download that notifies and closes its window, that every kind of download on the mock site
 ends as its page says, and that no
 cookie or key leaks into the server log.

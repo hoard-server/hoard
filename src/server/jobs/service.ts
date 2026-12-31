@@ -57,6 +57,7 @@ import {
   type StoredTorrent,
 } from "../ports/JobRepository.ts";
 import { Jobs, type TorrentSource } from "../ports/Jobs.ts";
+import { Uploads } from "../ports/Uploads.ts";
 import { PageLookup } from "../ports/PageLookup.ts";
 import { Settings } from "../ports/Settings.ts";
 import { type CookiesUnreadable, makeCookieCipher } from "./cookieCipher.ts";
@@ -78,9 +79,18 @@ import {
   TorrentSilent,
 } from "../../domain/Torrent.ts";
 import { checkedChoice } from "../torrents/choice.ts";
-import { BadTorrent, magnetLink, readMagnet, readTorrent } from "../torrents/metainfo.ts";
+import {
+  BadTorrent,
+  checkedTrackers,
+  magnetLink,
+  magnetTrackers,
+  readMagnet,
+  readTorrent,
+  readTrackers,
+} from "../torrents/metainfo.ts";
 import { lastPlace, placesAfterMove, queueOf } from "../../domain/queue.ts";
 import { checkAddress, originHeaders, originOnly } from "./requestChecks.ts";
+import { makeUploadKeeper, makeUploadSpeeds } from "./uploads.ts";
 import { NO_SPEED, SpeedHistory, SpeedSampler } from "./speedHistory.ts";
 
 /** Settings of the job core itself. */
@@ -97,6 +107,8 @@ export interface JobCoreOptions {
   readonly peersWaitMillis?: number;
   /** How long a look at a magnet link waits for its list of files. */
   readonly inspectMillis?: number;
+  /** Wait before an upload is tried again after aria2 stopped. */
+  readonly uploadRetryMillis?: number;
 }
 
 /** A host that did not resolve may resolve later, so starting retries it. */
@@ -153,7 +165,12 @@ interface Slot {
   fiber?: Fiber.Fiber<void>;
   /** A torrent nobody sends anything: it goes on, but its place in the queue is free. */
   waiting: boolean;
+  /** Bytes per second it sends to others while it downloads. */
+  uploadBps: number;
 }
+
+/** A finished download with what publishing it decided. */
+type Published = PublishedFile & Pick<JobRecord, "category" | "uploading">;
 
 /** What watchers hear: a job as it was just saved, or that it was removed. */
 type Change =
@@ -165,7 +182,11 @@ type Saved = Extract<Change, { readonly _tag: "Saved" }>;
 const saved = (job: Job): Change => ({ _tag: "Saved", job });
 
 /** The fields clients may see. Listed one by one so nothing else slips out. */
-const publicJob = (record: JobRecord | ListedJob, waitingForPeers: boolean): Job => ({
+const publicJob = (
+  record: JobRecord | ListedJob,
+  waitingForPeers: boolean,
+  uploadBps: number,
+): Job => ({
   id: record.id,
   url: record.url,
   engine: record.engine,
@@ -182,6 +203,9 @@ const publicJob = (record: JobRecord | ListedJob, waitingForPeers: boolean): Job
     ? {}
     : { pieces: record.pieces }),
   ...(waitingForPeers && isRunning(record.state) ? { waitingForPeers } : {}),
+  ...(record.uploadedBytes > 0 ? { uploadedBytes: record.uploadedBytes } : {}),
+  ...(record.uploading ? { uploading: true } : {}),
+  ...(uploadBps > 0 ? { uploadBps } : {}),
   error: record.error,
   createdAt: record.createdAt,
   finishedAt: record.finishedAt,
@@ -250,13 +274,21 @@ export const jobCoreLayer = (
 ): Layer.Layer<
   Jobs,
   never,
-  JobRepository | DownloadEngine | HostGuard | Settings | PageLookup | Categories | Metainfos
+  | JobRepository
+  | DownloadEngine
+  | Uploads
+  | HostGuard
+  | Settings
+  | PageLookup
+  | Categories
+  | Metainfos
 > =>
   Layer.effect(
     Jobs,
     Effect.gen(function* () {
       const repository = yield* JobRepository;
       const engine = yield* DownloadEngine;
+      const uploads = yield* Uploads;
       const guard = yield* HostGuard;
       const settings = yield* Settings;
       const categories = yield* Categories;
@@ -283,7 +315,11 @@ export const jobCoreLayer = (
       mkdirSync(downloadDir, { recursive: true });
 
       const toJob = (record: JobRecord | ListedJob): Job =>
-        publicJob(record, active.get(record.id)?.waiting === true);
+        publicJob(
+          record,
+          active.get(record.id)?.waiting === true,
+          active.get(record.id)?.uploadBps ?? uploading.speedOf(record.id),
+        );
 
       const find = (id: string): Effect.Effect<JobRecord, JobNotFound> =>
         repository.find(id).pipe(
@@ -415,7 +451,11 @@ export const jobCoreLayer = (
           const info = readTorrent(stored.metainfo);
           return {
             info,
-            request: { metainfo: stored.metainfo, chosen: stored.chosen },
+            request: {
+              metainfo: stored.metainfo,
+              chosen: stored.chosen,
+              ...(stored.trackers === null ? {} : { trackers: stored.trackers }),
+            },
             files: chosenFiles(info, stored.chosen),
           };
         });
@@ -488,6 +528,27 @@ export const jobCoreLayer = (
           : Effect.map(categories.list, (all) =>
               detectCategory(all, { fileName, media: record.media }),
             );
+
+      const uploadSpeeds = makeUploadSpeeds(repository, options.speedStoreMillis ?? 10_000);
+      /** Finished torrents that are uploaded to others. */
+      const uploading = makeUploadKeeper({
+        uploads,
+        speeds: uploadSpeeds,
+        scope,
+        settings: currentSettings,
+        save,
+        say,
+        requestOf: (record) =>
+          Effect.map(knownTorrent(record), (torrent) =>
+            torrent === null
+              ? null
+              : engineRequest({ ...record, engine: "torrent" }, [], null, torrent.request),
+          ),
+        retryMillis: options.uploadRetryMillis ?? 5000,
+      });
+      const setTorrentLimits = Effect.flatMap(currentSettings, ({ uploadSpeedLimit, mostPeers }) =>
+        uploads.limit({ uploadSpeedLimit, mostPeers }),
+      );
 
       /** An `auto` job that was never looked up has no files yet. */
       const discard = (record: JobRecord | ListedJob) =>
@@ -714,7 +775,12 @@ export const jobCoreLayer = (
       const findMetainfo = (record: Settled<JobRecord>) =>
         Effect.gen(function* () {
           yield* say(record.id, "info", "Asking peers for the list of files");
-          const metainfo = yield* metainfos.fetch(record.url, downloadDir).pipe(
+          const stored = yield* storedTorrent(record.id);
+          const link =
+            stored === null || stored.trackers === null
+              ? record.url
+              : magnetLink({ infoHash: stored.infoHash, name: record.fileName }, stored.trackers);
+          const metainfo = yield* metainfos.fetch(link, downloadDir).pipe(
             // aria2 may have to start again, or still be asking for a look at the same link.
             Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 15 }),
             Effect.mapError(({ reason }) => new PublishFailed({ reason })),
@@ -738,6 +804,10 @@ export const jobCoreLayer = (
       const transferTorrent = (record: Settled<JobRecord>) =>
         Effect.gen(function* () {
           const peers = yield* watchPeers(record.id);
+          let { uploadedBytes } = record;
+          let written = uploadedBytes;
+          let sentBefore: number | null = null;
+          const uploadSpeed = yield* uploadSpeeds.follow(record.id);
           const work = Effect.gen(function* () {
             const stored = yield* storedTorrent(record.id);
             const settled =
@@ -747,11 +817,33 @@ export const jobCoreLayer = (
             yield* fetchFiles(settled, [], {
               torrent: torrent.request,
               sortBy: mainFileName(torrent.files),
-              onProgress: peers.onProgress,
+              onProgress: (progress) =>
+                Effect.gen(function* () {
+                  const slot = active.get(record.id);
+                  if (slot !== undefined) slot.uploadBps = progress.uploadBps ?? 0;
+                  yield* uploadSpeed.sample(progress.uploadBps ?? 0);
+                  const { sentBytes = 0 } = progress;
+                  // aria2 goes on from what it wrote down of the runs before. That is counted
+                  // already, but for what was sent after the last look; it may also be less.
+                  uploadedBytes +=
+                    sentBefore === null || sentBytes < sentBefore
+                      ? Math.max(0, sentBytes - uploadedBytes)
+                      : sentBytes - sentBefore;
+                  sentBefore = sentBytes;
+                  if (uploadedBytes !== written) {
+                    yield* save(record.id, { uploadedBytes }).pipe(
+                      Effect.tap(() => Effect.sync(() => void (written = uploadedBytes))),
+                      Effect.catchDefect(() =>
+                        Effect.logWarning(`Job ${record.id}: what it uploaded was not stored`),
+                      ),
+                    );
+                  }
+                  yield* peers.onProgress(progress);
+                }),
             });
             return settled;
           });
-          return yield* Effect.raceFirst(work, peers.watch);
+          return yield* Effect.raceFirst(work, peers.watch).pipe(Effect.ensuring(uploadSpeed.end));
         });
 
       /** Transfers a job, and tells `onSettled` the engine of an `auto` one once it has one. */
@@ -790,6 +882,7 @@ export const jobCoreLayer = (
             if (record.state !== "done") return Effect.void;
             return discard(record).pipe(
               Effect.catchCause(() => Effect.logError(`Job ${id}: could not tidy up`)),
+              Effect.andThen(uploading.start(record)),
             );
           }),
         );
@@ -825,26 +918,31 @@ export const jobCoreLayer = (
           // As it is now: its category may have been chosen while it ran.
           const now = yield* find(record.id);
           const all = yield* categories.list;
-          const { sortIntoFolders } = yield* currentSettings;
+          const { sortIntoFolders, uploadRatio } = yield* currentSettings;
           const torrent = yield* knownTorrent(record);
+          const keep = torrent !== null && uploadRatio !== null;
           const mainName = torrent === null ? null : mainFileName(torrent.files);
           const categoryOf = (fileName: string) =>
             now.categoryChosen
               ? now.category
               : detectCategory(all, { fileName: mainName ?? fileName, media: record.media });
-          const request = engineRequest(record, [], null, torrent?.request);
+          const request = engineRequest(
+            record,
+            [],
+            null,
+            torrent === null ? undefined : { ...torrent.request, keep },
+          );
           const file = yield* engine.publish(request, (fileName) =>
             sortIntoFolders
               ? (all.find(({ id }) => id === categoryOf(fileName))?.folder ?? "")
               : "",
           );
-          return { ...file, category: categoryOf(file.fileName) };
+          // Kept by a try before, when the settings asked for uploading.
+          if (torrent !== null && !keep) yield* uploads.drop(request);
+          return { ...file, category: categoryOf(file.fileName), uploading: keep };
         }).pipe(Effect.catchCause(unpublishable));
 
-      const recordPublished = (
-        id: string,
-        { sizeBytes, ...file }: PublishedFile & Pick<Job, "category">,
-      ) =>
+      const recordPublished = (id: string, { sizeBytes, ...file }: Published) =>
         recordOutcome(
           id,
           ending("done", {
@@ -864,7 +962,7 @@ export const jobCoreLayer = (
       const settle = (
         record: JobRecord,
         exit: Exit.Exit<
-          PublishedFile & Pick<Job, "category">,
+          Published,
           EngineError | HostUnresolved | CookiesUnreadable | PublishFailed
         >,
       ): Effect.Effect<void> =>
@@ -932,7 +1030,7 @@ export const jobCoreLayer = (
       /** Runs a job that is recorded as downloading, in a slot of its own. */
       const startRun = (record: JobRecord) =>
         Effect.gen(function* () {
-          const slot: Slot = { waiting: false };
+          const slot: Slot = { waiting: false, uploadBps: 0 };
           active.set(record.id, slot);
           slot.fiber = yield* Effect.forkIn(run(record), scope);
         });
@@ -1077,6 +1175,7 @@ export const jobCoreLayer = (
           ),
         );
 
+      yield* setTorrentLimits;
       // A restart: whatever was running is queued again and continues its file.
       for (const record of yield* repository.list) {
         if (isFinished(record.state)) {
@@ -1086,6 +1185,7 @@ export const jobCoreLayer = (
           yield* discard(record).pipe(
             Effect.catchCause(() => Effect.logError(`Job ${record.id}: could not tidy up`)),
           );
+          if (record.uploading) yield* uploading.start({ ...record, cookies: null });
         } else if (isRunning(record.state)) {
           // Stopped after the last byte: finish it before anything can change it.
           // One job's unreadable files, or a refused write, must not keep the
@@ -1126,12 +1226,26 @@ export const jobCoreLayer = (
           return { infoHash: info.infoHash, name: info.name, link: magnetLink(info), info };
         });
 
+      /** The trackers a torrent job asks, and whether a person set them. */
+      const trackersOf = ({ id, url }: Pick<JobRecord, "id" | "url">) =>
+        Effect.gen(function* () {
+          const stored = yield* storedTorrent(id);
+          if (stored === null) return yield* notTorrent;
+          const { trackers, metainfo } = stored;
+          if (trackers !== null) return { trackers, changed: true };
+          return {
+            trackers: metainfo === null ? magnetTrackers(url) : readTrackers(metainfo),
+            changed: false,
+          };
+        });
+
       /** Fails when an unfinished job downloads this torrent: two would be in each other's way. */
       const refuseSame = (infoHash: string) =>
         Effect.gen(function* () {
           for (const id of yield* repository.jobsOfTorrent(infoHash)) {
             const job = yield* repository.find(id);
-            if (Option.isSome(job) && !isFinished(job.value.state)) {
+            // aria2 takes a torrent once, so one that is uploaded counts too.
+            if (Option.isSome(job) && (!isFinished(job.value.state) || job.value.uploading)) {
               return yield* new TorrentExists({ id, fileName: job.value.fileName });
             }
           }
@@ -1210,6 +1324,8 @@ export const jobCoreLayer = (
               createdByKeyId,
               // Its place is taken under the lock, below.
               queuePosition: 0,
+              uploadedBytes: 0,
+              uploading: false,
             };
             return yield* add(record).pipe(
               Effect.catchTag("QueueFull", ({ reason }) => Effect.fail(new UrlRefused({ reason }))),
@@ -1283,9 +1399,15 @@ export const jobCoreLayer = (
               createdByKeyId,
               // Its place is taken under the lock, by `add`.
               queuePosition: 0,
+              uploadedBytes: 0,
+              uploading: false,
             };
             const metainfo = "metainfo" in source ? source.metainfo : null;
-            return yield* add(record, { infoHash, metainfo, chosen }, refuseSame(infoHash)).pipe(
+            return yield* add(
+              record,
+              { infoHash, metainfo, chosen, trackers: null, uploadSpeed: null },
+              refuseSame(infoHash),
+            ).pipe(
               Effect.catchTag("QueueFull", ({ reason }) =>
                 Effect.fail(new TorrentRefused({ reason })),
               ),
@@ -1395,8 +1517,10 @@ export const jobCoreLayer = (
           Effect.gen(function* () {
             yield* find(id);
             const live = speeds.get(id);
-            if (live !== undefined) return live.snapshot();
-            return Option.getOrElse(yield* repository.speed(id), () => NO_SPEED);
+            const download =
+              live?.snapshot() ?? Option.getOrElse(yield* repository.speed(id), () => NO_SPEED);
+            const upload = yield* uploadSpeeds.of(id);
+            return upload === null ? download : { ...download, upload };
           }),
 
         list: repository.list.pipe(Effect.map((records) => records.map(toJob).reverse())),
@@ -1500,7 +1624,64 @@ export const jobCoreLayer = (
             }),
           ),
 
-        settingsChanged: Effect.asVoid(schedule),
+        settingsChanged: setTorrentLimits.pipe(Effect.andThen(schedule), Effect.asVoid),
+
+        peers: (id) =>
+          Effect.gen(function* () {
+            if ((yield* find(id)).engine !== "torrent") return yield* notTorrent;
+            return yield* uploads.peers(id);
+          }),
+
+        trackers: (id) => Effect.flatMap(find(id), trackersOf),
+
+        setTrackers: (id, wanted) =>
+          change(
+            Effect.gen(function* () {
+              const record = yield* find(id);
+              if (record.engine !== "torrent") return yield* notTorrent;
+              const trackers = wanted && (yield* readingTorrent(() => checkedTrackers(wanted)));
+              yield* repository.updateTorrent(id, { trackers });
+              yield* say(
+                id,
+                "info",
+                trackers === null ? "Asks the torrent's own trackers" : "Its trackers were changed",
+              );
+              return yield* trackersOf(record);
+            }),
+          ),
+
+        restartTorrent: (id) =>
+          change(
+            Effect.gen(function* () {
+              const record = yield* find(id);
+              if (record.engine !== "torrent") return yield* notTorrent;
+              if (active.has(id)) yield* restart(id);
+              // Also one that was given up because aria2 stopped each time.
+              else if (record.uploading) {
+                yield* uploading.halt(id);
+                // As it is now: it has counted on until it stopped.
+                yield* uploading.start(yield* find(id));
+              }
+              return toJob(yield* find(id));
+            }),
+          ),
+
+        stopUpload: (id) =>
+          change(
+            Effect.gen(function* () {
+              const record = yield* find(id);
+              if (!record.uploading) {
+                // Asked again, as what was kept could not be deleted.
+                if (record.state === "done") {
+                  yield* uploads.drop({ directory: downloadDir, jobId: id });
+                }
+                return toJob(record);
+              }
+              yield* uploading.stop(record, { directory: downloadDir, jobId: id });
+              yield* say(id, "info", "Uploading stopped");
+              return toJob(yield* find(id));
+            }),
+          ),
 
         remove: (id, { deleteFile }) =>
           change(
@@ -1523,6 +1704,8 @@ export const jobCoreLayer = (
               }
               // Partial files and the note under .hoard; never a published file. The
               // record goes last, so nothing is left behind that no job points to.
+              yield* uploading.halt(id);
+              yield* uploads.drop({ directory: downloadDir, jobId: id });
               yield* discard(record);
               yield* repository.remove(id);
               unrecorded.delete(id);

@@ -38,6 +38,10 @@
   --page: light-dark(#f1f4f8, #07090f);
   --surface: light-dark(#ffffff, #0e131c);
   --surface-sunken: light-dark(#f8fafc, #0b1018);
+  /* Who a torrent exchanges data with: what comes, what goes, and what somebody has. */
+  --swarm-receive: light-dark(#0069a8, #38a9e8);
+  --swarm-send: light-dark(#c2570c, #dd7a30);
+  --swarm-have: light-dark(#007a55, #2fa87c);
   --hairline: light-dark(rgb(15 23 42 / 0.08), rgb(255 255 255 / 0.07));
   --row-hover: light-dark(rgb(15 23 42 / 0.025), rgb(255 255 255 / 0.03));
   --row-selected: light-dark(rgb(5 150 105 / 0.07), rgb(52 211 153 / 0.08));
@@ -701,18 +705,32 @@
     inset-inline-start: var(--at);
     border-inline-start: 1px solid light-dark(#94a3b8, #64748b);
     pointer-events: none;
+  }
 
-    &::before {
-      content: "";
-      position: absolute;
-      inset-block-start: var(--top);
-      inset-inline-start: -0.5px;
-      inline-size: 0.5rem;
-      block-size: 0.5rem;
-      border-radius: 50%;
-      translate: -50% -50%;
-      background: light-dark(#059669, #34d399);
-      box-shadow: 0 0 0 2px var(--surface);
+  .speed-dot {
+    position: absolute;
+    inset-block-start: var(--top);
+    inset-inline-start: -0.5px;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-radius: 50%;
+    translate: -50% -50%;
+    background: light-dark(#059669, #34d399);
+    box-shadow: 0 0 0 2px var(--surface);
+
+    &[data-way="upload"] {
+      background: var(--swarm-send);
+    }
+  }
+
+  /* What was sent, beside what came. */
+  .speed-upload {
+    & .sparkline-area {
+      fill: none;
+    }
+
+    & .sparkline-line {
+      stroke: var(--swarm-send);
     }
   }
 
@@ -733,6 +751,310 @@
     [data-end] > & {
       inset-inline: auto 0.5rem;
     }
+  }
+
+  /* The peers of a torrent: the picture, and the list at its side where there is room. */
+  .details-body:has(> .swarm) {
+    container: swarm / inline-size;
+  }
+
+  /* A panel has a height of its own: the picture is made to fit it. */
+  .details-panel .details-body:has(> .swarm) {
+    container-type: size;
+    --swarm-room: calc(100cqb - 2.75rem);
+  }
+
+  .swarm {
+    display: grid;
+    gap: 0.75rem 1.25rem;
+
+    @container swarm (width >= 46rem) {
+      grid-template-columns: minmax(20rem, 46%) minmax(0, 1fr);
+
+      .details-panel & {
+        block-size: 100%;
+        grid-template-rows: minmax(0, 1fr);
+      }
+    }
+  }
+
+  .swarm-picture {
+    position: relative;
+    min-inline-size: 0;
+  }
+
+  .swarm-stage {
+    position: relative;
+    inline-size: min(100%, 40rem, max(17rem, var(--swarm-room, 40rem) * 600 / 470));
+    aspect-ratio: 600 / 470;
+    margin-inline: auto;
+
+    & svg {
+      display: block;
+      inline-size: 100%;
+      block-size: 100%;
+    }
+
+    & [data-dimmed] {
+      opacity: 0.22;
+    }
+  }
+
+  .swarm-empty {
+    fill: light-dark(#e2e8f0, #314158);
+  }
+
+  .swarm-have {
+    fill: var(--swarm-have);
+  }
+
+  .swarm-ring {
+    fill: none;
+    stroke: light-dark(#90a1b9, #62748e);
+  }
+
+  .swarm-middle {
+    fill: var(--surface);
+  }
+
+  .swarm-target {
+    fill: transparent;
+  }
+
+  .swarm-name {
+    fill: light-dark(#0f172a, #f1f5f9);
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  .swarm-note {
+    fill: light-dark(#475569, #94a3b8);
+    font-size: 0.75rem;
+  }
+
+  .swarm-idle {
+    stroke: light-dark(#cbd5e1, #314158);
+  }
+
+  .swarm-receive {
+    stroke: var(--swarm-receive);
+  }
+
+  .swarm-send {
+    stroke: var(--swarm-send);
+  }
+
+  .swarm-lane {
+    opacity: 0.28;
+  }
+
+  .swarm-flow {
+    stroke-dasharray: 3 13;
+    stroke-linecap: round;
+
+    @media (prefers-reduced-motion: no-preference) {
+      animation: swarm-flow var(--flow-time) linear infinite;
+
+      [data-still] & {
+        animation-play-state: paused;
+      }
+    }
+  }
+
+  @keyframes swarm-flow {
+    to {
+      stroke-dashoffset: -16;
+    }
+  }
+
+  .swarm-tip {
+    position: absolute;
+    inset-block-start: var(--y);
+    inset-inline-start: var(--x);
+    z-index: 1;
+    translate: -50% -100%;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid light-dark(#e2e8f0, #263041);
+    border-radius: 0.375rem;
+    background: var(--surface);
+    color: light-dark(#0f172a, #f1f5f9);
+    font-size: 0.75rem;
+    white-space: nowrap;
+    pointer-events: none;
+
+    &[data-under] {
+      translate: -50% 0;
+    }
+
+    &[data-side="start"] {
+      translate: -1rem -100%;
+    }
+
+    &[data-side="end"] {
+      translate: calc(-100% + 1rem) -100%;
+    }
+
+    &[data-side="start"][data-under] {
+      translate: -1rem 0;
+    }
+
+    &[data-side="end"][data-under] {
+      translate: calc(-100% + 1rem) 0;
+    }
+  }
+
+  .swarm-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    font-size: 0.75rem;
+    color: light-dark(#475569, #94a3b8);
+
+    & [data-means]::before {
+      content: "";
+      display: inline-block;
+      inline-size: 1.125rem;
+      margin-inline-end: 0.375rem;
+      /* A border, which forced colours keep. */
+      border-block-start: 0.25rem solid var(--means);
+      border-radius: 0.125rem;
+      vertical-align: middle;
+    }
+
+    & [data-means="receive"] {
+      --means: var(--swarm-receive);
+    }
+
+    & [data-means="send"] {
+      --means: var(--swarm-send);
+    }
+
+    & [data-means="have"] {
+      --means: var(--swarm-have);
+    }
+  }
+
+  .swarm-motion {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    z-index: 1;
+
+    /* Nothing moves, so there is nothing to pause. */
+    @media (prefers-reduced-motion: reduce) {
+      display: none;
+    }
+  }
+
+  .swarm-nobody {
+    align-self: center;
+  }
+
+  .swarm-list {
+    container: swarm-list / inline-size;
+    overflow: auto;
+    overscroll-behavior: contain;
+    min-block-size: 0;
+    border: 1px solid var(--hairline);
+    border-radius: 0.625rem;
+    font-size: 0.8125rem;
+
+    &:focus-visible {
+      outline: 2px solid light-dark(#059669, #34d399);
+      outline-offset: 2px;
+    }
+
+    & table {
+      inline-size: 100%;
+      font-variant-numeric: tabular-nums;
+    }
+
+    & :is(th, td) {
+      padding: 0.4375rem 0.75rem;
+      font-weight: 400;
+      text-align: start;
+      white-space: nowrap;
+    }
+
+    & :is(th, td).is-end {
+      text-align: end;
+    }
+
+    & thead th {
+      position: sticky;
+      inset-block-start: 0;
+      background: var(--surface-sunken);
+      color: light-dark(#475569, #94a3b8);
+      font-size: 0.75rem;
+      font-weight: 500;
+    }
+
+    & tbody tr {
+      border-block-start: 1px solid var(--hairline);
+    }
+
+    & [data-pointed] {
+      background: light-dark(#e0f2fe, #0c3350);
+    }
+  }
+
+  .swarm-program-under {
+    display: none;
+  }
+
+  /* Tight: closer together, so both speeds still show. */
+  @container swarm-list (width < 40rem) {
+    .swarm-list :is(th, td) {
+      padding-inline: 0.5rem;
+    }
+
+    .swarm-list .swarm-bar {
+      inline-size: 2.5rem;
+    }
+  }
+
+  /* A side panel or a phone: the program goes under the address, and the share is a number. */
+  @container swarm-list (width < 32rem) {
+    .swarm-program,
+    .swarm-list .swarm-bar {
+      display: none;
+    }
+
+    .swarm-list :is(th, td) {
+      padding-inline: 0.375rem;
+      font-size: 0.75rem;
+    }
+
+    .swarm-list tbody th {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .swarm-program-under {
+      display: block;
+      color: light-dark(#475569, #94a3b8);
+      font-size: 0.75rem;
+    }
+  }
+
+  .swarm-bar {
+    display: inline-block;
+    inline-size: 4rem;
+    block-size: 0.375rem;
+    margin-inline-end: 0.5rem;
+    border-radius: 1rem;
+    background: linear-gradient(
+      to right,
+      var(--swarm-have) var(--share),
+      light-dark(#e2e8f0, #314158) var(--share)
+    );
+    vertical-align: middle;
+    forced-color-adjust: none;
+  }
+
+  .trackers-form {
+    display: grid;
+    gap: 0.75rem;
   }
 
   .log {
@@ -1169,13 +1491,15 @@
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
-    & tbody :is(.c-size, .c-downloaded, .c-percent, .c-speed, .c-eta, .c-site, .c-category) {
+    &
+      tbody
+      :is(.c-size, .c-downloaded, .c-percent, .c-speed, .c-upload, .c-eta, .c-site, .c-category) {
       color: light-dark(#334155, #cbd5e1);
     }
     & tbody :is(.c-added, .c-finished, .c-engine) {
       color: light-dark(#475569, #94a3b8);
     }
-    & tbody :is(.c-status, .c-speed, .c-eta, .c-finished) {
+    & tbody :is(.c-status, .c-speed, .c-upload, .c-eta, .c-finished) {
       overflow: hidden;
     }
     /* A cell for the cards of a column the table does not have. */

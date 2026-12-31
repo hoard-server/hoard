@@ -7,7 +7,15 @@ import { Pick, Picks } from "../../../ui/torrentModel.ts";
 import { DetailsLayout } from "../../shell/Preferences.ts";
 
 /** What the details show at once. */
-export const DetailsTab = Schema.Literals(["general", "files", "progress", "speed", "log"]);
+export const DetailsTab = Schema.Literals([
+  "general",
+  "files",
+  "progress",
+  "speed",
+  "peers",
+  "trackers",
+  "log",
+]);
 
 /** Decoded form of {@link DetailsTab}. */
 export type DetailsTab = typeof DetailsTab.Type;
@@ -40,6 +48,20 @@ export const DetailsMessage = UiSchema.TaggedEnum({
   /** The server said anew which files a torrent takes. */
   ReadChoice: {},
   FailedFiles: { id: Schema.String, reason: Schema.String },
+  /** The dashes in the picture of the peers are to stand still, or to move again. */
+  ChangedMotion: { still: Schema.Boolean },
+  ClickedStopUpload: {},
+  ChangedTrackers: { text: Schema.String },
+  ClickedUndoTrackers: {},
+  /** The torrent's own trackers are to be asked again. */
+  ClickedOwnTrackers: {},
+  SubmittedTrackers: {},
+  SavedTrackers: { id: Schema.String },
+  FailedTrackers: { id: Schema.String, reason: Schema.String },
+  ClickedRestart: {},
+  ClosedRestart: {},
+  RestartedTorrent: {},
+  FailedRestart: { id: Schema.String, reason: Schema.String },
 });
 
 /** Decoded form of {@link DetailsMessage}. */
@@ -50,6 +72,8 @@ export const DetailsEvents = UiSchema.TaggedEnum({
   Closed: {},
   ChangedLayout: { layout: DetailsLayout },
   CopiedLink: { url: Schema.String, name: Schema.String },
+  /** The download is to be uploaded no more. */
+  StoppedUpload: { id: Schema.String },
   LostSession: {},
 });
 
@@ -71,6 +95,23 @@ export const DetailsModel = Schema.Struct({
       error: Schema.NullOr(Schema.String),
     }),
   ),
+  /** The picture of the peers stands still. */
+  still: Schema.Boolean,
+  /** What was done to the trackers of the torrent `id`; `null` for nothing. */
+  trackers: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      /** What is typed; `null` for what the server has. */
+      text: Schema.NullOr(Schema.String),
+      saved: Schema.Boolean,
+      /** Why they could not be saved. */
+      error: Schema.NullOr(Schema.String),
+    }),
+  ),
+  /** The torrent asked about: whether it is to restart, to ask its new trackers. */
+  restarting: Schema.NullOr(Schema.String),
+  /** Why the restart asked for last failed. */
+  restartError: Schema.NullOr(Schema.String),
   /** The size while the edge moves; `null` for the size that is kept. */
   size: Schema.NullOr(Schema.Finite),
   /** A drag of the edge: where it started, and how large the panel was then. */

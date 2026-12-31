@@ -44,6 +44,8 @@ const toChanges = (
   userAgent: patch.userAgent,
   cookies: patch.cookies,
   queuePosition: patch.queuePosition,
+  uploadedBytes: patch.uploadedBytes,
+  uploading: patch.uploading,
 });
 
 /** {@link JobRepository} on SQLite. */
@@ -164,9 +166,12 @@ export const makeJobRepository = (db: BunSQLiteDatabase): JobRepository["Service
         return Option.fromUndefinedOr(row);
       }),
 
-    updateTorrent: (id, { metainfo, chosen }) =>
+    updateTorrent: (id, { metainfo, chosen, trackers, uploadSpeed }) =>
       Effect.sync(() => {
-        db.update(jobTorrent).set({ metainfo, chosen }).where(eq(jobTorrent.jobId, id)).run();
+        db.update(jobTorrent)
+          .set({ metainfo, chosen, trackers, uploadSpeed })
+          .where(eq(jobTorrent.jobId, id))
+          .run();
       }),
 
     jobsOfTorrent: (infoHash) =>

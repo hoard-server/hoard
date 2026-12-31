@@ -22,7 +22,7 @@ import { LoginFailed } from "../../domain/Auth.ts";
 import { DEFAULT_CAPTURE_RULES } from "../../domain/captureMatch.ts";
 import { BUILT_IN_CATEGORIES } from "../../domain/Category.ts";
 import { LIMITS } from "../../domain/Job.ts";
-import { SPEED_LIMIT } from "../../domain/Settings.ts";
+import { DEFAULT_SETTINGS, SPEED_LIMIT } from "../../domain/Settings.ts";
 import { hashSecret } from "../auth/secret.ts";
 import { Admins } from "../ports/Admins.ts";
 import { ApiKeys } from "../ports/ApiKeys.ts";
@@ -66,6 +66,8 @@ const record = (id: string, fields: Partial<JobRecord> = {}): JobRecord => ({
   doneBytes: 0,
   speedBps: 0,
   pieces: null,
+  uploadedBytes: 0,
+  uploading: false,
   error: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   referer: "https://example.com/",
@@ -261,23 +263,32 @@ describe("JobRepository", () => {
 
   test("keeps what a torrent job downloads across reopen, and deletes it with the job", async () => {
     const infoHash = "a".repeat(40);
+    const NEW = { metainfo: null, chosen: null, trackers: null, uploadSpeed: null };
+    const uploadSpeed = { stepMs: 1000, points: [5], peakBps: 5, averageBps: 5, activeMs: 1000 };
     await run(
       Effect.gen(function* () {
         const jobs = yield* JobRepository;
-        yield* jobs.insert(record("one"), { infoHash, metainfo: null, chosen: null });
-        yield* jobs.insert(record("two"), { infoHash, metainfo: null, chosen: [4] });
+        yield* jobs.insert(record("one"), { ...NEW, infoHash });
+        yield* jobs.insert(record("two"), { ...NEW, infoHash, chosen: [4] });
         yield* jobs.insert(record("three"));
         yield* jobs.updateTorrent("one", { metainfo: new Uint8Array([1, 2]) });
         yield* jobs.updateTorrent("one", { chosen: [2, 5] });
+        yield* jobs.updateTorrent("one", { trackers: ["udp://t.test:80"], uploadSpeed });
         yield* jobs.updateTorrent("two", { chosen: null });
       }),
     );
     const torrentOf = (id: string) => run(JobRepository.use((jobs) => jobs.torrent(id)));
     const withIt = () => run(JobRepository.use((jobs) => jobs.jobsOfTorrent(infoHash)));
     expect(await torrentOf("one")).toEqual(
-      Option.some({ infoHash, metainfo: new Uint8Array([1, 2]), chosen: [2, 5] }),
+      Option.some({
+        infoHash,
+        metainfo: new Uint8Array([1, 2]),
+        chosen: [2, 5],
+        trackers: ["udp://t.test:80"],
+        uploadSpeed,
+      }),
     );
-    expect(await torrentOf("two")).toEqual(Option.some({ infoHash, metainfo: null, chosen: null }));
+    expect(await torrentOf("two")).toEqual(Option.some({ ...NEW, infoHash }));
     expect(await torrentOf("three")).toEqual(Option.none());
     expect((await withIt()).toSorted()).toEqual(["one", "two"]);
 
@@ -522,20 +533,28 @@ describe("Categories", () => {
 describe("Settings", () => {
   test("start with no speed limit, and keep a change across reopen", async () => {
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
     });
     expect(
       await run(Settings.use((settings) => settings.set({ downloadSpeedLimit: 65_536 }))),
-    ).toEqual({ downloadSpeedLimit: 65_536, simultaneousDownloads: 3, sortIntoFolders: true });
+    ).toEqual({
+      ...DEFAULT_SETTINGS,
+      downloadSpeedLimit: 65_536,
+      simultaneousDownloads: 3,
+      sortIntoFolders: true,
+    });
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: 65_536,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
     });
     await run(Settings.use((settings) => settings.set({ downloadSpeedLimit: null })));
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
@@ -545,6 +564,7 @@ describe("Settings", () => {
     await run(Settings.use((settings) => settings.set({ downloadSpeedLimit: 2048 })));
     await run(Settings.use((settings) => settings.set({})));
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: 2048,
       simultaneousDownloads: 9,
       sortIntoFolders: true,
@@ -606,6 +626,7 @@ describe("Settings", () => {
     expect(await run(Settings.use((settings) => settings.ejsEngine))).toBe("deno");
     await run(Settings.use((settings) => settings.setEjsEngine("quickjs")));
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
@@ -1002,6 +1023,7 @@ describe("migrations", () => {
     const failed = Option.getOrThrow(await run(JobRepository.use((store) => store.find("failed"))));
     expect(failed.error).toBe("The server answered 404");
     expect(await run(Settings.use((settings) => settings.get))).toEqual({
+      ...DEFAULT_SETTINGS,
       downloadSpeedLimit: null,
       simultaneousDownloads: 3,
       sortIntoFolders: true,
