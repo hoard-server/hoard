@@ -1,6 +1,7 @@
 import { Context, type Effect, type Option } from "effect";
 
 import type { Unauthorized } from "../../domain/ApiKey.ts";
+import type { WrongPassword } from "../../domain/Profile.ts";
 import type {
   AdminInfo,
   AdminNotFound,
@@ -16,6 +17,28 @@ export interface AdminSession {
   readonly username: string;
   /** ISO 8601. */
   readonly expiresAt: string;
+}
+
+/** Who an admin is at an OIDC provider. */
+export interface Identity {
+  readonly issuer: string;
+  /** The provider's own id of the person, which never changes. */
+  readonly subject: string;
+}
+
+/** An admin's account, as its owner sees it. */
+export interface Account {
+  readonly username: string;
+  readonly displayName: string | null;
+  readonly email: string | null;
+  readonly avatar: string | null;
+  readonly createdAt: string;
+  readonly passwordSetAt: string;
+  readonly link: {
+    readonly issuer: string;
+    readonly label: string;
+    readonly linkedAt: string;
+  } | null;
 }
 
 /** A session that a check found valid. */
@@ -73,5 +96,41 @@ export class Admins extends Context.Service<
     check(token: string): Effect.Effect<AdminSession, Unauthorized>;
     /** Ends the session of this token; `None` when there was none. */
     logout(token: string): Effect.Effect<Option.Option<AdminSession>>;
+    /** The account of this admin; a removed one is a defect, as a session names it. */
+    account(username: string): Effect.Effect<Account>;
+    /** Stores the texts of the profile, tidied already. */
+    setProfile(
+      username: string,
+      profile: { readonly displayName: string | null; readonly email: string | null },
+    ): Effect.Effect<void>;
+    /** The admin's picture; `null` without one. */
+    avatar(username: string): Effect.Effect<Uint8Array | null>;
+    setAvatar(username: string, picture: Uint8Array | null): Effect.Effect<void>;
+    /** Fails unless this is the admin's password. */
+    checkPassword(username: string, password: string): Effect.Effect<void, WrongPassword>;
+    /**
+     * Sets a new password given the current one, and ends the admin's sessions
+     * but `keepSession`. Returns the ids of those ended.
+     */
+    changePassword(
+      username: string,
+      passwords: { readonly current: string; readonly next: string },
+      keepSession: number,
+    ): Effect.Effect<ReadonlyArray<number>, InvalidPassword | WrongPassword>;
+    /**
+     * Links the admin of this session to an identity, in place of the one before.
+     * `gone` when the session has ended, `taken` when another admin has the identity.
+     */
+    link(
+      sessionId: number,
+      identity: Identity & { readonly label: string },
+    ): Effect.Effect<"linked" | "taken" | "gone">;
+    unlink(username: string): Effect.Effect<void>;
+    /** Starts a session for the admin linked to this identity; `None` when there is none. */
+    loginLinked(identity: Identity): Effect.Effect<Option.Option<StartedSession>>;
+    /** The admins linked to this issuer, by username, and how many are not. */
+    links(
+      issuer: string,
+    ): Effect.Effect<{ readonly linked: ReadonlyArray<string>; readonly unlinked: number }>;
   }
 >()("hoard/Admins") {}

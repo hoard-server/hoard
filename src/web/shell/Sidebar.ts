@@ -44,7 +44,10 @@ export interface SidebarOptions<M> {
   readonly settingsHref: string;
   readonly health: AsyncResult.AsyncResult<Health, ApiError>;
   readonly theme: Theme;
-  readonly username: string;
+  /** The admin's display name, else the username. */
+  readonly name: string;
+  /** The address of the admin's picture, if one is set. */
+  readonly picture: string | undefined;
   readonly openMenu: string | null;
   readonly signingOut: boolean;
   readonly onToggleCollapse: M;
@@ -54,6 +57,7 @@ export interface SidebarOptions<M> {
   readonly onToggleSection: (section: string) => M;
   readonly onToggleMenu: (menu: string, open: boolean) => M;
   readonly onChooseTheme: (theme: Theme) => M;
+  readonly onProfile: M;
   readonly onSignOut: M;
 }
 
@@ -145,15 +149,23 @@ export const sidebar = <M>(h: Html.H<M>, options: SidebarOptions<M>) => {
           onToggle: (open) => options.onToggleMenu(accountMenu, open),
           placement: "above",
           trigger: rail
-            ? { kind: "icon", ghost: true, label: options.username, icon: "account" }
+            ? {
+                kind: "icon",
+                ghost: true,
+                label: options.name,
+                icon: "account",
+                picture: options.picture,
+              }
             : {
                 kind: "icon-text",
-                label: options.username,
+                label: options.name,
                 icon: "account",
+                picture: options.picture,
                 className:
                   "min-w-0 flex-1 justify-start border-0 bg-transparent px-2.5 shadow-none hover:bg-slate-900/5 dark:bg-transparent dark:hover:bg-white/6 [&>span]:truncate",
               },
           items: [
+            { label: "Profile", icon: "account", onClick: options.onProfile },
             {
               label: options.signingOut ? "Signing out…" : "Sign out",
               icon: "signOut",

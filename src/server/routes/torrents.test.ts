@@ -10,7 +10,15 @@ import { createApp } from "../app.ts";
 import { hostGuardLayer } from "../jobs/hostGuard.ts";
 import { jobCoreLayer } from "../jobs/service.ts";
 import { eventually, fakeEngine, fakeLookup, fakeMetainfos } from "../jobs/testKit.testing.ts";
-import { call, fakePeerPort, fakePlugins, fakeTools, memoryStorage, TEST_KEY } from "../testing.ts";
+import {
+  call,
+  fakePeerPort,
+  fakePlugins,
+  fakeTools,
+  memoryStorage,
+  TEST_KEY,
+  withOidc,
+} from "../testing.ts";
 import { magnetLink, readTorrent } from "../torrents/metainfo.ts";
 import { TEST_PEERS } from "../torrents/fakeTorrents.testing.ts";
 import { madeFiles, makeTorrent } from "../torrents/torrent.testing.ts";
@@ -39,7 +47,7 @@ const world = (options: { readonly inspectMillis?: number } = {}) => {
       Layer.provide([engine.layer, peers.layer]),
       Layer.provideMerge(fakeLookup().layer),
       Layer.provide(hostGuardLayer([], async () => ["93.184.216.34"])),
-      Layer.provideMerge(memoryStorage),
+      Layer.provideMerge(withOidc(memoryStorage)),
       Layer.merge(Layer.mergeAll(fakeTools(), fakePlugins(), fakePeerPort())),
     ),
   );

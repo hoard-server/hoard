@@ -41,6 +41,7 @@ import { admins, apiKeys } from "./db/schema.ts";
 import { lastPlace, placesAfterMove } from "../domain/queue.ts";
 import { NO_SPEED } from "./jobs/speedHistory.ts";
 import { fakeLookup } from "./jobs/testKit.testing.ts";
+import { oidcLayer } from "./oidc/service.ts";
 import { Jobs } from "./ports/Jobs.ts";
 import type { PageLookup } from "./ports/PageLookup.ts";
 import { PeerPort } from "./ports/PeerPort.ts";
@@ -98,6 +99,13 @@ export const memoryStorage: Layer.Layer<Storage> = Layer.effectContext(
     Effect.sync(() => sqlite.close(true)),
   ).pipe(Effect.map(storageContext)),
 );
+
+/** The secret of every test server. */
+export const TEST_SECRET = "a secret of thirty-two characters";
+
+/** Stores with the sign-in through OIDC over them, as the server has it. */
+export const withOidc = (storage: Layer.Layer<Storage>) =>
+  oidcLayer(TEST_SECRET).pipe(Layer.provideMerge(storage));
 
 /**
  * What {@link fakeTools} lists unless given others: the four programs as the
@@ -580,7 +588,7 @@ export const testRuntime = (
       fakeTools(tools),
       fakePlugins(),
       fakePeerPort(peerPort),
-      storage,
+      withOidc(storage),
     ),
   );
 

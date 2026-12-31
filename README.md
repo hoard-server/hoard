@@ -32,6 +32,7 @@ your server fetches them: files, videos, streams and torrents.
 - **Categories** that sort finished files into folders.
 - **Plugins** for sites whose player yt-dlp does not know.
 - **Limits** for speed and for how many downloads run at once.
+- **Your own login**: a username and password, or your OpenID Connect provider ([how](deploy/README.md#login-with-oidc)).
 
 ## Install
 

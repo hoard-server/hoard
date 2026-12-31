@@ -37,6 +37,7 @@ import {
   TEST_KEY,
   TEST_ORIGIN,
   TEST_OTHER_KEY,
+  withOidc,
 } from "./testing.ts";
 
 const SRC = resolve(import.meta.dir, "..");
@@ -66,7 +67,7 @@ describe("job and engine code", () => {
     expect(sources.length).toBeGreaterThan(5);
     const reached = [...(await reachable(sources))].map((file) => relative(SRC, file));
     const forbidden = reached.filter((file) =>
-      /^server\/(ports\/(ApiKeys|Admins)|db\/|routes\/|auth\/|cli\/)|^domain\/(ApiKey|Auth)\.ts$/.test(
+      /^server\/(ports\/(ApiKeys|Admins|Oidc|OidcStore)|db\/|routes\/|auth\/|oidc\/|cli\/)|^domain\/(ApiKey|Auth|Oidc|Profile)\.ts$/.test(
         file,
       ),
     );
@@ -102,7 +103,7 @@ const world = (concurrency: number) => {
       Layer.provide(memorySettings({ simultaneousDownloads: concurrency }).layer),
       Layer.provideMerge(fakeLookup().layer),
       Layer.provide(hostGuardLayer([], async () => [PUBLIC])),
-      Layer.provideMerge(memoryStorage),
+      Layer.provideMerge(withOidc(memoryStorage)),
       Layer.merge(Layer.mergeAll(fakeTools(), fakePlugins(), fakePeerPort())),
     ),
   );

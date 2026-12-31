@@ -38,10 +38,13 @@ import {
   TEST_DISK,
   TEST_ORIGIN,
   TEST_TOOLS,
+  withOidc,
 } from "../server/testing.ts";
 import { AppRoute } from "./routes.ts";
 import { ServerAddress } from "./setup/services/SetupApi.ts";
 import { BatchDeadline } from "./downloads/components/model.ts";
+import { Pictures } from "./profile/services/Pictures.ts";
+import { Leave } from "./shared/Leave.ts";
 import { Clipboard } from "./shared/CopyButton.ts";
 import { type Prefs, Preferences } from "./shell/Preferences.ts";
 import { lastPlace, placesAfterMove } from "../domain/queue.ts";
@@ -310,7 +313,7 @@ export const testServer = ({
       fakePlugins(plugins, market, pluginRuns),
       fakePeerPort(peerPort),
       fakeLookup().layer,
-      fresh ? emptyStorage : memoryStorage,
+      withOidc(fresh ? emptyStorage : memoryStorage),
     ),
   );
   // A fresh install has a setup key, kept in memory here: tests read it from `setupKey`.
@@ -323,6 +326,8 @@ export const testServer = ({
     requests: [] as Array<string>,
     /** What was copied. */
     copied: [] as Array<string>,
+    /** Every address the page left for, such as an OIDC provider's. */
+    left: [] as Array<string>,
     /** Every save of the theme and sidebar choices, newest last. */
     prefs: [] as Array<Prefs>,
     /** While set, every request fails as if the server were down. */
@@ -380,6 +385,12 @@ export const testServer = ({
     Layer.succeed(ServerAddress, TEST_ORIGIN),
     Layer.succeed(Clipboard, {
       write: (text) => Effect.sync(() => void state.copied.push(text)),
+    }),
+    Layer.succeed(Leave, { to: (address) => Effect.sync(() => void state.left.push(address)) }),
+    // The file as it is: the canvas that shrinks it is the browser's.
+    Layer.succeed(Pictures, {
+      square: (file) =>
+        Effect.promise(async () => Buffer.from(await file.arrayBuffer()).toString("base64")),
     }),
     Preferences.layerMemory(state.prefs),
     Router.memory({ routes: AppRoute, url: typeof url === "function" ? url(setupKey) : url }),

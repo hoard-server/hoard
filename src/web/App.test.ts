@@ -6,6 +6,10 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { LoginLimiter } from "../server/auth/limits.ts";
+import { testProvider, TEST_CLIENT } from "../server/oidc/provider.testing.ts";
+import { Admins } from "../server/ports/Admins.ts";
+import { Oidc } from "../server/ports/Oidc.ts";
+import { OidcStore } from "../server/ports/OidcStore.ts";
 import { TEST_ADMIN } from "../server/testing.ts";
 import { App } from "./App.ts";
 import { AppRoute } from "./routes.ts";
@@ -256,6 +260,92 @@ describe("App: sections", () => {
     ));
 });
 
+describe("App: signing in with OIDC", () => {
+  const oidcButton = role("button", { name: "Company account" });
+  /** Turns a provider on; with `only`, passwords are off. */
+  const withProvider = (server: ReturnType<typeof testServer>, only = false) =>
+    Effect.gen(function* () {
+      const provider = yield* Effect.acquireRelease(
+        Effect.promise(() => testProvider()),
+        (one) => Effect.promise(() => one.stop()),
+      );
+      yield* Effect.promise(async () => {
+        await server.signIn();
+        await server.runtime.runPromise(
+          Effect.gen(function* () {
+            yield* Oidc.use((oidc) =>
+              oidc.save(TEST_ADMIN.username, {
+                enabled: true,
+                issuer: provider.issuer,
+                clientId: TEST_CLIENT.id,
+                buttonText: "Company account",
+              }),
+            );
+            if (!only) return;
+            const link = { issuer: provider.issuer, subject: "s", label: "me" };
+            yield* Admins.use((admins) => admins.link(1, link));
+            yield* OidcStore.use((oidc) => oidc.set({ worked: true, only: true }));
+          }).pipe(Effect.orDie),
+        );
+        server.state.cookie = null;
+      });
+      return provider;
+    });
+
+  test("the button stands under the password form, and leaves for the provider", () =>
+    play({}, (server) =>
+      Effect.gen(function* () {
+        const provider = yield* withProvider(server);
+        const page = yield* mount;
+        yield* eventually(page.expect(password).toExist());
+        yield* eventually(page.click(oidcButton));
+        yield* eventually(Effect.sync(() => expect(server.state.left).toHaveLength(1)));
+        expect(server.state.left[0]).toStartWith(`${provider.issuer}/authorize?`);
+      }),
+    ));
+
+  test("with OIDC only there is no password form", () =>
+    play({}, (server) =>
+      Effect.gen(function* () {
+        yield* withProvider(server, true);
+        const page = yield* mount;
+        yield* eventually(page.expect(oidcButton).toExist());
+        yield* page.expect(password).toBeAbsent();
+        yield* page.expect(username).toBeAbsent();
+      }),
+    ));
+
+  test("says what went wrong at the provider; signed in, that address is the downloads", async () => {
+    await play({ url: "/sign-in?problem=not-linked" }, () =>
+      Effect.gen(function* () {
+        const page = yield* mount;
+        yield* eventually(page.expect(alert).toHaveText(/No admin here has linked that account/));
+      }),
+    );
+    await play({ url: "/sign-in?problem=expired", signedIn: true }, () =>
+      Effect.gen(function* () {
+        const page = yield* mount;
+        yield* eventually(page.expect(heading("All downloads")).toExist());
+      }),
+    );
+  });
+});
+
+describe("App: the account menu", () => {
+  test("opens the profile, above signing out", () =>
+    play({ signedIn: true }, () =>
+      Effect.gen(function* () {
+        const page = yield* mount;
+        yield* eventually(page.click(role("button", { name: TEST_ADMIN.username })));
+        yield* page.click(role("button", { name: "Profile" }));
+        yield* eventually(page.expect(heading("Profile")).toExist());
+        yield* page.type(role("textbox", { name: "Display name" }), "Taro");
+        yield* page.click(role("button", { name: "Save" }));
+        yield* eventually(page.expect(role("button", { name: "Taro" })).toExist());
+      }),
+    ));
+});
+
 describe("App: Back and forward on the sign-in form", () => {
   test("restores the form without a sign-in in flight", () => {
     const { restore } = SignInFormNoDeps.definition;
@@ -263,6 +353,9 @@ describe("App: Back and forward on the sign-in form", () => {
     if (typeof restore !== "function") return;
     const form = SignInValidation.init({ username: "owner", password: Redacted.make("pw") });
     const model = { form, showPassword: false, signingIn: true, error: null };
-    expect(restore(model, { expired: false })).toEqual({ ...model, signingIn: false });
+    expect(restore(model, { expired: false, problem: null })).toEqual({
+      ...model,
+      signingIn: false,
+    });
   });
 });

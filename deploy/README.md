@@ -202,6 +202,37 @@ command makes an admin on a server set up without the browser page.
 `hoard admin list` and `hoard admin remove <username>` manage admins; the last
 one cannot be removed.
 
+The same can be done in the dashboard while you are signed in: open your profile
+from the account menu and choose Change password. It ends your other sessions.
+
+## Login with OIDC
+
+Admins can sign in to the dashboard with an OpenID Connect provider, such as
+Authentik, Authelia, Keycloak or Pocket ID. Nothing has to be restarted:
+
+1. At the provider, make a client (a web application) for Hoard. Allow the redirect
+   address that Settings, Authentication shows: the address you open Hoard at,
+   followed by `/api/oidc/callback`. If you use more than one address, allow each.
+2. In Hoard, open Settings, Authentication. Turn on Login with OIDC, enter the
+   provider's issuer address, the client ID and the client secret, and save. Hoard
+   asks for your password, then checks that the provider answers.
+3. Open your profile and choose Link account. Each admin does this once, for their
+   own account. An account nobody linked cannot sign in, and none is ever made.
+
+The provider must be reachable from the server and from your browser at the same
+address. The client secret is stored encrypted with the server's secret; if that
+secret changes, enter the client secret again.
+
+Once your own account is linked, the Authentication page also offers Login with
+OIDC only, which turns usernames and passwords off. API keys, and so the browser
+extension, are not affected by any of this.
+
+If the provider fails while passwords are off, let them in again on the server:
+
+```sh
+docker compose exec hoard hoard admin allow-passwords
+```
+
 ## API keys
 
 Make a key for each device on the dashboard's API keys page (the setup page can

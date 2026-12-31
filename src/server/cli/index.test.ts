@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { storageLayer } from "../db/index.ts";
 import { Admins } from "../ports/Admins.ts";
 import { ApiKeys } from "../ports/ApiKeys.ts";
+import { OidcStore } from "../ports/OidcStore.ts";
 import { runCommand } from "./index.ts";
 
 let directory: string;
@@ -222,5 +223,21 @@ describe("hoard admin", () => {
     expect(result.err).toContain("Usage:");
     expect(result.out).toBe("");
     expect((await admin("list")).out).toContain("No admins");
+  });
+});
+
+describe("hoard admin allow-passwords", () => {
+  const oidc = <A>(use: (store: OidcStore["Service"]) => Effect.Effect<A>) =>
+    Effect.runPromise(OidcStore.use(use).pipe(Effect.provide(storage(), { local: true })));
+
+  test("lets passwords in again, and a reset says how while they are off", async () => {
+    await admin("set", "owner");
+    await oidc((store) => store.set({ only: true }));
+    expect((await admin("set", "owner")).out).toContain("hoard admin allow-passwords");
+    const allowed = await admin("allow-passwords");
+    expect(allowed.code).toBe(0);
+    expect((await oidc((store) => store.get)).only).toBe(false);
+    expect((await admin("set", "owner")).out).not.toContain("allow-passwords");
+    expect((await admin("allow-passwords", "owner")).code).toBe(1);
   });
 });

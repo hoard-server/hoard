@@ -13,6 +13,7 @@ import { checkHealth, entryOf, handleStopSignals, USAGE } from "./cli/standalone
 import { storageLayer } from "./db/index.ts";
 import { jobsLayer, TORRENT_PORT } from "./jobs/index.ts";
 import { ytdlpFromToolPaths } from "./engines/ytdlp.ts";
+import { oidcLayer } from "./oidc/service.ts";
 import { Admins } from "./ports/Admins.ts";
 import { Plugins } from "./ports/Plugins.ts";
 import { ToolPaths } from "./ports/ToolPaths.ts";
@@ -91,7 +92,10 @@ const main = async (args: ReadonlyArray<string>): Promise<void> => {
     }),
   );
   const runtime = ManagedRuntime.make(
-    jobs.pipe(Layer.provideMerge(Layer.mergeAll(tools, plugins)), Layer.provideMerge(storage)),
+    jobs.pipe(
+      Layer.provideMerge(Layer.mergeAll(tools, plugins, oidcLayer(secret))),
+      Layer.provideMerge(storage),
+    ),
   );
   // Build the layers now, so a bad setting stops the start and queued jobs resume.
   await runtime.context();

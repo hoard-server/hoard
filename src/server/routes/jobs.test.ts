@@ -19,6 +19,7 @@ import {
   TEST_ORIGIN,
   TEST_OTHER_KEY,
   testRuntime,
+  withOidc,
 } from "../testing.ts";
 import { fakeLookup, TEST_PAGE } from "../jobs/testKit.testing.ts";
 import { NO_SPEED } from "../jobs/speedHistory.ts";
@@ -48,7 +49,7 @@ const paused = () => {
   const state = { released: false };
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
-      memoryStorage,
+      withOidc(memoryStorage),
       fakeTools(),
       fakePlugins(),
       fakePeerPort(),
@@ -166,7 +167,7 @@ describe("request limits", () => {
       const received: unknown[] = [];
       const runtime = ManagedRuntime.make(
         Layer.mergeAll(
-          memoryStorage,
+          withOidc(memoryStorage),
           fakeTools(),
           fakePlugins(),
           fakePeerPort(),
@@ -326,7 +327,7 @@ describe("looking an address up", () => {
     const pages = fakeLookup();
     const runtime = ManagedRuntime.make(
       Layer.mergeAll(
-        memoryStorage,
+        withOidc(memoryStorage),
         fakeTools(),
         fakePlugins(),
         fakePeerPort(),
@@ -409,7 +410,7 @@ describe("looking an address up", () => {
 
     const busyRuntime = ManagedRuntime.make(
       Layer.mergeAll(
-        memoryStorage,
+        withOidc(memoryStorage),
         fakeTools(),
         fakePlugins(),
         fakePeerPort(),
@@ -592,7 +593,7 @@ describe("removing a job", () => {
     const calls: Array<{ readonly id: string; readonly deleteFile: boolean }> = [];
     const runtime = ManagedRuntime.make(
       Layer.mergeAll(
-        memoryStorage,
+        withOidc(memoryStorage),
         fakeTools(),
         fakePlugins(),
         fakePeerPort(),

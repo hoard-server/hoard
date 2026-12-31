@@ -283,6 +283,7 @@ describe("Tools: in the dashboard", () => {
       ["Torrents", "network", false],
       ["Browser capture", "download", false],
       ["API keys", "key", false],
+      ["Authentication", "verified", false],
       ["Tools", "tools", true],
       ["Plugins", "plugin", false],
       ["Plugin market", "market", false],

@@ -38,6 +38,7 @@ export interface MenuOptions<M> {
     readonly kind: ButtonKind;
     readonly label: string;
     readonly icon?: IconName;
+    readonly picture?: string | undefined;
     readonly tone?: ButtonTone;
     readonly ghost?: boolean;
     readonly className?: string;

@@ -17,6 +17,24 @@ export const SetupKeyValidation = Validation.make(
   { mode: "onBlur" },
 );
 
+/** Rules of a new password, the server's own. */
+export const newPassword = {
+  value: Secret,
+  required: "Choose a password",
+  rules: [
+    [
+      (password: Redacted.Redacted<string>) =>
+        [...Redacted.value(password)].length >= PASSWORD.minLength,
+      `Use at least ${PASSWORD.minLength} characters`,
+    ],
+    [
+      (password: Redacted.Redacted<string>) =>
+        new TextEncoder().encode(Redacted.value(password)).length <= PASSWORD.maxBytes,
+      `Use at most ${PASSWORD.maxBytes} bytes`,
+    ],
+  ],
+} as const;
+
 /** Rules of the account step; the server applies the same ones. */
 export const AccountValidation = Validation.make(
   {
@@ -29,21 +47,7 @@ export const AccountValidation = Validation.make(
         ],
       ],
     },
-    password: {
-      value: Secret,
-      required: "Choose a password",
-      rules: [
-        [
-          (password) => [...Redacted.value(password)].length >= PASSWORD.minLength,
-          `Use at least ${PASSWORD.minLength} characters`,
-        ],
-        [
-          (password) =>
-            new TextEncoder().encode(Redacted.value(password)).length <= PASSWORD.maxBytes,
-          `Use at most ${PASSWORD.maxBytes} bytes`,
-        ],
-      ],
-    },
+    password: newPassword,
     confirm: {
       value: Secret,
       required: "Repeat the password",

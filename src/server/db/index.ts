@@ -7,6 +7,7 @@ import { Admins } from "../ports/Admins.ts";
 import { ApiKeys } from "../ports/ApiKeys.ts";
 import { Categories } from "../ports/Categories.ts";
 import { JobRepository } from "../ports/JobRepository.ts";
+import { OidcStore } from "../ports/OidcStore.ts";
 import { PluginLog } from "../ports/PluginLog.ts";
 import { Settings } from "../ports/Settings.ts";
 import { makeAdmins } from "./admins.ts";
@@ -14,11 +15,13 @@ import { makeApiKeys } from "./api-keys.ts";
 import { makeCategories } from "./categories.ts";
 import { closeDatabase, openDatabase } from "./database.ts";
 import { makeJobRepository } from "./job-repository.ts";
+import { makeOidcStore } from "./oidc.ts";
 import { makePluginLog } from "./plugin-log.ts";
 import { makeSettings } from "./settings.ts";
 
 /** Everything the database stores. */
-export type Storage = JobRepository | ApiKeys | Admins | Settings | Categories | PluginLog;
+export type Storage =
+  JobRepository | ApiKeys | Admins | Settings | Categories | PluginLog | OidcStore;
 
 /**
  * The stores over an open, migrated database. The caller closes it.
@@ -33,6 +36,7 @@ export const storageContext = (sqlite: Database): Context.Context<Storage> => {
     Context.add(Settings, makeSettings(db)),
     Context.add(Categories, makeCategories(db)),
     Context.add(PluginLog, makePluginLog(db)),
+    Context.add(OidcStore, makeOidcStore(db)),
   );
 };
 
