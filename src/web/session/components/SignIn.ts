@@ -1,14 +1,18 @@
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema, Validation, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FormFocusInvalid } from "effect/ui/kit";
 
 import { button } from "../../../ui/IconButton.ts";
-import { brandMark } from "../../shared/parts.ts";
+import { Leave } from "../../shared/Leave.ts";
+import { brandMark, waiting } from "../../shared/parts.ts";
 import { field, firstError } from "../../../ui/form.ts";
 import { liveRegion, Notice } from "../../../ui/Notice.ts";
 import { CARD, HINT, INPUT } from "../../../ui/tokens.ts";
+import { oidcProblemText } from "../oidcProblem.ts";
 import { GetSession } from "../queries/GetSession.ts";
+import { GetSignInWays } from "../queries/GetSignInWays.ts";
 import { SessionApi, SessionState } from "../services/SessionApi.ts";
 
 const Secret = Schema.Redacted(Schema.String);
@@ -49,6 +53,9 @@ export const SignInMessage = UiSchema.TaggedEnum({
   SubmittedForm: {},
   SucceededSignIn: { username: Schema.String },
   FailedSignIn: { reason: Schema.String },
+  ClickedOidc: {},
+  /** The browser is on its way to the provider. */
+  LeftForOidc: {},
 });
 
 /** What the form tells its parent. */
@@ -59,7 +66,7 @@ export class SignIn extends Command.Service<SignIn>()("session/SignIn", {
   args: { username: Schema.String, password: Secret },
   success: SignInMessage,
   // A failure asks again too, in case an admin was removed meanwhile.
-  invalidates: () => [GetSession],
+  invalidates: () => [GetSession, GetSignInWays],
   writes: (message) =>
     message._tag === "SucceededSignIn"
       ? [GetSession.set({}, SessionState.SignedIn({ username: message.username }))]
@@ -80,6 +87,28 @@ export class SignIn extends Command.Service<SignIn>()("session/SignIn", {
   );
 }
 
+/** Leaves for the OIDC provider, which sends the browser back signed in. */
+export class SignInWithOidc extends Command.Service<SignInWithOidc>()("session/SignInWithOidc", {
+  success: SignInMessage,
+  invalidates: () => [GetSignInWays],
+}) {
+  /** Runs through {@link SessionApi} and {@link Leave}. */
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* SessionApi;
+      const leave = yield* Leave;
+      return () =>
+        api.startOidc.pipe(
+          Effect.flatMap(leave.to),
+          Effect.match({
+            onSuccess: () => SignInMessage.LeftForOidc(),
+            onFailure: ({ reason }) => SignInMessage.FailedSignIn({ reason }),
+          }),
+        );
+    }),
+  );
+}
+
 /** Root of the form, to focus its first invalid field. */
 const SignInFormRef = Html.ref("SignInForm", "form");
 
@@ -87,11 +116,12 @@ const blank = SignInValidation.init({ username: "", password: Redacted.make("") 
 
 /**
  * The sign-in form. Without its Layers, for tests. `expired` says that a
- * sign-in just ended, so the form says why it is back.
+ * sign-in just ended, so the form says why it is back; `problem` is what went wrong at the
+ * OIDC provider.
  */
 export const SignInFormNoDeps = Html.component({
   name: "SignInForm",
-  props: Schema.Struct({ expired: Schema.Boolean }),
+  props: Schema.Struct({ expired: Schema.Boolean, problem: Schema.NullOr(Schema.String) }),
   model: Schema.Struct({
     form: SignInValidation.State,
     showPassword: Schema.Boolean,
@@ -100,10 +130,16 @@ export const SignInFormNoDeps = Html.component({
   }),
   message: SignInMessage,
   events: SignInEvents,
+  queries: { ways: { query: GetSignInWays, args: () => ({}) } },
   // A saved `signingIn` would wait for a request that is not running after Back.
   restore: (model) => ({ ...model, signingIn: false }),
 }).make({
-  init: () => ({ form: blank, showPassword: false, signingIn: false, error: null }),
+  init: ($) => ({
+    form: blank,
+    showPassword: false,
+    signingIn: false,
+    error: $.props.problem === null ? null : oidcProblemText($.props.problem),
+  }),
   update: {
     ChangedUsername: ($, { value }) =>
       $.evolve({ form: SignInValidation.change("username", value), error: null }),
@@ -131,9 +167,15 @@ export const SignInFormNoDeps = Html.component({
         SignInEvents.SignedIn(),
       ),
     FailedSignIn: ($, { reason }) => $.evolve({ signingIn: false, error: reason }),
+    ClickedOidc: ($) => $.evolve({ error: null }).run(SignInWithOidc.make()),
+    LeftForOidc: ($) => $.model,
   },
   view: (h, model) => {
     const { fields } = SignInValidation.validate(model.form);
+    // Not known because the server did not say: the password form, which says why if it fails.
+    const ways = Option.getOrElse(AsyncResult.value(h.queries.ways), () =>
+      AsyncResult.isFailure(h.queries.ways) ? { passwords: true, oidc: null } : null,
+    );
     const shared = {
       required: "",
       autocapitalize: "none",
@@ -141,17 +183,9 @@ export const SignInFormNoDeps = Html.component({
       spellcheck: "false",
       readonly: model.signingIn ? "" : undefined,
     };
-    return page(
-      h,
-      "max-w-md",
-      h.h1.class("text-xl font-semibold").attr("id", h.id("title")).children("Sign in"),
-      h.p.class(`mt-1 ${HINT}`).children("Use the admin account made on the server."),
-      h.props.expired
-        ? Notice(h, "warning", { className: "mt-4" }).children(
-            "Your sign-in ended. Sign in again to go on.",
-          )
-        : null,
+    const passwordForm = () =>
       h.form
+        .key("password")
         .ref(SignInFormRef)
         .class("mt-6 space-y-5")
         .attrs({ novalidate: "", "aria-labelledby": h.id("title") })
@@ -209,10 +243,6 @@ export const SignInFormNoDeps = Html.component({
                 }),
               ),
           }),
-          // Always in the page, so screen readers hear what appears in it.
-          liveRegion(h, "alert").children(
-            model.error === null ? null : Notice(h, "danger").children(model.error),
-          ),
           button(h, {
             kind: "icon-text",
             tone: "primary",
@@ -223,12 +253,59 @@ export const SignInFormNoDeps = Html.component({
             busy: model.signingIn,
             className: "w-full",
           }),
+        );
+    return page(
+      h,
+      "max-w-md",
+      h.h1.class("text-xl font-semibold").attr("id", h.id("title")).children("Sign in"),
+      h.p
+        .class(`mt-1 ${HINT}`)
+        .children(
+          ways?.passwords === false
+            ? "This server takes sign-ins with its OIDC provider."
+            : "Use the admin account made on the server.",
         ),
+      h.props.expired
+        ? Notice(h, "warning", { className: "mt-4" }).children(
+            "Your sign-in ended. Sign in again to go on.",
+          )
+        : null,
+      // Always in the page, so screen readers hear what appears in it.
+      liveRegion(h, "alert")
+        .class("mt-4 empty:hidden")
+        .children(model.error === null ? null : Notice(h, "danger").children(model.error)),
+      ways === null ? waiting(h, "Asking how to sign in…") : null,
+      ways?.passwords === true ? passwordForm() : null,
+      ways?.passwords === true && ways.oidc !== null
+        ? h.div
+            .key("or")
+            .class(
+              "my-5 flex items-center gap-3 text-sm text-slate-600 before:h-px before:flex-1 before:bg-slate-200 after:h-px after:flex-1 after:bg-slate-200 dark:text-slate-400 dark:before:bg-slate-700 dark:after:bg-slate-700",
+            )
+            .children("or")
+        : null,
+      ways === null || ways.oidc === null
+        ? null
+        : button(h, {
+            key: "oidc",
+            kind: "icon-text",
+            tone: ways.passwords ? "neutral" : "primary",
+            label: ways.oidc,
+            busyLabel: "One moment…",
+            icon: "verified",
+            busy: h.isRunning(SignInWithOidc),
+            className: ways.passwords ? "w-full" : "mt-6 w-full",
+            onClick: SignInMessage.ClickedOidc(),
+          }),
     );
   },
 });
 
 /** The sign-in form with its Layers. The root provides the Eden client. */
 export const SignInForm = SignInFormNoDeps.pipe(
-  Component.provide(SignIn.layer.pipe(Layer.provide(SessionApi.layer))),
+  Component.provide(
+    Layer.mergeAll(SignIn.layer, SignInWithOidc.layer, GetSignInWays.layer).pipe(
+      Layer.provide(SessionApi.layer),
+    ),
+  ),
 );

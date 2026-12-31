@@ -6,6 +6,7 @@ import { type ApiKeyInfo, NAME_PATTERN } from "../../domain/ApiKey.ts";
 import { type AdminInfo, passwordProblem, usernameProblem } from "../../domain/Auth.ts";
 import { Admins } from "../ports/Admins.ts";
 import { ApiKeys } from "../ports/ApiKeys.ts";
+import { OidcStore } from "../ports/OidcStore.ts";
 import type { PasswordReader } from "./password.ts";
 
 /** Key and admin names: letters, digits, `.`, `_` and `-`, so they are safe to print and type. */
@@ -15,6 +16,7 @@ const USAGE = `Usage:
   hoard admin set <username>      create an admin, or reset its password
   hoard admin list
   hoard admin remove <username>
+  hoard admin allow-passwords     let passwords sign in again, when only OIDC does
   hoard key create <name>
   hoard key list
   hoard key delete <name>
@@ -121,7 +123,7 @@ const formatAdmins = (all: ReadonlyArray<AdminInfo>): string =>
   ]);
 
 /**
- * Runs `hoard admin <set|list|remove> …`.
+ * Runs `hoard admin <set|list|remove|allow-passwords> …`.
  *
  * @param args - Arguments after `admin`.
  * @param readPassword - Asks for the password of `set`.
@@ -129,7 +131,7 @@ const formatAdmins = (all: ReadonlyArray<AdminInfo>): string =>
 const runAdminCommand = Effect.fnUntraced(function* (
   args: ReadonlyArray<string>,
   readPassword: PasswordReader,
-): Effect.fn.Return<void, never, Admins> {
+): Effect.fn.Return<void, never, Admins | OidcStore> {
   const command = parseCommand(args);
   if (command.kind === "invalid") return yield* fail(`${command.reason}\n\n${USAGE}`);
   const { action, name } = command;
@@ -143,6 +145,11 @@ const runAdminCommand = Effect.fnUntraced(function* (
         ? "No admins. Create one with: hoard admin set <username>"
         : formatAdmins(all),
     );
+  }
+  if (action === "allow-passwords") {
+    if (name !== undefined) return yield* fail(`allow-passwords takes no arguments\n\n${USAGE}`);
+    yield* OidcStore.use((oidc) => oidc.set({ only: false }));
+    return yield* Console.log("Usernames and passwords can sign in to the dashboard.");
   }
   if (action !== "set" && action !== "remove") {
     return yield* fail(`Unknown command: ${action}\n\n${USAGE}`);
@@ -169,7 +176,8 @@ const runAdminCommand = Effect.fnUntraced(function* (
   if (password._tag === "Failure") return yield* fail(password.failure);
   const problem = passwordProblem(password.success);
   if (problem !== null) return yield* fail(`${problem}.`);
-  return yield* admins.set(name, password.success).pipe(
+  const { only } = yield* OidcStore.use((oidc) => oidc.get);
+  yield* admins.set(name, password.success).pipe(
     Effect.matchEffect({
       onFailure: (error) => fail(`${error.reason}.`),
       onSuccess: (outcome) =>
@@ -180,6 +188,11 @@ const runAdminCommand = Effect.fnUntraced(function* (
         ),
     }),
   );
+  if (only) {
+    yield* Console.log(
+      "This server takes sign-ins with OIDC only. To use the password: hoard admin allow-passwords",
+    );
+  }
 });
 
 /**
@@ -198,7 +211,7 @@ export const runCommand = Effect.fnUntraced(function* (
   args: ReadonlyArray<string>,
   databasePath: string,
   readPassword: PasswordReader,
-): Effect.fn.Return<void, never, ApiKeys | Admins> {
+): Effect.fn.Return<void, never, ApiKeys | Admins | OidcStore> {
   const [group, ...rest] = args;
   if (group !== "key" && group !== "admin") {
     return yield* fail(`Unknown command: ${group ?? ""}\n\n${USAGE}`);

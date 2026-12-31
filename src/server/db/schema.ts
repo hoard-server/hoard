@@ -7,6 +7,7 @@ import {
   real,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 // Types only: drizzle-kit loads this file on its own.
@@ -189,15 +190,54 @@ export const settings = sqliteTable(
   (table) => [check("settings_single_row", sql`${table.id} = 1`)],
 );
 
-/** Accounts that sign in to the dashboard. Set from the command line only. */
-export const admins = sqliteTable("admins", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  username: text("username").notNull().unique(),
-  /** Argon2id, in the PHC string format `Bun.password` writes. */
-  passwordHash: text("password_hash").notNull(),
-  createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull(),
-});
+/** Accounts that sign in to the dashboard, each an admin: the first from the setup page, others from the command line. */
+export const admins = sqliteTable(
+  "admins",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    username: text("username").notNull().unique(),
+    /** Argon2id, in the PHC string format `Bun.password` writes. */
+    passwordHash: text("password_hash").notNull(),
+    createdAt: text("created_at").notNull(),
+    /** The last password change. */
+    updatedAt: text("updated_at").notNull(),
+    displayName: text("display_name"),
+    email: text("email"),
+    /** A PNG, JPEG or WebP picture. */
+    avatar: bytes("avatar"),
+    /** Its hash, so its address changes with it; `null` without one. */
+    avatarTag: text("avatar_tag"),
+    /** Who this admin is at the OIDC provider: set together, by linking. */
+    oidcIssuer: text("oidc_issuer"),
+    oidcSubject: text("oidc_subject"),
+    /** The client this admin last linked or signed in with: some providers give each its own subjects. */
+    oidcClientId: text("oidc_client_id"),
+    /** The name or email the provider gave, for display only. */
+    oidcLabel: text("oidc_label"),
+    oidcLinkedAt: text("oidc_linked_at"),
+  },
+  (table) => [uniqueIndex("admins_oidc").on(table.oidcIssuer, table.oidcSubject)],
+);
+
+/** The OIDC provider admins may sign in with: one row, `id` 1, made when first saved. */
+export const oidc = sqliteTable(
+  "oidc",
+  {
+    id: integer("id").primaryKey(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+    /** As the provider names itself, not as it was typed. */
+    issuer: text("issuer").notNull(),
+    clientId: text("client_id").notNull(),
+    /** Encrypted with the server's secret; `null` for a public client. */
+    clientSecret: bytes("client_secret"),
+    buttonText: text("button_text").notNull(),
+    /** Passwords are off. It counts only while OIDC is usable; see `Oidc.ways`. */
+    only: integer("only_oidc", { mode: "boolean" }).notNull().default(false),
+    /** Somebody has signed in or linked with exactly this issuer, client and secret. */
+    worked: integer("worked", { mode: "boolean" }).notNull().default(false),
+  },
+  (table) => [check("oidc_single_row", sql`${table.id} = 1`)],
+);
 
 /** Dashboard sign-ins. Deleted on logout, password reset and admin removal. */
 export const sessions = sqliteTable("sessions", {

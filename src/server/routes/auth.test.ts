@@ -29,6 +29,7 @@ import {
   TEST_ORIGIN,
   TEST_OTHER_KEY,
   testRuntime,
+  withOidc,
 } from "../testing.ts";
 import { fakeLookup } from "../jobs/testKit.testing.ts";
 import { NO_SPEED } from "../jobs/speedHistory.ts";
@@ -53,10 +54,14 @@ describe("GET /api/auth", () => {
     const empty = testRuntime(storageLayer(join(directory, "db")));
     expect(await (await call(createApp(empty), "/api/auth")).json()).toEqual({
       adminConfigured: false,
+      passwords: true,
+      oidc: null,
     });
     await empty.dispose();
     expect(await (await call(createApp(testRuntime()), "/api/auth")).json()).toEqual({
       adminConfigured: true,
+      passwords: true,
+      oidc: null,
     });
   });
 });
@@ -539,7 +544,7 @@ describe("progress streams of a session", () => {
   ) => {
     const runtime = ManagedRuntime.make(
       Layer.mergeAll(
-        storage,
+        withOidc(storage),
         fakeTools(),
         fakePlugins(),
         fakePeerPort(),
@@ -857,7 +862,7 @@ describe("progress streams and a second connection to the database", () => {
   const fixtureOverFile = (path: string) => {
     const runtime = ManagedRuntime.make(
       Layer.mergeAll(
-        storageLayer(path),
+        withOidc(storageLayer(path)),
         fakeTools(),
         fakePlugins(),
         fakePeerPort(),

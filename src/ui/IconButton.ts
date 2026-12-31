@@ -28,6 +28,8 @@ export interface ButtonOptions<M> {
   readonly label: string;
   /** Required unless `kind` is `text`. */
   readonly icon?: IconName;
+  /** The address of a small round picture in place of the icon, such as a person's. */
+  readonly picture?: string | undefined;
   readonly tone?: ButtonTone;
   readonly type?: "button" | "submit";
   /** Sent on click; leave out for a submit button, whose form sends its own. */
@@ -137,6 +139,12 @@ export const nativeHints = (): boolean =>
 export const button = <M>(h: Html.H<M>, options: ButtonOptions<M>) => {
   const { kind, label, tone = "neutral", busy = false } = options;
   const hint = kind === "icon" && nativeHints() ? h.id("hint", options.key ?? label) : undefined;
+  const picture =
+    busy || options.picture === undefined
+      ? null
+      : h.img
+          .class("size-6 shrink-0 rounded-full object-cover")
+          .attrs({ src: options.picture, alt: "", width: "24", height: "24" });
   const glyph =
     busy || options.icon !== undefined
       ? icon(h, busy ? "loading" : (options.icon ?? "loading"), {
@@ -163,7 +171,7 @@ export const button = <M>(h: Html.H<M>, options: ButtonOptions<M>) => {
       "aria-disabled": soft ? "true" : undefined,
     })
     .disabled((options.disabled ?? false) || busy)
-    .children(kind === "text" ? null : glyph, kind === "icon" ? null : text);
+    .children(kind === "text" ? null : (picture ?? glyph), kind === "icon" ? null : text);
   const named = options.ref === undefined ? element : element.ref(options.ref);
   const clickable =
     options.onClick === undefined || soft ? named : named.on("click", options.onClick);

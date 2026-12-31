@@ -489,7 +489,7 @@ describe("Shell: the speed card", () => {
           initialPrefs: DEFAULT_PREFS,
         });
         const disk = Locator.attr("data-disk");
-        for (const other of ["health", "keys", "categories", "settings"] as const) {
+        for (const other of ["health", "keys", "categories", "settings", "profile"] as const) {
           s.keepPending(other);
         }
         s.loaded("jobs", EVERY_STATE)

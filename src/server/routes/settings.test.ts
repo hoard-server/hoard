@@ -21,6 +21,7 @@ import {
   TEST_KEY,
   TEST_ORIGIN,
   testRuntime,
+  withOidc,
 } from "../testing.ts";
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -182,7 +183,7 @@ describe("applying settings", () => {
         Layer.provide(fakeMetainfos().layer),
         Layer.provideMerge(fakeLookup().layer),
         Layer.provide(hostGuardLayer([], async () => ["93.184.216.34"])),
-        Layer.provideMerge(memoryStorage),
+        Layer.provideMerge(withOidc(memoryStorage)),
         Layer.merge(Layer.mergeAll(fakeTools(), fakePlugins(), fakePeerPort())),
       ),
     );

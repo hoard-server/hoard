@@ -12,7 +12,13 @@ export const Caller = Schema.Union([
 export type Caller = typeof Caller.Type;
 
 /** What the dashboard needs before anyone signs in: `GET /api/auth`. */
-export const AuthStatus = Schema.Struct({ adminConfigured: Schema.Boolean });
+export const AuthStatus = Schema.Struct({
+  adminConfigured: Schema.Boolean,
+  /** Usernames and passwords are taken; false when only OIDC signs in. */
+  passwords: Schema.Boolean,
+  /** What the button that signs in with OIDC says; `null` while that is off. */
+  oidc: Schema.NullOr(Schema.String),
+});
 
 /** Decoded form of {@link AuthStatus}. */
 export type AuthStatus = typeof AuthStatus.Type;
@@ -73,6 +79,9 @@ export class LoginThrottled extends Schema.TaggedError<LoginThrottled>()("LoginT
 
 /** Enough passwords are being checked already; try again shortly. */
 export class LoginBusy extends Schema.TaggedError<LoginBusy>()("LoginBusy", {}) {}
+
+/** Only OIDC signs in on this server: passwords are off. */
+export class PasswordsOff extends Schema.TaggedError<PasswordsOff>()("PasswordsOff", {}) {}
 
 /**
  * A request signed in by the session cookie that changes something came

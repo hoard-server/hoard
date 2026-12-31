@@ -3,6 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
+import { AuthenticationPage } from "./authentication/components/AuthenticationPage.ts";
 import { CapturePage } from "./capture/components/CapturePage.ts";
 import { CategoriesPage } from "./categories/components/CategoriesPage.ts";
 import { categoriesOf, ListCategories } from "./categories/queries/ListCategories.ts";
@@ -27,6 +28,10 @@ import { GetSettings } from "./settings/queries/GetSettings.ts";
 import { SettingsApi } from "./settings/services/SettingsApi.ts";
 import { GetSession } from "./session/queries/GetSession.ts";
 import { SessionApi, SessionState } from "./session/services/SessionApi.ts";
+import { avatarUrl } from "./profile/avatar.ts";
+import { ProfilePage } from "./profile/components/ProfilePage.ts";
+import { GetProfile } from "./profile/queries/GetProfile.ts";
+import { ProfileApi } from "./profile/services/ProfileApi.ts";
 import { PluginsPage } from "./plugins/components/PluginsPage.ts";
 import { ToolsPage } from "./tools/components/ToolsPage.ts";
 import { isSignedOut } from "./shared/request.ts";
@@ -46,6 +51,8 @@ export const NARROW = "(width < 56.25rem)";
 
 /** Facts the app shell reacts to. */
 export const ShellMessage = UiSchema.TaggedEnum({
+  /** Profile, in the account menu. */
+  ClickedProfile: {},
   ClickedSignOut: {},
   SucceededSignOut: {},
   FailedSignOut: { reason: Schema.String },
@@ -204,6 +211,11 @@ export const ShellNoDeps = Html.component({
     keys: { query: ListKeys, args: () => ({}), onChange: lostSession },
     categories: { query: ListCategories, args: () => ({}), onChange: lostSession },
     settings: { query: GetSettings, args: () => ({}), onChange: lostSession },
+    profile: {
+      query: GetProfile,
+      args: ({ props }) => ({ username: props.username }),
+      onChange: lostSession,
+    },
   },
   // History brings nothing back: the theme, the sidebar and the speed card follow the choices
   // stored in this browser, which may have changed since the entry was left.
@@ -227,6 +239,10 @@ export const ShellNoDeps = Html.component({
     };
   },
   update: {
+    ClickedProfile: ($) =>
+      $.evolve({ openMenu: null, drawer: false }).run(
+        Router.push(AppRoute, AppRoute.Profile({ search: {} })).pipe(Command.asNoop),
+      ),
     // The drawer closes first, so a failure shows in the page rather than behind the modal.
     ClickedSignOut: ($) =>
       $.evolve({ error: null, openMenu: null, drawer: false }).run(SignOut.make()),
@@ -360,6 +376,7 @@ export const ShellNoDeps = Html.component({
         queued: all.filter((job) => job.state === "queued").length,
       })),
     );
+    const profile = Option.getOrNull(AsyncResult.value(h.queries.profile));
     const side = (inDrawer: boolean) =>
       sidebar(h, {
         sections,
@@ -370,7 +387,9 @@ export const ShellNoDeps = Html.component({
         settingsHref: (inDrawer ? AppRoute.Settings : AppRoute.Speed).href(),
         health: h.queries.health,
         theme: model.theme,
-        username,
+        name: profile?.displayName ?? username,
+        picture:
+          profile === null || profile.avatar === null ? undefined : avatarUrl(profile.avatar),
         openMenu: model.openMenu,
         signingOut: h.isRunning(SignOut),
         onToggleCollapse: ShellMessage.ClickedCollapse(),
@@ -379,6 +398,7 @@ export const ShellNoDeps = Html.component({
         onToggleSection: (section) => ShellMessage.ToggledSection({ section }),
         onToggleMenu: (menu, open) => ShellMessage.ToggledMenu({ menu, open }),
         onChooseTheme: (theme) => ShellMessage.ChoseTheme({ theme }),
+        onProfile: ShellMessage.ClickedProfile(),
         onSignOut: ShellMessage.ClickedSignOut(),
       });
     const pageEvents = {
@@ -437,6 +457,18 @@ export const ShellNoDeps = Html.component({
                   },
                 }),
               Keys: () => Keys(h, { key: "keys", onEmit: pageEvents }),
+              Authentication: () =>
+                AuthenticationPage(h, {
+                  key: "authentication",
+                  props: { username: h.props.username },
+                  onEmit: pageEvents,
+                }),
+              Profile: ({ search: { oidc } }) =>
+                ProfilePage(h, {
+                  key: "profile",
+                  props: { username: h.props.username, outcome: oidc ?? null },
+                  onEmit: pageEvents,
+                }),
               Settings: () => SettingsPage(h, { key: "settings", onEmit: settingsEvents }),
               Speed: speedPage,
               // The old address shows the page too, until the app replaces it.
@@ -466,6 +498,7 @@ export const ShellNoDeps = Html.component({
               About: () => AboutPage(h, { key: "about", onEmit: settingsEvents }),
               // The app shows the wizard before it ever draws the shell for this route.
               Setup: () => null,
+              SignIn: () => null,
               NotFound: () => notFound(h),
             }),
             model.showSpeed
@@ -505,6 +538,7 @@ export const Shell = ShellNoDeps.pipe(
       ListCategories.layer.pipe(Layer.provide(CategoriesApi.layer)),
       ListKeys.layer.pipe(Layer.provide(KeysApi.layer)),
       Layer.mergeAll(GetSettings.layer, SaveSettings.layer).pipe(Layer.provide(SettingsApi.layer)),
+      GetProfile.layer.pipe(Layer.provide(ProfileApi.layer)),
       SavePrefs.layer,
     ),
   ),

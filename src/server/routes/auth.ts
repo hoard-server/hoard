@@ -11,6 +11,7 @@ import {
   LoginFailed,
   LoginThrottled,
   PASSWORD,
+  PasswordsOff,
   SetupDone,
   SetupKeyWrong,
   usernameProblem,
@@ -20,6 +21,7 @@ import { preparePasswordCheck } from "../auth/secret.ts";
 import { SetupKey } from "../auth/setup-key.ts";
 import { Admins } from "../ports/Admins.ts";
 import { ApiKeys } from "../ports/ApiKeys.ts";
+import { Oidc } from "../ports/Oidc.ts";
 import {
   type Access,
   bearer,
@@ -70,7 +72,7 @@ const keyBody = t.Object({ name: t.String({ pattern: NAME_PATTERN }) });
  * Sign-in routes under `/api`. They sit outside the guarded routes, whose
  * parse hook refuses a body from a request without a caller.
  *
- * - `GET /api/auth`: whether an admin exists, for the first screen
+ * - `GET /api/auth`: whether an admin exists and how one signs in, for the first screen
  * - `POST /api/login`: sets the session cookie
  * - `POST /api/setup`: makes the first admin, given the setup key; sets the session cookie
  * - `POST /api/logout`: ends the session and clears the cookie
@@ -95,9 +97,11 @@ export const sessionRoutes = (
       const result = await access.run(
         request,
         null,
-        Admins.use((admins) => admins.configured).pipe(
-          Effect.map((adminConfigured): AuthStatus => ({ adminConfigured })),
-        ),
+        Effect.gen(function* () {
+          const adminConfigured = yield* Admins.use((admins) => admins.configured);
+          const { passwords, oidc } = yield* Oidc.use((service) => service.ways);
+          return { adminConfigured, passwords, oidc } satisfies AuthStatus;
+        }),
       );
       return result.ok ? result.value : status(result.code, result.body);
     })
@@ -110,6 +114,7 @@ export const sessionRoutes = (
           Effect.gen(function* () {
             // It sets the cookie, so it obeys the cookie's rule.
             if (!fromSameOrigin(request)) return yield* new CrossOrigin();
+            if (!(yield* Oidc.use((oidc) => oidc.ways)).passwords) return yield* new PasswordsOff();
             // No password this long can exist (`admin set` refuses it), so it is a wrong
             // password: the same answer, before any hashing, and not counted against the
             // username, since it tells nothing about it.

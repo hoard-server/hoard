@@ -135,7 +135,7 @@ const setUpAndMakeKey = async (
     });
 
   const status = await fetch(`${address}/api/auth`).then((r) => r.json());
-  if (JSON.stringify(status) !== '{"adminConfigured":false}')
+  if (JSON.stringify(status) !== '{"adminConfigured":false,"passwords":true,"oidc":null}')
     fail("the server already has an admin");
   const wrong = await post("/api/setup", { setupKey: "not-the-key", ...ADMIN });
   if (wrong.status !== 403) fail(`a wrong setup key answered ${wrong.status}, not 403`);

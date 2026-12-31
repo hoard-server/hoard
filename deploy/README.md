@@ -189,7 +189,8 @@ volumes. A server that already has an admin never shows the setup page.
 
 ## Forgot your password
 
-On the server, set a new one; it also ends that admin's sessions:
+On the server, set a new one. It also ends that admin's sessions and removes their
+link to an OIDC provider, so nobody who knew the old password stays in:
 
 ```sh
 docker compose exec hoard hoard admin set owner
@@ -201,6 +202,38 @@ script, pass it on stdin instead, never as an argument:
 command makes an admin on a server set up without the browser page.
 `hoard admin list` and `hoard admin remove <username>` manage admins; the last
 one cannot be removed.
+
+If you still know the password, you can change it in the dashboard instead: open your
+profile from the account menu and choose Change password. It asks for the current
+password, ends your other sessions and keeps the OIDC link.
+
+## Login with OIDC
+
+Admins can sign in to the dashboard with an OpenID Connect provider, such as
+Authentik, Authelia, Keycloak or Pocket ID. Nothing has to be restarted:
+
+1. At the provider, make a client (a web application) for Hoard. Allow the redirect
+   address that Settings, Authentication shows: the address you open Hoard at,
+   followed by `/api/oidc/callback`. If you use more than one address, allow each.
+2. In Hoard, open Settings, Authentication. Turn on Login with OIDC, enter the
+   provider's issuer address, the client ID and the client secret, and save. Hoard
+   asks for your password, then checks that the provider answers.
+3. Open your profile and choose Link account. Each admin does this once, for their
+   own account. An account nobody linked cannot sign in, and none is ever made.
+
+The provider must be reachable from the server and from your browser at the same
+address. The client secret is stored encrypted with the server's secret; if that
+secret changes, enter the client secret again.
+
+Once your own account is linked, the Authentication page also offers Login with
+OIDC only, which turns usernames and passwords off. API keys, and so the browser
+extension, are not affected by any of this.
+
+If the provider fails while passwords are off, let them in again on the server:
+
+```sh
+docker compose exec hoard hoard admin allow-passwords
+```
 
 ## API keys
 

@@ -87,6 +87,15 @@ reviews:
         making the account and the last step; Hoard runs on Linux (the Docker image) and
         macOS, not Windows, so file-mode tests are POSIX-only.
 
+        Settled design for profiles and OIDC, so do not ask about it again: every account is
+        a full admin, so there are no roles and no sign-up; OIDC signs in only an account
+        that an admin linked first, and never makes one or matches by email. It is for the
+        dashboard only: API keys and `GET /api/me` are untouched. The issuer is the admin's
+        choice, so it may be on plain HTTP or a private address, as in most home labs.
+        While "Login with OIDC only" is on, the password still confirms changes, and
+        `hoard admin allow-passwords` is the way back in. Still report ways to sign in
+        without a linked account, or to change these settings without the password.
+
         Settled design, so do not report it again: a write that only serves display or
         renewal (`last_used_at` of a key, the longer lifetime of a session) goes through
         `bestEffort` in src/server/db/best-effort.ts. A failed write never fails a request

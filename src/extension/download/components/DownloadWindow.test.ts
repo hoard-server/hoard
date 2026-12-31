@@ -13,6 +13,7 @@ import {
   fakeTools,
   memoryStorage,
   testRuntime,
+  withOidc,
 } from "../../../server/testing.ts";
 import { fakeTorrents } from "../../../server/torrents/fakeTorrents.testing.ts";
 import { PENDING, SAVED, testBrowser, type Setup } from "../../testing.ts";
@@ -73,7 +74,7 @@ const oneJob = (state: JobState, more: Partial<Job> = {}) => {
         settingsChanged: Effect.void,
         watch: (id) => Stream.make(jobs.get(id) ?? job),
       }),
-      memoryStorage,
+      withOidc(memoryStorage),
       fakeTools(),
       fakePlugins(),
       fakePeerPort(),

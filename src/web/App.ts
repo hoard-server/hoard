@@ -42,7 +42,7 @@ const replaceWith = (route: AppRoute) => Router.replace(AppRoute, route).pipe(Co
 /**
  * Where the address should be, or `null` when it is right. With no admin every
  * path is the setup wizard; with one, `/setup` is only for the wizard still
- * running, and sends everybody else to the dashboard. The old
+ * running, and sends everybody else to the dashboard. `/sign-in` is only for people signed out. The old
  * `/settings/speed-limit` address is the Speed & queue page now.
  */
 export const redirectFor = (
@@ -54,7 +54,9 @@ export const redirectFor = (
     NoAdmin: () => (route._tag === "Setup" ? null : AppRoute.Setup()),
     SignedOut: () => (route._tag === "Setup" ? AppRoute.Downloads() : settingsMoved(route)),
     SignedIn: () =>
-      route._tag === "Setup" && !settingUp ? AppRoute.Downloads() : settingsMoved(route),
+      route._tag === "SignIn" || (route._tag === "Setup" && !settingUp)
+        ? AppRoute.Downloads()
+        : settingsMoved(route),
   });
 
 /** A page with only the brand and one message, before anything else can show. */
@@ -185,7 +187,11 @@ export const AppNoDeps = Html.component({
           SignedOut: () =>
             SignInForm(h, {
               key: "sign-in",
-              props: { expired: model.expired },
+              props: {
+                expired: model.expired,
+                problem:
+                  model.route._tag === "SignIn" ? (model.route.search.problem ?? null) : null,
+              },
               onEmit: { SignedIn: () => AppMessage.SignedIn() },
             }),
           SignedIn: ({ username }) =>
@@ -194,10 +200,13 @@ export const AppNoDeps = Html.component({
               : Shell(h, {
                   // A new user starts a fresh shell.
                   key: `shell:${username}`,
-                  // `/setup` with an admin is on its way out: the dashboard shows meanwhile.
+                  // `/setup` and `/sign-in` are on their way out: the dashboard shows meanwhile.
                   props: {
                     username,
-                    route: model.route._tag === "Setup" ? AppRoute.Downloads() : model.route,
+                    route:
+                      model.route._tag === "Setup" || model.route._tag === "SignIn"
+                        ? AppRoute.Downloads()
+                        : model.route,
                     initialPrefs: model.prefs,
                   },
                   onEmit: {

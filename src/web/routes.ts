@@ -39,7 +39,12 @@ export const AppRoute = Route.union({
   /** Not `/settings/plugins/:id`: a plugin may be called `market`. */
   PluginDetails: Route.make("/settings/plugins/installed/:id", { params: { id: Schema.String } }),
   PluginMarket: Route.make("/settings/plugins/market"),
+  Authentication: Route.make("/settings/authentication"),
   About: Route.make("/settings/about"),
+  /** `oidc` says what linking an account came to, as the server sends the browser back. */
+  Profile: Route.make("/profile", { search: { oidc: Schema.optionalKey(Schema.String) } }),
+  /** The sign-in form, with what went wrong at the OIDC provider. */
+  SignIn: Route.make("/sign-in", { search: { problem: Schema.optionalKey(Schema.String) } }),
   Setup: Route.make("/setup"),
   NotFound: Route.make("/*"),
 });

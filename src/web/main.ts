@@ -7,8 +7,10 @@ import type { App as ServerApp } from "../server/app.ts";
 import { ApiClient } from "../client/ApiClient.ts";
 import { App } from "./App.ts";
 import { AppRoute } from "./routes.ts";
+import { Pictures } from "./profile/services/Pictures.ts";
 import { Clipboard } from "./shared/CopyButton.ts";
 import { installFocusgroupFallback } from "./shared/focusgroup.ts";
+import { Leave } from "./shared/Leave.ts";
 import { applyTheme, browserStorage, Preferences, readPrefs } from "./shell/Preferences.ts";
 import { ServerAddress } from "./setup/services/SetupApi.ts";
 
@@ -33,6 +35,8 @@ const Main = Layer.suspend(() =>
     // strings the domain expects.
     Layer.sync(ApiClient, () => treaty<ServerApp>(window.location.origin, { parseDate: false })),
     Clipboard.layerBrowser,
+    Leave.layerBrowser,
+    Pictures.layerBrowser,
     Preferences.layerBrowser,
     ServerAddress.layerBrowser,
   ]),

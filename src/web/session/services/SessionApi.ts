@@ -17,8 +17,19 @@ export const SessionState = UiSchema.TaggedEnum({
 /** Decoded form of {@link SessionState}. */
 export type SessionState = typeof SessionState.Type;
 
+/** How people can sign in on this server. */
+export const SignInWays = Schema.Struct({
+  passwords: Schema.Boolean,
+  /** The text of the OIDC button; `null` while OIDC is off. */
+  oidc: Schema.NullOr(Schema.String),
+});
+
+/** Decoded form of {@link SignInWays}. */
+export type SignInWays = typeof SignInWays.Type;
+
 /** What a refused sign-in means. */
-const explainSignIn: Explain = ({ status, retryAfterSeconds }) => {
+const explainSignIn: Explain = ({ status, error, retryAfterSeconds }) => {
+  if (error === "PasswordsOff") return "This server takes sign-ins with OIDC only.";
   if (status === 401) return "Wrong username or password.";
   if (status === 429) {
     return retryAfterSeconds === null
@@ -28,6 +39,10 @@ const explainSignIn: Explain = ({ status, retryAfterSeconds }) => {
   if (status === 422) return "Enter a username and a password.";
   return null;
 };
+
+/** What it means that a sign-in with OIDC could not begin. */
+const explainOidc: Explain = ({ status, detail }) =>
+  status === 409 || status === 502 ? detail : null;
 
 /** Sign-in, sign-out and who is signed in, through Eden. */
 export class SessionApi extends Context.Service<
@@ -40,6 +55,10 @@ export class SessionApi extends Context.Service<
     readonly current: Effect.Effect<SessionState, ApiError>;
     /** `POST /api/login`: the server sets the session cookie. Returns the username. */
     signIn(username: string, password: Redacted.Redacted<string>): Effect.Effect<string, ApiError>;
+    /** `GET /api/auth`: the ways to sign in. */
+    readonly ways: Effect.Effect<SignInWays, ApiError>;
+    /** Begins a sign-in with OIDC; answers where the browser goes. */
+    readonly startOidc: Effect.Effect<string, ApiError>;
     /** `POST /api/logout`. Already signed out counts as success. */
     readonly signOut: Effect.Effect<void, ApiError>;
   }
@@ -77,6 +96,10 @@ export class SessionApi extends Context.Service<
             () => client.api.login.post({ username, password: Redacted.value(password) }),
             explainSignIn,
           ).pipe(Effect.map((signedIn) => signedIn.username)),
+        ways: request(() => client.api.auth.get()),
+        startOidc: request(() => client.api.oidc["sign-in"].post(), explainOidc).pipe(
+          Effect.map(({ url }) => url),
+        ),
         signOut: request(() => client.api.logout.post()).pipe(
           Effect.asVoid,
           Effect.catchIf(

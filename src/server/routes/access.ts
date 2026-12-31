@@ -15,6 +15,7 @@ import {
   type LoginBusy,
   type LoginFailed,
   type LoginThrottled,
+  type PasswordsOff,
   SESSION_LIFETIME_MS,
   type SetupDone,
   type SetupKeyWrong,
@@ -28,6 +29,8 @@ import type {
   PluginRefused,
   PluginUnavailable,
 } from "../../domain/Plugin.ts";
+import type { OidcNeeded, OidcOff, OidcRefused, OidcUnavailable } from "../../domain/Oidc.ts";
+import type { NoAvatar, ProfileRefused, WrongPassword } from "../../domain/Profile.ts";
 import type { LookupBusy, LookupFailed } from "../../domain/Resolve.ts";
 import {
   SILENT_STATUS,
@@ -48,6 +51,7 @@ import { Admins, type AdminSession } from "../ports/Admins.ts";
 import { ApiKeys } from "../ports/ApiKeys.ts";
 import type { Categories } from "../ports/Categories.ts";
 import type { Jobs } from "../ports/Jobs.ts";
+import type { Oidc } from "../ports/Oidc.ts";
 import type { PageLookup } from "../ports/PageLookup.ts";
 import type { PeerPort } from "../ports/PeerPort.ts";
 import type { Plugins } from "../ports/Plugins.ts";
@@ -61,7 +65,7 @@ export class InvalidQuery extends Schema.TaggedError<InvalidQuery>()("InvalidQue
 
 /** Services a route's effect may use. */
 type Services =
-  Jobs | PageLookup | PeerPort | ApiKeys | Admins | Settings | Tools | Categories | Plugins;
+  Jobs | PageLookup | PeerPort | ApiKeys | Admins | Oidc | Settings | Tools | Categories | Plugins;
 
 /** Runtime the routes run their effects on. */
 export type ApiRuntime = ManagedRuntime.ManagedRuntime<Services, never>;
@@ -101,6 +105,14 @@ export type Failure =
   | SetupKeyWrong
   | InvalidUsername
   | InvalidPassword
+  | PasswordsOff
+  | WrongPassword
+  | ProfileRefused
+  | NoAvatar
+  | OidcRefused
+  | OidcUnavailable
+  | OidcOff
+  | OidcNeeded
   | ToolNotFound
   | ToolNotUpdatable
   | ToolBusy
@@ -119,6 +131,10 @@ const STATUS = {
   LoginFailed: 401,
   CrossOrigin: 403,
   SetupKeyWrong: 403,
+  PasswordsOff: 403,
+  // Not 401: the sign-in itself is fine.
+  WrongPassword: 403,
+  NoAvatar: 404,
   JobNotFound: 404,
   ApiKeyNotFound: 404,
   ToolNotFound: 404,
@@ -130,6 +146,8 @@ const STATUS = {
   CategoryRefused: 409,
   ApiKeyExists: 409,
   SetupDone: 409,
+  OidcOff: 409,
+  OidcNeeded: 409,
   ToolBusy: 409,
   PluginBusy: 409,
   ToolVersionChanged: 409,
@@ -137,6 +155,8 @@ const STATUS = {
   CaptureRulesRefused: 422,
   InvalidUsername: 422,
   InvalidPassword: 422,
+  ProfileRefused: 422,
+  OidcRefused: 422,
   InvalidQuery: 422,
   LookupFailed: 422,
   TorrentRefused: 422,
@@ -149,6 +169,7 @@ const STATUS = {
   LoginThrottled: 429,
   LoginBusy: 429,
   ToolUpdateFailed: 502,
+  OidcUnavailable: 502,
   PluginUnavailable: 502,
   PortCheckFailed: 502,
 } as const;
@@ -175,6 +196,16 @@ const describe = (failure: Failure): string => {
       return UNAUTHORIZED[failure.reason];
     case "LoginFailed":
       return "Wrong username or password";
+    case "PasswordsOff":
+      return "This server takes sign-ins with OIDC only";
+    case "WrongPassword":
+      return "The current password is wrong";
+    case "NoAvatar":
+      return "No picture is set";
+    case "OidcOff":
+      return "Signing in with OIDC is off";
+    case "OidcNeeded":
+      return "This link is how you sign in; turn passwords on again first";
     case "CrossOrigin":
       return "Refused a signed-in request from another site";
     case "SetupDone":
@@ -184,6 +215,9 @@ const describe = (failure: Failure): string => {
     case "InvalidUsername":
     case "InvalidPassword":
     case "InvalidQuery":
+    case "ProfileRefused":
+    case "OidcRefused":
+    case "OidcUnavailable":
       return failure.reason;
     case "JobNotFound":
       return "No such job";
@@ -357,8 +391,14 @@ export type Need = "caller" | "admin";
 
 /** The part of Elysia's `set` the routes write to. */
 export interface ResponseHeaders {
-  headers: Record<string, string | number>;
+  headers: Record<string, string | number> & { "set-cookie"?: string | string[] };
 }
+
+/** Sends a cookie beside those already to be sent, such as that of a renewed session. */
+export const addCookie = ({ headers }: ResponseHeaders, cookie: string): void => {
+  const before = headers["set-cookie"];
+  headers["set-cookie"] = before === undefined ? cookie : [before, cookie].flat();
+};
 
 /** The outcome of a route's effect. */
 export type Result<A> =
@@ -455,6 +495,20 @@ export const makeAccess = (
         }
         return yield* use(who);
       }),
+    );
+
+  /** {@link authorize} for the admin session, given to `use`. */
+  const admin = <A, E extends Failure>(
+    context: { readonly request: Request; readonly set: ResponseHeaders | null },
+    use: (session: AdminSession) => Effect.Effect<A, E, Services>,
+  ): Promise<Result<A>> =>
+    authorize<A, E | Unauthorized>(
+      context,
+      "admin",
+      (who): Effect.Effect<A, E | Unauthorized, Services> =>
+        who.kind === "admin"
+          ? use(who.session)
+          : Effect.fail(new Unauthorized({ reason: "admin-only" })),
     );
 
   /** Open progress streams, by caller. */
@@ -577,5 +631,5 @@ export const makeAccess = (
           : undefined,
       );
 
-  return { run, authorize, claimStream, ended, end, guarded };
+  return { run, authorize, admin, claimStream, ended, end, guarded };
 };

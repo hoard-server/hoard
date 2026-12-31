@@ -64,7 +64,11 @@ const fresh = (limits: { loginLimiter?: LoginLimiter; setupChecks?: LoginLimiter
 describe("POST /api/setup", () => {
   test("the right key makes the first admin and signs them in", async () => {
     const { app, post, key, setup, admins } = fresh();
-    expect(await (await call(app, "/api/auth")).json()).toEqual({ adminConfigured: false });
+    expect(await (await call(app, "/api/auth")).json()).toEqual({
+      adminConfigured: false,
+      passwords: true,
+      oidc: null,
+    });
 
     const response = await post({ setupKey: key, ...ACCOUNT });
     expect(response.status).toBe(200);
@@ -77,7 +81,11 @@ describe("POST /api/setup", () => {
     const token = new Bun.CookieMap(cookie).get(SESSION_COOKIE);
     const me = await call(app, "/api/me", { cookie: `${SESSION_COOKIE}=${token}` });
     expect(await me.json()).toEqual({ kind: "admin", username: ACCOUNT.username });
-    expect(await (await call(app, "/api/auth")).json()).toEqual({ adminConfigured: true });
+    expect(await (await call(app, "/api/auth")).json()).toEqual({
+      adminConfigured: true,
+      passwords: true,
+      oidc: null,
+    });
     expect((await admins()).map((admin) => admin.username)).toEqual([ACCOUNT.username]);
     // The password works for a normal sign-in too.
     const login = await call(app, "/api/login", {
@@ -98,7 +106,11 @@ describe("POST /api/setup", () => {
     expect(JSON.stringify(await wrong.json())).not.toContain(key);
     expect(printed.join("\n")).not.toContain(key);
     expect(await admins()).toEqual([]);
-    expect(await (await call(app, "/api/auth")).json()).toEqual({ adminConfigured: false });
+    expect(await (await call(app, "/api/auth")).json()).toEqual({
+      adminConfigured: false,
+      passwords: true,
+      oidc: null,
+    });
     // The right key still works afterwards.
     expect((await post({ setupKey: key, ...ACCOUNT })).status).toBe(200);
   });
