@@ -10,6 +10,7 @@ downloads
 dist
 node_modules
 docs
+showcases
 deploy
 src/spikes
 # For development only: were the server to import one, the image would not build.

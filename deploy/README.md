@@ -246,8 +246,7 @@ checking the file's contents.
 
 Set the download speed limit in the dashboard under **Settings → Speed & queue**
 (`/settings/speed`), or from the Limit control on the floating total-speed card
-(`PATCH /api/settings` with the admin's session does the same, see the main
-README). It is per
+(`PATCH /api/settings` with the admin's session does the same). It is per
 download, not a total, and stored in the database, not in `.env`. Downloads take a
 change when they start or resume; "apply" (`POST /api/settings/apply`) restarts
 the running ones, which continue from their partial files. Its `restarted` count
