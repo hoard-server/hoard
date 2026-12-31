@@ -39,7 +39,7 @@ export const issuerOf = (typed: string): string => {
 
 /** Lets a provider on plain HTTP be used: whether to use HTTPS is the owner's choice. */
 const overHttp = (issuer: string) =>
-  issuer.startsWith("http://") ? [oidc.allowInsecureRequests] : [];
+  new URL(issuer).protocol === "http:" ? [oidc.allowInsecureRequests] : [];
 
 /** Asks the provider for its configuration. Its issuer must be the address given, or it throws. */
 const discover = (issuer: string, clientId: string): Promise<oidc.Configuration> =>

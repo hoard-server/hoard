@@ -19,7 +19,7 @@ export const OidcLink = Schema.Struct({
   issuer: Schema.String,
   /** ISO 8601. */
   linkedAt: Schema.String,
-  /** The provider is the one set now; a link to an earlier one signs nobody in. */
+  /** It was last used with the provider and client set now. Otherwise it may sign nobody in. */
   current: Schema.Boolean,
 });
 

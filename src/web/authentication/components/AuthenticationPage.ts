@@ -1,13 +1,12 @@
 /** The Authentication page: signing in with an OIDC provider, beside passwords or in their place. */
-import { Effect, Layer, Option, Redacted, Stream } from "effect";
+import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Subscription } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { OIDC_BUTTON_TEXT } from "../../../domain/Oidc.ts";
 import { Notice } from "../../../ui/Notice.ts";
-import { GetProfile } from "../../profile/queries/GetProfile.ts";
-import { aboutPassword, ProfileApi } from "../../profile/services/ProfileApi.ts";
+import { aboutPassword } from "../../profile/services/ProfileApi.ts";
 import { SettingsNotice } from "../../settings/components/model.ts";
 import { ServerAddress } from "../../setup/services/SetupApi.ts";
 import { PasswordDialog } from "../../shared/PasswordDialog.ts";
@@ -55,6 +54,10 @@ const PROMPT: Readonly<
 /** The page, without its Layers, for tests. */
 export const AuthenticationPageNoDeps = Html.component({
   name: "Authentication",
+  props: Schema.Struct({
+    /** Who is signed in: whose password is asked for. */
+    username: Schema.String,
+  }),
   model: AuthModel,
   message: AuthMessage,
   events: AuthEvents,
@@ -63,7 +66,7 @@ export const AuthenticationPageNoDeps = Html.component({
   queries: {
     settings: {
       query: GetOidcSettings,
-      args: () => ({}),
+      args: ({ props }) => ({ username: props.username }),
       onChange: (result) =>
         AsyncResult.isSuccess(result)
           ? AuthMessage.Loaded({ settings: result.value })
@@ -71,8 +74,6 @@ export const AuthenticationPageNoDeps = Html.component({
             ? AuthMessage.LostSession()
             : undefined,
     },
-    // Whose password is asked for.
-    profile: { query: GetProfile, args: () => ({}) },
   },
 }).make({
   init: () => ({
@@ -217,7 +218,6 @@ export const AuthenticationPageNoDeps = Html.component({
   view: (h, model) => {
     const settings = Option.getOrNull(AsyncResult.value(h.queries.settings));
     const problem = Option.getOrNull(AsyncResult.error(h.queries.settings));
-    const profile = Option.getOrNull(AsyncResult.value(h.queries.profile));
     return panel(
       h,
       pageHeader(h, {
@@ -258,7 +258,7 @@ export const AuthenticationPageNoDeps = Html.component({
         props: {
           ...PROMPT[model.asking ?? "save"],
           open: model.asking !== null,
-          username: profile?.username ?? "",
+          username: h.props.username,
           busy: h.isRunning(SaveOidc) || h.isRunning(SetOidcOnly),
           error: model.promptError,
         },
@@ -274,11 +274,8 @@ export const AuthenticationPageNoDeps = Html.component({
 /** The page with its Layers. The root provides the Eden client, the address and the clipboard. */
 export const AuthenticationPage = AuthenticationPageNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(
-      Layer.mergeAll(GetOidcSettings.layer, SaveOidc.layer, SetOidcOnly.layer).pipe(
-        Layer.provide(OidcApi.layer),
-      ),
-      GetProfile.layer.pipe(Layer.provide(ProfileApi.layer)),
+    Layer.mergeAll(GetOidcSettings.layer, SaveOidc.layer, SetOidcOnly.layer).pipe(
+      Layer.provide(OidcApi.layer),
     ),
   ),
 );

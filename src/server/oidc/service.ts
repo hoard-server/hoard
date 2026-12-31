@@ -12,13 +12,10 @@ import {
   OidcUnavailable,
 } from "../../domain/Oidc.ts";
 import { makeSealer } from "../sealer.ts";
-import { Admins } from "../ports/Admins.ts";
-import { Oidc, type SignInWays } from "../ports/Oidc.ts";
+import { Admins, type ProviderClient } from "../ports/Admins.ts";
+import { Oidc, type SignInWays, TICKET_LIFETIME_MS } from "../ports/Oidc.ts";
 import { OidcStore, type StoredOidc } from "../ports/OidcStore.ts";
 import * as provider from "./provider.ts";
-
-/** How long a person may take at the provider. */
-export const TICKET_LIFETIME_MS = 10 * 60 * 1000;
 
 /** What a sign-in that has begun must remember. The browser keeps it, encrypted. */
 const Ticket = Schema.fromJsonString(
@@ -36,6 +33,9 @@ const Ticket = Schema.fromJsonString(
 /** What each sealed text is bound to, so one is never taken for the other. */
 const SECRET = "client secret";
 const TICKET = "ticket";
+
+/** The part of the settings that a link is tied to. */
+const clientOf = ({ issuer, clientId }: StoredOidc): ProviderClient => ({ issuer, clientId });
 
 /** What a person is told when the provider can't be reached or is not one. */
 const UNREACHABLE =
@@ -98,22 +98,22 @@ export const oidcLayer = (secret: string): Layer.Layer<Oidc, never, OidcStore | 
 
       const ways: Effect.Effect<SignInWays> = Effect.gen(function* () {
         const stored = yield* store.get;
-        const { issuer } = stored;
+        const client = clientOf(stored);
         if (!stored.enabled || (yield* readSecret(stored)) === "lost") {
-          return { passwords: true, oidc: null, issuer };
+          return { passwords: true, oidc: null, provider: client };
         }
-        const { linked } = yield* admins.links(issuer);
+        const { linked } = yield* admins.links(client);
         return {
           passwords: !(stored.only && stored.worked && linked.length > 0),
           oidc: stored.buttonText,
-          issuer,
+          provider: client,
         };
       });
 
       const settings = (username: string): Effect.Effect<OidcSettings> =>
         Effect.gen(function* () {
           const stored = yield* store.get;
-          const { linked, unlinked } = yield* admins.links(stored.issuer);
+          const { linked, unlinked } = yield* admins.links(clientOf(stored));
           const isLinked = linked.includes(username);
           return {
             enabled: stored.enabled,
@@ -186,6 +186,7 @@ export const oidcLayer = (secret: string): Layer.Layer<Oidc, never, OidcStore | 
           const read = yield* readSecret(stored);
           // A lost one typed again is a new one.
           const kept = read === "lost" ? undefined : read.text;
+          // Trimmed on purpose: a space around a pasted secret is a slip.
           const next =
             change.clientSecret === undefined ? kept : change.clientSecret?.trim() || null;
           if (change.enabled && next === undefined) {
@@ -285,18 +286,21 @@ export const oidcLayer = (secret: string): Layer.Layer<Oidc, never, OidcStore | 
             },
           });
           if (!(yield* unchanged(stored))) return yield* failed("off");
-          const { issuer } = stored;
+          const client = clientOf(stored);
+          // "OIDC only" stays stored when its last linked admin is removed or reset, and
+          // passwords are back. The next link must not turn them off again by itself.
+          const worked = (yield* ways).passwords ? { worked: true, only: false } : { worked: true };
 
           if (ticket.linkTo !== null) {
-            const outcome = yield* admins.link(ticket.linkTo, { issuer, ...person });
+            const outcome = yield* admins.link(ticket.linkTo, { ...client, ...person });
             if (outcome === "gone") return yield* failed("expired");
             if (outcome === "taken") return yield* failed("taken");
-            yield* store.set({ worked: true });
+            yield* store.set(worked);
             return { kind: "linked" } as const;
           }
-          const session = yield* admins.loginLinked({ issuer, subject: person.subject });
+          const session = yield* admins.loginLinked({ ...client, subject: person.subject });
           if (Option.isNone(session)) return yield* failed("not-linked");
-          yield* store.set({ worked: true });
+          yield* store.set(worked);
           return { kind: "signed-in", session: session.value } as const;
         }),
       };

@@ -18,7 +18,8 @@ const linkText = ({ link, oidc, passwords }: Profile): string => {
       ? "Off on this server."
       : "Not linked. Link your account there to sign in with it.";
   }
-  if (!link.current) return `Linked as ${link.label}, at an earlier provider. Link it again.`;
+  if (!link.current)
+    return `Linked as ${link.label}, before the provider's settings changed. Link it again.`;
   const linked = `Linked as ${link.label}, ${formatDateTime(link.linkedAt)}.`;
   if (oidc === null) return `${linked} OIDC is off on this server now.`;
   return passwords ? linked : `${linked} This is how you sign in.`;

@@ -4,9 +4,15 @@ import { Elysia, t } from "elysia";
 import { CrossOrigin, PASSWORD } from "../../domain/Auth.ts";
 import { OIDC_CALLBACK, OIDC_LIMITS } from "../../domain/Oidc.ts";
 import type { PasswordConfirm } from "../auth/confirm.ts";
-import { TICKET_LIFETIME_MS } from "../oidc/service.ts";
-import { Oidc } from "../ports/Oidc.ts";
-import { type Access, fromSameOrigin, overHttps, sessionCookie } from "./access.ts";
+import { Oidc, TICKET_LIFETIME_MS } from "../ports/Oidc.ts";
+import {
+  type Access,
+  addCookie,
+  fromSameOrigin,
+  overHttps,
+  type ResponseHeaders,
+  sessionCookie,
+} from "./access.ts";
 
 /** Holds the ticket of a sign-in at the provider, in the browser that began it. */
 export const OIDC_COOKIE = "hoard_oidc";
@@ -32,16 +38,12 @@ const callbackAt = (request: Request): string =>
   `${new URL(request.headers.get("origin") ?? "").origin}${OIDC_CALLBACK}`;
 
 /** Begins a sign-in or a link: answers where to go, and gives the browser its ticket. */
-const begin = (
-  request: Request,
-  set: { headers: Record<string, string | number> },
-  linkTo: number | null,
-) =>
+const begin = (request: Request, set: ResponseHeaders, linkTo: number | null) =>
   Effect.gen(function* () {
     if (!fromSameOrigin(request)) return yield* new CrossOrigin();
     const oidc = yield* Oidc;
     const { url, ticket } = yield* oidc.start(callbackAt(request), linkTo);
-    set.headers["set-cookie"] = ticketCookie(request, ticket);
+    addCookie(set, ticketCookie(request, ticket));
     return { url };
   });
 

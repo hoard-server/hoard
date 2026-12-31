@@ -19,9 +19,14 @@ export interface AdminSession {
   readonly expiresAt: string;
 }
 
-/** Who an admin is at an OIDC provider. */
-export interface Identity {
+/** An OIDC provider, and what Hoard is known by there. */
+export interface ProviderClient {
   readonly issuer: string;
+  readonly clientId: string;
+}
+
+/** Who an admin is at an OIDC provider. */
+export interface Identity extends ProviderClient {
   /** The provider's own id of the person, which never changes. */
   readonly subject: string;
 }
@@ -36,6 +41,8 @@ export interface Account {
   readonly passwordSetAt: string;
   readonly link: {
     readonly issuer: string;
+    /** The client it was last used with. */
+    readonly clientId: string;
     readonly label: string;
     readonly linkedAt: string;
   } | null;
@@ -63,8 +70,8 @@ export class Admins extends Context.Service<
     readonly configured: Effect.Effect<boolean>;
     readonly list: Effect.Effect<ReadonlyArray<AdminInfo>>;
     /**
-     * Creates the admin, or sets a new password and ends all of its sessions
-     * in the same transaction.
+     * Creates the admin, or sets a new password, removes its link to the OIDC
+     * provider and ends all of its sessions, in one transaction.
      */
     set(username: string, password: string): Effect.Effect<"created" | "reset", InvalidPassword>;
     /**
@@ -103,8 +110,10 @@ export class Admins extends Context.Service<
       username: string,
       profile: { readonly displayName: string | null; readonly email: string | null },
     ): Effect.Effect<void>;
-    /** The admin's picture; `null` without one. */
-    avatar(username: string): Effect.Effect<Uint8Array | null>;
+    /** The admin's picture and its tag, as in {@link Account}; `null` without one. */
+    avatar(
+      username: string,
+    ): Effect.Effect<{ readonly picture: Uint8Array; readonly tag: string } | null>;
     setAvatar(username: string, picture: Uint8Array | null): Effect.Effect<void>;
     /** Fails unless this is the admin's password. */
     checkPassword(username: string, password: string): Effect.Effect<void, WrongPassword>;
@@ -126,11 +135,17 @@ export class Admins extends Context.Service<
       identity: Identity & { readonly label: string },
     ): Effect.Effect<"linked" | "taken" | "gone">;
     unlink(username: string): Effect.Effect<void>;
-    /** Starts a session for the admin linked to this identity; `None` when there is none. */
+    /**
+     * Starts a session for the admin linked to this identity; `None` when there is none.
+     * The link may be from an earlier client of the same provider: it now counts for this one.
+     */
     loginLinked(identity: Identity): Effect.Effect<Option.Option<StartedSession>>;
-    /** The admins linked to this issuer, by username, and how many are not. */
+    /**
+     * The admins whose link was last used with this very client, by username, and how many
+     * others there are. With another client the provider may know a person by another id.
+     */
     links(
-      issuer: string,
+      provider: ProviderClient,
     ): Effect.Effect<{ readonly linked: ReadonlyArray<string>; readonly unlinked: number }>;
   }
 >()("hoard/Admins") {}

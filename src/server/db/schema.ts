@@ -210,6 +210,8 @@ export const admins = sqliteTable(
     /** Who this admin is at the OIDC provider: set together, by linking. */
     oidcIssuer: text("oidc_issuer"),
     oidcSubject: text("oidc_subject"),
+    /** The client this admin last linked or signed in with: some providers give each its own subjects. */
+    oidcClientId: text("oidc_client_id"),
     /** The name or email the provider gave, for display only. */
     oidcLabel: text("oidc_label"),
     oidcLinkedAt: text("oidc_linked_at"),

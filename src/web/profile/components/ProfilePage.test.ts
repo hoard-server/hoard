@@ -13,7 +13,8 @@ import { ProfilePage } from "./ProfilePage.ts";
 
 const role = HtmlLocator.role;
 const save = role("button", { name: "Save" });
-const mount = (outcome: string | null) => HtmlPlay.make(ProfilePage, { outcome });
+const mount = (outcome: string | null) =>
+  HtmlPlay.make(ProfilePage, { username: TEST_ADMIN.username, outcome });
 
 /** Runs `program` with the page over the real app in memory, signed in; `oidc` turns a provider on. */
 const play = <E>(
@@ -49,7 +50,12 @@ const play = <E>(
           yield* Effect.promise(() =>
             server.runtime.runPromise(
               Admins.use((admins) =>
-                admins.link(1, { issuer: provider.issuer, subject: "s", label: "me@example.org" }),
+                admins.link(1, {
+                  issuer: provider.issuer,
+                  clientId: TEST_CLIENT.id,
+                  subject: "s",
+                  label: "me@example.org",
+                }),
               ),
             ),
           );

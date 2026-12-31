@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 
 import { OIDC_BUTTON_TEXT, OIDC_CALLBACK } from "../../domain/Oidc.ts";
 import { createApp } from "../app.ts";
+import { type Storage, storageContext } from "../db/index.ts";
 import { testProvider, TEST_CLIENT, type TestPerson } from "../oidc/provider.testing.ts";
-import { TICKET_LIFETIME_MS } from "../oidc/service.ts";
 import { Admins } from "../ports/Admins.ts";
+import { TICKET_LIFETIME_MS } from "../ports/Oidc.ts";
 import { OidcStore } from "../ports/OidcStore.ts";
 import {
   call,
+  memoryDatabase,
   signIn,
   TEST_ADMIN,
   TEST_KEY,
@@ -31,12 +33,12 @@ afterEach(async () => {
 });
 
 /** The app with a provider beside it, and the owner signed in. */
-const world = async () => {
+const world = async (storage?: Layer.Layer<Storage>) => {
   const warned = spyOn(console, "warn").mockImplementation(() => {});
   cleanups.push(() => warned.mockRestore());
   const provider = await testProvider();
   cleanups.push(provider.stop);
-  const runtime = testRuntime();
+  const runtime = testRuntime(storage);
   cleanups.push(() => runtime.dispose());
   const app = createApp(runtime);
   const cookie = await signIn(app);
@@ -173,6 +175,13 @@ describe("the settings", () => {
     expect(await slashed.json()).toMatchObject({ issuer: provider.issuer });
   });
 
+  test("take an http address in capitals", async () => {
+    const { save, provider } = await world();
+    const saved = await save({ issuer: provider.issuer.replace("http://", "HTTP://") });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ enabled: true, issuer: provider.issuer });
+  });
+
   test("refuse a provider that does not answer, and texts that are no address", async () => {
     const { save, provider, ways } = await world();
     provider.state.down = true;
@@ -306,6 +315,28 @@ describe("linking and signing in", () => {
     expect((await back(provider.approve(url, OWNER), ticket)).to).toBe("/profile?oidc=expired");
   });
 
+  test("a password reset from the command line takes the link away", async () => {
+    const { save, link, enter, send, runtime } = await world();
+    await save();
+    await link();
+    await send("PUT", "/api/settings/oidc/only", only(true));
+    await runtime.runPromise(
+      Admins.use((admins) => admins.set(TEST_ADMIN.username, "after a leak")).pipe(Effect.orDie),
+    );
+    expect(await enter()).toMatchObject({ to: "/sign-in?problem=not-linked", session: null });
+  });
+
+  test("a session renewed on the way keeps its cookie beside the ticket", async () => {
+    const database = memoryDatabase();
+    const { save, send } = await world(Layer.succeedContext(storageContext(database)));
+    await save();
+    database.run("UPDATE sessions SET expires_at = ?", [
+      new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString(),
+    ]);
+    const cookies = (await send("POST", "/api/profile/oidc", { password })).headers.getSetCookie();
+    expect(cookies.map((one) => one.split("=")[0]).sort()).toEqual([OIDC_COOKIE, SESSION_COOKIE]);
+  });
+
   test("is refused while off, also for one that had begun", async () => {
     const { save, begin, back, provider } = await world();
     await expect(begin("/api/oidc/sign-in", undefined, "")).rejects.toThrow("409");
@@ -334,6 +365,46 @@ describe("OIDC only", () => {
     const on = await send("PUT", "/api/settings/oidc/only", only(true));
     expect(on.status).toBe(200);
     expect(await on.json()).toMatchObject({ only: true, linked: true, othersUnlinked: 0 });
+  });
+
+  test("needs that link to have been used with the client as it is now", async () => {
+    const { save, send, link, enter, provider, runtime, cookie } = await world();
+    await save();
+    await link();
+    // Linked with a client that was replaced: another admin's link made the new one work.
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const admins = yield* Admins;
+        const { sessionId } = yield* admins.check(cookie.split("=")[1] ?? "");
+        yield* admins.link(sessionId, {
+          issuer: provider.issuer,
+          clientId: "an earlier client",
+          subject: OWNER.sub,
+          label: "",
+        });
+      }).pipe(Effect.orDie),
+    );
+    expect((await send("PUT", "/api/settings/oidc/only", only(true))).status).toBe(422);
+    expect(await (await send("GET", "/api/profile")).json()).toMatchObject({
+      link: { current: false },
+    });
+    // A sign-in proves that the provider knows them by the same id still.
+    expect((await enter()).session).not.toBeNull();
+    expect((await send("PUT", "/api/settings/oidc/only", only(true))).status).toBe(200);
+  });
+
+  test("does not come back by itself with a link, once its last linked admin is gone", async () => {
+    const { save, link, addSecond, send, ways, runtime } = await world();
+    await save();
+    await link();
+    const second = await addSecond();
+    await send("PUT", "/api/settings/oidc/only", only(true));
+    await runtime.runPromise(
+      Admins.use((admins) => admins.remove(TEST_ADMIN.username)).pipe(Effect.orDie),
+    );
+    expect(await ways()).toMatchObject({ passwords: true });
+    expect((await link(OWNER, second, SECOND.password)).to).toBe("/profile?oidc=linked");
+    expect(await ways()).toMatchObject({ passwords: true });
   });
 
   test("refuses passwords, keeps the sessions there are, and leaves the API keys alone", async () => {

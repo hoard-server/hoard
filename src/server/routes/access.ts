@@ -391,8 +391,14 @@ export type Need = "caller" | "admin";
 
 /** The part of Elysia's `set` the routes write to. */
 export interface ResponseHeaders {
-  headers: Record<string, string | number>;
+  headers: Record<string, string | number> & { "set-cookie"?: string | string[] };
 }
+
+/** Sends a cookie beside those already to be sent, such as that of a renewed session. */
+export const addCookie = ({ headers }: ResponseHeaders, cookie: string): void => {
+  const before = headers["set-cookie"];
+  headers["set-cookie"] = before === undefined ? cookie : [before, cookie].flat();
+};
 
 /** The outcome of a route's effect. */
 export type Result<A> =

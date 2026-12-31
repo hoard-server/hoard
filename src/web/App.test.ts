@@ -282,7 +282,12 @@ describe("App: signing in with OIDC", () => {
               }),
             );
             if (!only) return;
-            const link = { issuer: provider.issuer, subject: "s", label: "me" };
+            const link = {
+              issuer: provider.issuer,
+              clientId: TEST_CLIENT.id,
+              subject: "s",
+              label: "me",
+            };
             yield* Admins.use((admins) => admins.link(1, link));
             yield* OidcStore.use((oidc) => oidc.set({ worked: true, only: true }));
           }).pipe(Effect.orDie),
@@ -342,6 +347,32 @@ describe("App: the account menu", () => {
         yield* page.type(role("textbox", { name: "Display name" }), "Taro");
         yield* page.click(role("button", { name: "Save" }));
         yield* eventually(page.expect(role("button", { name: "Taro" })).toExist());
+      }),
+    ));
+
+  test("another admin who signs in next in the same tab sees their own", () =>
+    play({ signedIn: true, url: "/profile" }, (server) =>
+      Effect.gen(function* () {
+        const second = { username: "second", password: "another long password" };
+        yield* Effect.promise(() =>
+          server.runtime.runPromise(
+            Admins.use((admins) =>
+              admins
+                .setProfile(TEST_ADMIN.username, { displayName: "Taro", email: null })
+                .pipe(Effect.andThen(admins.set(second.username, second.password))),
+            ),
+          ),
+        );
+        const page = yield* mount;
+        const name = role("textbox", { name: "Display name" });
+        yield* eventually(page.expect(name).toHaveValue("Taro"));
+        yield* page.click(role("button", { name: "Taro" }));
+        yield* page.click(role("button", { name: "Sign out" }));
+        yield* eventually(page.expect(password).toExist());
+        yield* signInWith(page, second.username, second.password);
+        yield* eventually(page.click(role("button", { name: second.username })));
+        yield* page.click(role("button", { name: "Profile" }));
+        yield* eventually(page.expect(name).toHaveValue(""));
       }),
     ));
 });

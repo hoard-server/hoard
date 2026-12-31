@@ -9,15 +9,18 @@ import type {
   OidcSettings,
   OidcUnavailable,
 } from "../../domain/Oidc.ts";
-import type { StartedSession } from "./Admins.ts";
+import type { ProviderClient, StartedSession } from "./Admins.ts";
+
+/** How long a person may take at the provider. */
+export const TICKET_LIFETIME_MS = 10 * 60 * 1000;
 
 /** How people can sign in now. */
 export interface SignInWays {
   readonly passwords: boolean;
   /** The text of the OIDC button; `null` while OIDC is off or can't work. */
   readonly oidc: string | null;
-  /** The provider set, for telling a link to it from one to an earlier provider. */
-  readonly issuer: string;
+  /** The provider and client set, for telling a link to them from an earlier one. */
+  readonly provider: ProviderClient;
 }
 
 /** A sign-in at the provider that has begun. */

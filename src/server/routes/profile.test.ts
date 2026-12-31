@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { Layer } from "effect";
+
 import { PROFILE } from "../../domain/Profile.ts";
 import { createApp } from "../app.ts";
-import { call, signIn, TEST_ADMIN, TEST_ORIGIN, testRuntime } from "../testing.ts";
+import { type Storage, storageContext } from "../db/index.ts";
+import { call, memoryDatabase, signIn, TEST_ADMIN, TEST_ORIGIN, testRuntime } from "../testing.ts";
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-const world = async () => {
-  const runtime = testRuntime();
+const world = async (storage?: Layer.Layer<Storage>) => {
+  const runtime = testRuntime(storage);
   cleanups.push(() => runtime.dispose());
   const app = createApp(runtime);
   const cookie = await signIn(app);
@@ -96,12 +99,36 @@ describe("the picture", () => {
     const answered = await send("GET", "/avatar");
     expect(answered.headers.get("content-type")).toBe("image/png");
     expect(answered.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(answered.headers.get("cache-control")).toContain("private");
     expect(Buffer.from(await answered.arrayBuffer())).toEqual(PNG);
     const second = (await (await send("PUT", "/avatar", put(WEBP))).json()) as { avatar: string };
     expect(second.avatar).not.toBe(first.avatar);
     expect((await send("GET", "/avatar")).headers.get("content-type")).toBe("image/webp");
     expect(await (await send("DELETE", "/avatar")).json()).toMatchObject({ avatar: null });
+  });
+
+  test("is kept by the browser only under the address of that very picture", async () => {
+    const { send } = await world();
+    const { avatar } = (await (await send("PUT", "/avatar", put(PNG))).json()) as {
+      avatar: string;
+    };
+    const caching = async (query: string) =>
+      (await send("GET", `/avatar${query}`)).headers.get("cache-control");
+    expect(await caching(`?v=${avatar}`)).toBe("private, max-age=31536000, immutable");
+    await send("PUT", "/avatar", put(WEBP));
+    expect(await caching(`?v=${avatar}`)).toBe("no-store");
+    expect(await caching("")).toBe("no-store");
+  });
+
+  test("brings the cookie of a session it renewed", async () => {
+    const database = memoryDatabase();
+    const { send } = await world(Layer.succeedContext(storageContext(database)));
+    await send("PUT", "/avatar", put(PNG));
+    database.run("UPDATE sessions SET expires_at = ?", [
+      new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString(),
+    ]);
+    const answered = await send("GET", "/avatar");
+    expect(answered.headers.get("set-cookie")).toContain("hoard_session=");
+    expect(answered.headers.get("content-type")).toBe("image/png");
   });
 
   test("is not a page, an SVG, or too large", async () => {

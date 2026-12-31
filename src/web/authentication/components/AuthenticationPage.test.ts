@@ -18,7 +18,7 @@ const clientId = role("textbox", { name: "Client ID" });
 const clientSecret = HtmlLocator.label("Client secret");
 const password = HtmlLocator.label("Your password");
 const dialog = role("dialog");
-const mount = HtmlPlay.make(AuthenticationPage, {});
+const mount = HtmlPlay.make(AuthenticationPage, { username: TEST_ADMIN.username });
 
 type Page = Effect.Success<typeof mount>;
 
@@ -122,7 +122,12 @@ test("offers OIDC only once the admin is linked, and turns it on and off", () =>
         server.runtime.runPromise(
           Effect.gen(function* () {
             const admins = yield* Admins;
-            yield* admins.link(1, { issuer: provider.issuer, subject: "s", label: "me" });
+            yield* admins.link(1, {
+              issuer: provider.issuer,
+              clientId: TEST_CLIENT.id,
+              subject: "s",
+              label: "me",
+            });
             yield* admins.set("second", "another long password");
             yield* OidcStore.use((oidc) => oidc.set({ worked: true }));
           }).pipe(Effect.orDie),

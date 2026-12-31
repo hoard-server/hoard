@@ -211,7 +211,11 @@ export const ShellNoDeps = Html.component({
     keys: { query: ListKeys, args: () => ({}), onChange: lostSession },
     categories: { query: ListCategories, args: () => ({}), onChange: lostSession },
     settings: { query: GetSettings, args: () => ({}), onChange: lostSession },
-    profile: { query: GetProfile, args: () => ({}), onChange: lostSession },
+    profile: {
+      query: GetProfile,
+      args: ({ props }) => ({ username: props.username }),
+      onChange: lostSession,
+    },
   },
   // History brings nothing back: the theme, the sidebar and the speed card follow the choices
   // stored in this browser, which may have changed since the entry was left.
@@ -454,11 +458,15 @@ export const ShellNoDeps = Html.component({
                 }),
               Keys: () => Keys(h, { key: "keys", onEmit: pageEvents }),
               Authentication: () =>
-                AuthenticationPage(h, { key: "authentication", onEmit: pageEvents }),
+                AuthenticationPage(h, {
+                  key: "authentication",
+                  props: { username: h.props.username },
+                  onEmit: pageEvents,
+                }),
               Profile: ({ search: { oidc } }) =>
                 ProfilePage(h, {
                   key: "profile",
-                  props: { outcome: oidc ?? null },
+                  props: { username: h.props.username, outcome: oidc ?? null },
                   onEmit: pageEvents,
                 }),
               Settings: () => SettingsPage(h, { key: "settings", onEmit: settingsEvents }),

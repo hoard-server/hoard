@@ -57,6 +57,8 @@ const formOf = ({ displayName, email }: Profile) =>
 export const ProfilePageNoDeps = Html.component({
   name: "Profile",
   props: Schema.Struct({
+    /** Who is signed in. */
+    username: Schema.String,
     /** What a link that was begun came to: `linked`, or a problem; `null` otherwise. */
     outcome: Schema.NullOr(Schema.String),
   }),
@@ -67,7 +69,7 @@ export const ProfilePageNoDeps = Html.component({
   queries: {
     profile: {
       query: GetProfile,
-      args: () => ({}),
+      args: ({ props }) => ({ username: props.username }),
       onChange: (result) =>
         AsyncResult.isSuccess(result)
           ? ProfileMessage.Loaded({ profile: result.value })

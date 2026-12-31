@@ -38,6 +38,15 @@ const nowMillis = Effect.map(DateTime.now, DateTime.toEpochMillis);
 /** ISO 8601, as every timestamp is stored. */
 const iso = (millis: number): string => new Date(millis).toISOString();
 
+/** An admin who is nobody at the OIDC provider. */
+const NO_LINK = {
+  oidcIssuer: null,
+  oidcSubject: null,
+  oidcClientId: null,
+  oidcLabel: null,
+  oidcLinkedAt: null,
+} as const;
+
 /** {@link Admins} on SQLite. */
 export const makeAdmins = (db: BunSQLiteDatabase): Admins["Service"] => {
   /** A session by token hash, with its admin's name; a removed admin's sessions match nothing. */
@@ -100,11 +109,12 @@ export const makeAdmins = (db: BunSQLiteDatabase): Admins["Service"] => {
               .run();
             return "created" as const;
           }
+          // A reset is also the way back in after a leaked password, which was enough to link
+          // an identity: that must not go on signing in.
           tx.update(admins)
-            .set({ passwordHash, updatedAt: at })
+            .set({ passwordHash, updatedAt: at, ...NO_LINK })
             .where(eq(admins.id, existing.id))
             .run();
-          // A reset is also the way back in after a leaked password.
           tx.delete(sessions).where(eq(sessions.adminId, existing.id)).run();
           return "reset" as const;
         },
@@ -224,6 +234,7 @@ export const makeAdmins = (db: BunSQLiteDatabase): Admins["Service"] => {
               ? null
               : {
                   issuer: row.oidcIssuer,
+                  clientId: row.oidcClientId ?? "",
                   label: row.oidcLabel ?? "",
                   linkedAt: row.oidcLinkedAt,
                 },
@@ -235,7 +246,11 @@ export const makeAdmins = (db: BunSQLiteDatabase): Admins["Service"] => {
         db.update(admins).set({ displayName, email }).where(eq(admins.username, username)).run();
       }),
 
-    avatar: (username) => Effect.sync(() => accountRow(username)?.avatar ?? null),
+    avatar: (username) =>
+      Effect.sync(() => {
+        const row = accountRow(username);
+        return row?.avatar && row.avatarTag ? { picture: row.avatar, tag: row.avatarTag } : null;
+      }),
 
     setAvatar: (username, picture) =>
       Effect.sync(() => {
@@ -288,7 +303,7 @@ export const makeAdmins = (db: BunSQLiteDatabase): Admins["Service"] => {
       return ended.map(({ id }) => id);
     }),
 
-    link: (sessionId, { issuer, subject, label }) =>
+    link: (sessionId, { issuer, clientId, subject, label }) =>
       Effect.map(nowMillis, (now) =>
         db.transaction(
           (tx) => {
@@ -304,6 +319,7 @@ export const makeAdmins = (db: BunSQLiteDatabase): Admins["Service"] => {
               .set({
                 oidcIssuer: issuer,
                 oidcSubject: subject,
+                oidcClientId: clientId,
                 oidcLabel: label,
                 oidcLinkedAt: iso(now),
               })
@@ -317,13 +333,10 @@ export const makeAdmins = (db: BunSQLiteDatabase): Admins["Service"] => {
 
     unlink: (username) =>
       Effect.sync(() => {
-        db.update(admins)
-          .set({ oidcIssuer: null, oidcSubject: null, oidcLabel: null, oidcLinkedAt: null })
-          .where(eq(admins.username, username))
-          .run();
+        db.update(admins).set(NO_LINK).where(eq(admins.username, username)).run();
       }),
 
-    loginLinked: ({ issuer, subject }) =>
+    loginLinked: ({ issuer, clientId, subject }) =>
       Effect.map(nowMillis, (now) =>
         Option.fromUndefinedOr(
           db.transaction(
@@ -333,20 +346,31 @@ export const makeAdmins = (db: BunSQLiteDatabase): Admins["Service"] => {
                 .from(admins)
                 .where(and(eq(admins.oidcIssuer, issuer), eq(admins.oidcSubject, subject)))
                 .get();
-              return admin && startSession(tx, admin.id, admin.username, now);
+              if (!admin) return undefined;
+              tx.update(admins)
+                .set({ oidcClientId: clientId })
+                .where(eq(admins.id, admin.id))
+                .run();
+              return startSession(tx, admin.id, admin.username, now);
             },
             { behavior: "immediate" },
           ),
         ),
       ),
 
-    links: (issuer) =>
+    links: ({ issuer, clientId }) =>
       Effect.sync(() => {
         const all = db
-          .select({ username: admins.username, issuer: admins.oidcIssuer })
+          .select({
+            username: admins.username,
+            issuer: admins.oidcIssuer,
+            clientId: admins.oidcClientId,
+          })
           .from(admins)
           .all();
-        const linked = all.filter((one) => one.issuer === issuer).map((one) => one.username);
+        const linked = all
+          .filter((one) => one.issuer === issuer && one.clientId === clientId)
+          .map((one) => one.username);
         return { linked, unlinked: all.length - linked.length };
       }),
   };

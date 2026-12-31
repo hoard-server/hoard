@@ -189,7 +189,8 @@ volumes. A server that already has an admin never shows the setup page.
 
 ## Forgot your password
 
-On the server, set a new one; it also ends that admin's sessions:
+On the server, set a new one. It also ends that admin's sessions and removes their
+link to an OIDC provider, so nobody who knew the old password stays in:
 
 ```sh
 docker compose exec hoard hoard admin set owner
@@ -202,8 +203,9 @@ command makes an admin on a server set up without the browser page.
 `hoard admin list` and `hoard admin remove <username>` manage admins; the last
 one cannot be removed.
 
-The same can be done in the dashboard while you are signed in: open your profile
-from the account menu and choose Change password. It ends your other sessions.
+If you still know the password, you can change it in the dashboard instead: open your
+profile from the account menu and choose Change password. It asks for the current
+password, ends your other sessions and keeps the OIDC link.
 
 ## Login with OIDC
 

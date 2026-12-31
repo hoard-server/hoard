@@ -42,11 +42,16 @@ const pictureType = (bytes: Uint8Array): string | null => {
 /** The whole profile of an admin. */
 const profileOf = (username: string) =>
   Effect.gen(function* () {
-    const account = yield* Admins.use((admins) => admins.account(username));
-    const ways = yield* Oidc.use((oidc) => oidc.ways);
+    const { link, ...account } = yield* Admins.use((admins) => admins.account(username));
+    const { provider, ...ways } = yield* Oidc.use((oidc) => oidc.ways);
     return {
       ...account,
-      link: account.link && { ...account.link, current: account.link.issuer === ways.issuer },
+      link: link && {
+        issuer: link.issuer,
+        label: link.label,
+        linkedAt: link.linkedAt,
+        current: link.issuer === provider.issuer && link.clientId === provider.clientId,
+      },
       oidc: ways.oidc,
       passwords: ways.passwords,
     } satisfies Profile;
@@ -106,13 +111,13 @@ export const profileRoutes = (access: Access, confirm: PasswordConfirm) =>
       },
       { body: passwordBody },
     )
-    .get("/profile/avatar", async ({ request, status }) => {
-      const result = await access.admin({ request, set: null }, ({ username }) =>
+    .get("/profile/avatar", async ({ request, set, status }) => {
+      const result = await access.admin({ request, set }, ({ username }) =>
         Effect.gen(function* () {
-          const picture = yield* Admins.use((admins) => admins.avatar(username));
-          const type = picture && pictureType(picture);
-          if (!picture || !type) return yield* new NoAvatar();
-          return { picture: new Uint8Array(picture), type };
+          const avatar = yield* Admins.use((admins) => admins.avatar(username));
+          const type = avatar && pictureType(avatar.picture);
+          if (!avatar || !type) return yield* new NoAvatar();
+          return { picture: new Uint8Array(avatar.picture), tag: avatar.tag, type };
         }),
       );
       if (!result.ok) return status(result.code, result.body);
@@ -120,8 +125,12 @@ export const profileRoutes = (access: Access, confirm: PasswordConfirm) =>
         headers: {
           "content-type": result.value.type,
           "x-content-type-options": "nosniff",
-          // Its address changes with it; `private`, as it is one person's.
-          "cache-control": "private, max-age=31536000, immutable",
+          // An address with the picture's tag always means that picture; `private`, as it is
+          // one person's. A tag of an earlier picture must not keep this one.
+          "cache-control":
+            new URL(request.url).searchParams.get("v") === result.value.tag
+              ? "private, max-age=31536000, immutable"
+              : "no-store",
         },
       });
     })
