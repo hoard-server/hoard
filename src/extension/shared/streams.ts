@@ -300,15 +300,16 @@ export const offer = (found: ReadonlyArray<FoundStream>): Offered => {
 };
 
 /**
- * The number on the toolbar icon; empty for none.
+ * The number on the toolbar icon, as many as the popup lists unfolded; empty for none.
  *
  * @param videoPage - The page is a video of its own (`isVideoPage`): that one
  *   counts, and what its player loads is the same video again.
  */
 export const badgeText = (found: ReadonlyArray<FoundStream>, videoPage = false): string => {
   if (videoPage) return "1";
-  const { length } = offer(found).streams;
-  return length === 0 ? "" : String(length);
+  const { streams, subtitles } = offer(found);
+  const count = streams.length + subtitles.length;
+  return count === 0 ? "" : String(count);
 };
 
 /** An address's last part, decoded, to tell it from the others. */
