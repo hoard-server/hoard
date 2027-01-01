@@ -445,8 +445,10 @@ const form = (
   const files = resolved.engine === "aria2" || media.kind === "video" ? props.subtitleFiles : [];
   const chosenFiles = files.filter((file) => isTicked(file, model.toggledFiles));
   const fileName = model.fileName ?? suggestedNameOf(resolved);
+  const clues = { resolved, media, fileName };
   // A subtitle goes where its video would, so a player finds it there.
-  const clues = { resolved, media, fileName: props.isSubtitle ? "video.mp4" : fileName };
+  const usual = props.isSubtitle ? "video" : null;
+  const choice = { category: model.category ?? usual };
   return h.form
     .class("mt-4 flex flex-1 flex-col gap-4")
     .on(
@@ -458,11 +460,7 @@ const form = (
           chosenFiles.length > 0
             ? pairedName(fileName.trim() === "" ? suggestedNameOf(resolved) : fileName)
             : fileName,
-        // Without the list nothing could be chosen, and the server would not know a subtitle's.
-        category:
-          categories === null && props.isSubtitle
-            ? "video"
-            : sentCategory(model, categories, clues),
+        category: sentCategory(choice, categories, clues) ?? usual,
         media: resolved.engine === "ytdlp" ? media : null,
         subtitleFiles: chosenFiles,
       }),
@@ -490,7 +488,7 @@ const form = (
               ? null
               : {
                   categories,
-                  chosen: categoryOf(model, categories, clues),
+                  chosen: categoryOf(choice, categories, clues),
                   onChoose: (category) => ConfirmPageMessage.ChoseCategory({ category }),
                 },
           freeBytes,

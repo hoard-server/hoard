@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
+import { BUILT_IN_CATEGORIES } from "../../../domain/Category.ts";
 import type { Job } from "../../../domain/Job.ts";
 import { LookupBusy, LookupFailed } from "../../../domain/Resolve.ts";
 import { fakeLookup, TEST_FILE, TEST_PAGE } from "../../../server/jobs/testKit.testing.ts";
@@ -811,7 +812,13 @@ describe("A download taken over from Chrome", () => {
       }),
     ));
 
-  test("a subtitle goes with the videos, also before the categories are known", () =>
+  test.each([
+    ["before the categories are known", null],
+    [
+      "whatever endings Video has",
+      BUILT_IN_CATEGORIES.map((one) => (one.id === "video" ? { ...one, extensions: [] } : one)),
+    ],
+  ])("a subtitle goes with the videos, %s", (_, categories) =>
     play({}, () =>
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
@@ -830,7 +837,8 @@ describe("A download taken over from Chrome", () => {
           configured: true,
           cookieAccess: true,
         });
-        s.keepPending("categories");
+        if (categories === null) s.keepPending("categories");
+        else s.loaded("categories", categories);
         s.keepPending("disk");
         s.loaded("same", null);
         s.click(download);
@@ -847,7 +855,8 @@ describe("A download taken over from Chrome", () => {
         s.resolve(AddPage, ConfirmPageMessage.SucceededAddPage({ jobId: "new", notice: null }));
         s.emitted(ConfirmPageEvents.Added({ jobId: "new", notice: null }));
       }),
-    ));
+    ),
+  );
 
   test("a link taken as a file stays one, and is not looked up any more", () => {
     let asked = 0;
