@@ -322,6 +322,8 @@ const Props = Schema.Struct({
   canBeFile: Schema.Boolean,
   /** A torrent file the server has downloaded is opened. */
   opens: Schema.Boolean,
+  /** A subtitle file by itself, saved as it is: nothing is looked up. */
+  isSubtitle: Schema.Boolean,
   /** What a video file's name ends in, when nothing else says. */
   ending: Schema.String,
   /** The name in the address, for a link that cannot be looked up; a stream's page's title. */
@@ -435,13 +437,16 @@ const form = (
   before: boolean,
 ) => {
   const resolved =
-    props.kind === "stream" ? namedAfterPage(found, props.suggestedName, props.ending) : found;
+    props.kind === "stream" && !props.isSubtitle
+      ? namedAfterPage(found, props.suggestedName, props.ending)
+      : found;
   const media = mediaOf(model, resolved, props.url);
   // Only sound taken out of a video has no use for them.
   const files = resolved.engine === "aria2" || media.kind === "video" ? props.subtitleFiles : [];
   const chosenFiles = files.filter((file) => isTicked(file, model.toggledFiles));
   const fileName = model.fileName ?? suggestedNameOf(resolved);
-  const clues = { resolved, media, fileName };
+  // A subtitle goes where its video would, so a player finds it there.
+  const clues = { resolved, media, fileName: props.isSubtitle ? "video.mp4" : fileName };
   return h.form
     .class("mt-4 flex flex-1 flex-col gap-4")
     .on(
@@ -613,7 +618,7 @@ export const ConfirmPageNoDeps = Html.component({
       query: LookupPage,
       // A link taken as a file needs no answer: one waiting in line stops asking.
       args: ({ props, model }) =>
-        model.asFile || model.tookAll ? undefined : { id: props.pendingId },
+        props.isSubtitle || model.asFile || model.tookAll ? undefined : { id: props.pendingId },
       // Only what a link to a torrent file holds tells that it is under way.
       onChange: (result) =>
         AsyncResult.isSuccess(result) && result.value._tag === "Running"
@@ -853,14 +858,14 @@ export const ConfirmPageNoDeps = Html.component({
             "Set the server address and API key in the settings first.",
           ),
       before === null ? null : sameNotice(h, before),
-      model.asFile
+      props.isSubtitle || model.asFile
         ? form(
             h,
             model,
             props,
             // A video needs a name with an ending: its page's title follows, and its subtitles.
             unknownFile(
-              props.kind === "stream"
+              props.kind === "stream" && !props.isSubtitle
                 ? suggestFileName(props.url) || `video.${props.ending}`
                 : props.suggestedName,
             ),

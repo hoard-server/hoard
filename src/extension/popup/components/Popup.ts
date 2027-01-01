@@ -19,7 +19,7 @@ import {
   GetDashboard,
 } from "../../shared/connection.ts";
 import { brandMark, dashboardButton, type DashboardButton } from "../../shared/parts.ts";
-import { type FoundStream, offer, shortName } from "../../shared/streams.ts";
+import { type FoundStream, offer, shortName, subtitleLabel } from "../../shared/streams.ts";
 import { GetStreams } from "../queries/GetStreams.ts";
 import { GetVideoPage, type VideoPage } from "../queries/GetVideoPage.ts";
 
@@ -199,15 +199,20 @@ const row = (
       }),
     );
 
+/** What an address found on the page is, in a few letters. */
+const tagOf = ({ kind, ending = "video", format = "vtt" }: FoundStream): string =>
+  (kind === "video" ? ending : kind === "subtitle" ? format : kind).toUpperCase();
+
 /** One address found on the page. */
 const streamRow = (h: H, stream: FoundStream, off: boolean) =>
   row(h, {
     key: stream.url,
-    tag:
-      stream.kind === "video"
-        ? (stream.ending ?? "video").toUpperCase()
-        : stream.kind.toUpperCase(),
-    name: shortName(stream.url),
+    tag: tagOf(stream),
+    // A subtitle's path may not say its language.
+    name:
+      stream.kind === "subtitle"
+        ? `${subtitleLabel(stream.url)}.${stream.format ?? "vtt"}`
+        : shortName(stream.url),
     from: [
       new URL(stream.url).host,
       // Tells a film from an advertisement.
@@ -225,7 +230,8 @@ const streamRow = (h: H, stream: FoundStream, off: boolean) =>
 /**
  * What the page has to download. A page that is a video of its own comes
  * first, and what its player loaded is folded away: that is the same video.
- * So are the qualities a stream's player loads after its main address.
+ * So are the qualities a stream's player loads after its main address. Each
+ * subtitle is a download of its own, to take with or without its video.
  */
 const foundCard = (
   h: H,
@@ -240,7 +246,16 @@ const foundCard = (
   const { subtitles } = offered;
   const list = (rows: ReadonlyArray<ReturnType<typeof row>>) =>
     h.ul.class("divide-y divide-slate-200 dark:divide-slate-800").children(rows);
-  const none = page === null && streams.length === 0;
+  const folded = (title: string, some: ReadonlyArray<FoundStream>) =>
+    some.length === 0
+      ? null
+      : h.details
+          .class("my-1 text-[0.8125rem]")
+          .children(
+            h.summary.class(`cursor-pointer ${SOFT}`).children(`${title} (${some.length})`),
+            list(some.map((stream) => streamRow(h, stream, off))),
+          );
+  const none = page === null && streams.length === 0 && subtitles.length === 0;
   return h.section
     .class(
       "border-t border-slate-300 bg-white py-1.5 pr-1.5 pl-3 dark:border-slate-700 dark:bg-slate-900",
@@ -282,26 +297,13 @@ const foundCard = (
                       onClick: PopupMessage.ClickedSendPage({ shown: page.url }),
                     }),
                   ]),
-              ...streams.map((stream) => streamRow(h, stream, off)),
+              ...[...streams, ...(page === null ? subtitles : [])].map((stream) =>
+                streamRow(h, stream, off),
+              ),
             ]),
-            others.length === 0
-              ? null
-              : h.details
-                  .class("my-1 text-[0.8125rem]")
-                  .children(
-                    h.summary
-                      .class(`cursor-pointer ${SOFT}`)
-                      .children(`Other addresses (${others.length})`),
-                    list(others.map((stream) => streamRow(h, stream, off))),
-                  ),
+            page === null ? null : folded("Subtitles", subtitles),
+            folded("Other addresses", others),
           ),
-      streams.length === 0 || subtitles.length === 0
-        ? null
-        : h.p
-            .class(`py-1 text-xs ${SOFT}`)
-            .children(
-              `${subtitles.length} subtitle ${subtitles.length === 1 ? "file" : "files"} found: pick them in the next step.`,
-            ),
     );
 };
 

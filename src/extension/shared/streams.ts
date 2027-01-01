@@ -379,3 +379,7 @@ export const subtitleFileName = (videoName: string, { url, format }: SubtitleFil
     .filter(Boolean)
     .join(".");
 };
+
+/** The name of a subtitle file taken by itself: as beside its page's video, or its own without a title. */
+export const aloneName = (title: string, file: SubtitleFile): string =>
+  title === "" ? `${subtitleLabel(file.url)}.${file.format}` : subtitleFileName(title, file);

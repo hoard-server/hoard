@@ -66,6 +66,11 @@ test("subtitles that another frame loaded are marked, and each goes with what it
   // Only a whole file can be saved without being looked up.
   expect(pending.file).toBeUndefined();
   expect((await streamHandoff(tab, { ...stream, kind: "video" }, [])).file).toBe(true);
+  const alone = await streamHandoff(tab, { ...subtitle("en", 5), format: "srt", sent }, [
+    stream,
+    subtitle("de", 5),
+  ]);
+  expect(alone).toMatchObject({ subtitle: "srt", subtitles: [], sent, title: "A film" });
   expect(pending.subtitles?.map(({ url, elsewhere = false }) => [url, elsewhere])).toEqual([
     ["https://cdn.example/both.vtt", false],
     ["https://cdn.example/trailer.vtt", true],

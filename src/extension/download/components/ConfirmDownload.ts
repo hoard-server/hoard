@@ -7,7 +7,7 @@ import { Notice } from "../../../ui/Notice.ts";
 import { HINT } from "../../../ui/tokens.ts";
 import { OpenDashboard } from "../../shared/commands.ts";
 import { loading, windowHeader } from "../../shared/parts.ts";
-import { shortName } from "../../shared/streams.ts";
+import { aloneName, shortName } from "../../shared/streams.ts";
 import { isMagnet, magnetName } from "../../../domain/Torrent.ts";
 import { isSendable, pageTitle } from "../../shared/url.ts";
 import { GetHandoff } from "../queries/GetHandoff.ts";
@@ -82,10 +82,14 @@ export const ConfirmDownloadNoDeps = Html.component({
                 pending.opens === undefined &&
                 ((pending.kind ?? "link") === "link" || pending.file === true),
               opens: pending.opens !== undefined,
+              isSubtitle: pending.subtitle !== undefined,
               ending: pending.ending ?? "mp4",
               caught: pending.caught === true,
               subtitleFiles: pending.subtitles ?? [],
-              suggestedName,
+              suggestedName:
+                pending.subtitle === undefined
+                  ? suggestedName
+                  : aloneName(suggestedName, { url: pending.url, format: pending.subtitle }),
               title: isMagnet(pending.url)
                 ? (magnetName(pending.url) ?? "")
                 : pending.title === undefined || pending.title === ""

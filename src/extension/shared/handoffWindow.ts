@@ -103,7 +103,7 @@ export const streamsOf = async (tabId: number): Promise<ReadonlyArray<NotedStrea
 };
 
 /**
- * A stream and the subtitles to offer beside it, each with the cookie
+ * A stream and the subtitles to offer beside it (none beside a subtitle that is taken by itself), each with the cookie
  * partition of the document that loaded it, and none once that is gone.
  */
 export const streamHandoff = async (
@@ -119,7 +119,7 @@ export const streamHandoff = async (
     storeOf(tab.id),
     partition(stream),
     Promise.all(
-      offer(nearest).subtitles.map(async (one) => ({
+      (stream.kind === "subtitle" ? [] : offer(nearest).subtitles).map(async (one) => ({
         url: one.url,
         format: one.format ?? "vtt",
         frameUrl: one.origin,
@@ -138,6 +138,7 @@ export const streamHandoff = async (
     partitionKey,
     title: tab.title ?? "",
     ...(stream.kind === "video" ? { file: true } : {}),
+    ...(stream.kind === "subtitle" ? { subtitle: stream.format ?? "vtt" } : {}),
     ...(stream.ending === undefined ? {} : { ending: stream.ending }),
     ...(stream.sent === undefined ? {} : { sent: stream.sent }),
     subtitles,

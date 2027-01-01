@@ -238,13 +238,54 @@ describe("Popup", () => {
         Effect.gen(function* () {
           const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
           yield* popup.expect(Locator.text("Other addresses (1)")).toExist();
-          yield* popup.expect(Locator.text("1 subtitle file found", { exact: false })).toExist();
+          yield* popup.expect(role("button", { name: "Download en.vtt" })).toExist();
           yield* popup.click(role("button", { name: "Download master.m3u8" }));
           expect(state.pending.get("stream-1")).toMatchObject({
             kind: "stream",
             url: "https://cdn.example/v/master.m3u8?t=1",
             subtitles: [{ url: "https://a.example/s/en.vtt", format: "vtt" }],
           });
+        }),
+    ));
+
+  test("hands a subtitle over by itself, also when no video was found", () =>
+    Promise.all(
+      [[], [stream("https://cdn.example/film.mp4", "video")]].map((videos) =>
+        play(
+          {
+            tabUrl: FILM,
+            features: { streams: true },
+            found: [
+              ...videos,
+              { ...stream("https://a.example/s?id=4&lang=en", "subtitle"), format: "srt" },
+            ],
+          },
+          ({ state }) =>
+            Effect.gen(function* () {
+              const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
+              yield* popup.expect(Locator.text("No videos yet", { exact: false })).toBeAbsent();
+              yield* popup.expect(Locator.text("SRT")).toExist();
+              yield* popup.click(role("button", { name: "Download s.en.srt" }));
+              expect(state.pending.get("stream-1")).toMatchObject({
+                url: "https://a.example/s?id=4&lang=en",
+                subtitle: "srt",
+                subtitles: [],
+              });
+            }),
+        ),
+      ),
+    ));
+
+  test("folds away the subtitles of a page that is a video, whose own are offered with it", () =>
+    play(
+      {
+        features: { streams: true },
+        found: [stream("https://a.example/s/en.vtt", "subtitle")],
+      },
+      () =>
+        Effect.gen(function* () {
+          const popup = yield* HtmlPlay.make(Popup, { extensionVersion: VERSION });
+          yield* popup.expect(Locator.text("Subtitles (1)")).toExist();
         }),
     ));
 

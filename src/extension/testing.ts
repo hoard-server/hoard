@@ -300,12 +300,15 @@ export const testBrowser = ({
             storeId: "0",
             partitionKey: null,
             title: "A film",
-            subtitles: offer(state.found).subtitles.map(({ url, format = "vtt", origin }) => ({
-              url,
-              format,
-              frameUrl: origin,
-              partitionKey: null,
-            })),
+            ...(stream.kind === "subtitle" ? { subtitle: stream.format ?? "vtt" } : {}),
+            subtitles: (stream.kind === "subtitle" ? [] : offer(state.found).subtitles).map(
+              ({ url, format = "vtt", origin }) => ({
+                url,
+                format,
+                frameUrl: origin,
+                partitionKey: null,
+              }),
+            ),
           });
           state.windows.push(id);
           return true;

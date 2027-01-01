@@ -3,6 +3,7 @@ import { Query } from "effect/ui";
 
 import { ActiveTab } from "../../shared/Browser.ts";
 import { SentHeaders } from "../../shared/Settings.ts";
+import { SUBTITLE_FORMATS } from "../../shared/streams.ts";
 
 /** An address found on the tab's page; see `FoundStream`. */
 const Found = Schema.Struct({
@@ -12,7 +13,9 @@ const Found = Schema.Struct({
   documentId: Schema.optional(Schema.String),
   origin: Schema.NullOr(Schema.String),
   sent: Schema.optionalKey(SentHeaders),
+  format: Schema.optionalKey(Schema.Literals(SUBTITLE_FORMATS)),
   bytes: Schema.optionalKey(Schema.Finite),
+  ending: Schema.optionalKey(Schema.String),
 });
 
 /** What was found on the page the popup is over; nothing when Chrome can't say. */
