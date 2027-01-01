@@ -458,7 +458,11 @@ const form = (
           chosenFiles.length > 0
             ? pairedName(fileName.trim() === "" ? suggestedNameOf(resolved) : fileName)
             : fileName,
-        category: sentCategory(model, categories, clues),
+        // Without the list nothing could be chosen, and the server would not know a subtitle's.
+        category:
+          categories === null && props.isSubtitle
+            ? "video"
+            : sentCategory(model, categories, clues),
         media: resolved.engine === "ytdlp" ? media : null,
         subtitleFiles: chosenFiles,
       }),

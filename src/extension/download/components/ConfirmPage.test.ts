@@ -811,6 +811,44 @@ describe("A download taken over from Chrome", () => {
       }),
     ));
 
+  test("a subtitle goes with the videos, also before the categories are known", () =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: "https://subs.example/en.srt",
+          kind: "stream",
+          canBeFile: false,
+          isSubtitle: true,
+          opens: false,
+          ending: "mp4",
+          suggestedName: "A film.en.srt",
+          title: "A film",
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        s.keepPending("categories");
+        s.keepPending("disk");
+        s.loaded("same", null);
+        s.click(download);
+        s.expectExact(
+          AddPage.make({
+            pendingId: "p1",
+            fileName: "A film.en.srt",
+            category: "video",
+            engine: "aria2",
+            media: null,
+            subtitleFiles: [],
+          }),
+        );
+        s.resolve(AddPage, ConfirmPageMessage.SucceededAddPage({ jobId: "new", notice: null }));
+        s.emitted(ConfirmPageEvents.Added({ jobId: "new", notice: null }));
+      }),
+    ));
+
   test("a link taken as a file stays one, and is not looked up any more", () => {
     let asked = 0;
     return play(
