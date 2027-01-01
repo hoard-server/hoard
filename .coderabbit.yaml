@@ -163,7 +163,8 @@ reviews:
         media, told by the plugin's id for it, else by its address without the query. The bytes
         themselves are not compared. No earlier version is kept once an update is in place, by
         design: an older release is installed by its address. An enabled plugin takes every
-        request for its sites, direct files too, by design. Also left as they are: only the
+        request for its sites, direct files too, by design, also a subtitle file the extension
+        sends by itself without a lookup. Also left as they are: only the
         first host of a plugin's new address is checked before the old partial file is deleted,
         not where it redirects. A plugin's headers go to every redirect
         hop, in the size probe as in the aria2 and yt-dlp download, so scoping them in the

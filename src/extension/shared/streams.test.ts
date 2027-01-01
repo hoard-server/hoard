@@ -174,8 +174,10 @@ describe("offer", () => {
     expect(offer(languages).subtitles.map(({ url }) => url)).toEqual(
       languages.map(({ url }) => url),
     );
-    // Subtitles alone are nothing to download a video from.
-    expect(badgeText([english])).toBe("");
+    // Each is a download of its own, but not beside a page that is a video.
+    expect(badgeText([english])).toBe("1");
+    expect(badgeText([found("https://a.test/film.m3u8"), english, ...pieces])).toBe("2");
+    expect(badgeText([english], true)).toBe("1");
   });
 });
 

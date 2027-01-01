@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
+import { BUILT_IN_CATEGORIES } from "../../../domain/Category.ts";
 import type { Job } from "../../../domain/Job.ts";
 import { LookupBusy, LookupFailed } from "../../../domain/Resolve.ts";
 import { fakeLookup, TEST_FILE, TEST_PAGE } from "../../../server/jobs/testKit.testing.ts";
@@ -536,6 +537,47 @@ describe("ConfirmPage", () => {
         }),
     ));
 
+  test.each([
+    ["A film… Episode 3 | MyFilms", "A film… Episode 3.en.srt"],
+    ["", "en.srt"],
+  ])("a subtitle by itself is the only download, without a lookup: %p", (title, name) =>
+    play(
+      {
+        pending: {
+          p1: {
+            ...FILM,
+            url: "https://subs.example/en.srt",
+            title,
+            subtitle: "srt",
+            subtitles: [],
+          },
+        },
+        lookup: fakeLookup(() => Effect.die("a subtitle is not looked up")),
+      },
+      ({ runtime }, lookup) =>
+        Effect.gen(function* () {
+          const window = yield* HtmlPlay.make(DownloadWindow, {
+            pendingId: "p1",
+            jobId: null,
+            notice: null,
+          });
+          yield* window.expect(role("textbox", { name: "File name" })).toHaveValue(name);
+          yield* window.click(download);
+          yield* window.expect(status).toHaveText("Queued");
+          expect(yield* both(runtime)).toEqual([
+            {
+              url: "https://subs.example/en.srt",
+              engine: "aria2",
+              fileName: name,
+              // Where its video would go.
+              category: "video",
+            },
+          ]);
+          expect(lookup.asked).toEqual([]);
+        }),
+    ),
+  );
+
   test("a video file that can't be looked up can still be saved, with its ending", () =>
     play(
       {
@@ -620,6 +662,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          isSubtitle: false,
           opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
@@ -650,6 +693,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          isSubtitle: false,
           opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
@@ -681,6 +725,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          isSubtitle: false,
           opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
@@ -711,6 +756,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          isSubtitle: false,
           opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
@@ -744,6 +790,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          isSubtitle: false,
           opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
@@ -764,6 +811,52 @@ describe("A download taken over from Chrome", () => {
         s.expect(Locator.attr("data-same")).toHaveText(/It is not finished yet/);
       }),
     ));
+
+  test.each([
+    ["before the categories are known", null],
+    [
+      "whatever endings Video has",
+      BUILT_IN_CATEGORIES.map((one) => (one.id === "video" ? { ...one, extensions: [] } : one)),
+    ],
+  ])("a subtitle goes with the videos, %s", (_, categories) =>
+    play({}, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfirmPageNoDeps, {
+          pendingId: "p1",
+          url: "https://subs.example/en.srt",
+          kind: "stream",
+          canBeFile: false,
+          isSubtitle: true,
+          opens: false,
+          ending: "mp4",
+          suggestedName: "A film.en.srt",
+          title: "A film",
+          again: false,
+          subtitleFiles: [],
+          caught: false,
+          configured: true,
+          cookieAccess: true,
+        });
+        if (categories === null) s.keepPending("categories");
+        else s.loaded("categories", categories);
+        s.keepPending("disk");
+        s.loaded("same", null);
+        s.click(download);
+        s.expectExact(
+          AddPage.make({
+            pendingId: "p1",
+            fileName: "A film.en.srt",
+            category: "video",
+            engine: "aria2",
+            media: null,
+            subtitleFiles: [],
+          }),
+        );
+        s.resolve(AddPage, ConfirmPageMessage.SucceededAddPage({ jobId: "new", notice: null }));
+        s.emitted(ConfirmPageEvents.Added({ jobId: "new", notice: null }));
+      }),
+    ),
+  );
 
   test("a link taken as a file stays one, and is not looked up any more", () => {
     let asked = 0;
@@ -803,6 +896,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          isSubtitle: false,
           opens: false,
           ending: "mp4",
           suggestedName: "report.pdf",
@@ -832,6 +926,7 @@ describe("A download taken over from Chrome", () => {
           url: CAUGHT.url,
           kind: "link",
           canBeFile: true,
+          isSubtitle: false,
           opens: false,
           ending: "mp4",
           suggestedName: CAUGHT.title,
